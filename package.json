@@ -1,0 +1,13 @@
+{
+  "name": "stacklab",
+  "private": true,
+  "scripts": {
+    "dev": "cd backend && tauri dev",
+    "build": "cd backend && tauri build --no-bundle",
+    "dev:web": "pnpm --dir frontend dev",
+    "build:web": "pnpm --dir frontend build",
+    "test:web": "node --experimental-strip-types --test frontend/tests/*.mjs",
+    "test": "pnpm run test:web && cargo test --workspace && pnpm run build:web"
+  },
+  "devDependencies": { "@tauri-apps/cli": "^2.0.0" }
+}

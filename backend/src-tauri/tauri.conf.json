@@ -1,0 +1,20 @@
+{
+  "productName": "StackLab",
+  "identifier": "dev.stacklab.desktop",
+  "build": {
+    "beforeDevCommand": "pnpm --dir ../frontend dev",
+    "beforeBuildCommand": "pnpm --dir ../frontend build",
+    "devUrl": "http://127.0.0.1:1420",
+    "frontendDist": "../../frontend/dist"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      { "title": "StackLab", "width": 1440, "height": 900, "minWidth": 720 }
+    ],
+    "security": {
+      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'"
+    }
+  },
+  "bundle": { "icon": ["icons/icon.png"] }
+}
