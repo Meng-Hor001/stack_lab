@@ -1,87 +1,90 @@
-import type { FormEvent, RefObject } from "react";
-import { label, type Container, type Action } from "../inventory";
+import { useState, type FormEvent, type RefObject } from "react";
+import { engineLabel, checkConflicts, label, type Container, type Action } from "../inventory";
 
 type Props = {
   dialog: RefObject<HTMLDialogElement | null>;
-  modal: Action | "create" | null;
+  modal: Action | "create" | "reset" | null;
   busy: boolean;
   close: () => void;
   submit: (event: FormEvent<HTMLFormElement>) => void;
   images: string[];
+  rows: Container[];
   row: Container | undefined;
   server: string;
   error: string;
 };
 
-export function ContainerDialog({ dialog, modal, busy, close, submit, images, row, server, error }: Props) {
+const descriptions = {
+  create: "Use an image already available on " + engineLabel + ".",
+  reset: "Restore the sample containers and clear demo history.",
+  stop: "Requests to the published port may fail until the service starts again.",
+  restart: "Active connections may be interrupted while the service restarts.",
+  start: "Run the configured process on the selected engine.",
+  remove: "The writable layer will be lost. Volumes are retained.",
+};
+
+function CreateFields({ rows, images }: Pick<Props, "rows" | "images">) {
+  const [check, setCheck] = useState("");
   return (
-    <dialog className="rounded-[10px] border border-edge bg-raised shadow-[0_12px_32px_#0007] [&_p]:mx-0 [&_p]:wrap-anywhere m-auto w-[410px] p-6 text-ink backdrop:bg-[#03090fb3] [&_label]:my-3.5 [&_label]:grid [&_label]:gap-1"
-      ref={dialog}
-      onCancel={(e) => {
-        e.preventDefault();
-        if (!busy) close();
-      }}
-    >
-      <form key={modal} onSubmit={submit}>
-        <h1>{modal && label(modal)} container</h1>
-        {modal === "create" ? (
-          <>
-            <label>
-              Container name
-              <input
-                required
-                name="name"
-                pattern="[A-Za-z0-9][A-Za-z0-9_.\-]{1,127}"
-                placeholder="orders-api"
-              />
-            </label>
-            <label>
-              Local image
-              <select required name="image">
-                <option value="">Select a local tag</option>
-                {images.map((i) => (
-                  <option key={i}>{i}</option>
-                ))}
-              </select>
-            </label>
-            <p>Optional TCP ports · 127.0.0.1</p>
-            {["host", "target"].map((k, i) => (
-              <label key={k}>
-                {i ? "Container" : "Host"} port
-                <input type="number" min="1" max="65535" name={k} />
-              </label>
-            ))}
-            <p>Creates a stopped container without pulling an image.</p>
-          </>
-        ) : (
-          <>
-            <p>
-              {row?.name} · {row?.id.slice(0, 12)}
-            </p>
-            <p>Local Docker · {server}</p>
-            <p>
-              {modal === "remove"
-                ? "The writable layer will be lost. Volumes are retained."
-                : modal === "start"
-                  ? "Run the configured process."
-                  : "Active connections may be interrupted."}
-            </p>
-          </>
-        )}
-        {error && (
-          <p role="alert" className="text-danger">
-            {error}
-          </p>
-        )}
-        <div className="actions">
-          <button type="button" disabled={busy} onClick={close}>
-            Cancel
-          </button>
-          <button disabled={busy} className="primary">
-            {busy ? "Working…" : modal && label(modal)}
+    <fieldset className="grid gap-3 [&_label]:grid [&_label]:gap-1 [&_input]:h-9 [&_input]:font-mono"
+      onChange={() => setCheck("")}>
+      <label>Local image
+        <select required name="image" className="h-9 font-mono">
+          <option value="">Select a local tag</option>
+          {images.map(i => <option key={i}>{i}</option>)}
+        </select>
+      </label>
+      <label>Container name
+        <input required name="name" pattern="[A-Za-z0-9][A-Za-z0-9_.\-]{1,127}" placeholder="fixture-check" />
+      </label>
+      <div className="grid grid-cols-2 gap-4">
+        {["host", "target"].map((k, i) => (
+          <label key={k}>{i ? "Container" : "Host"} port · optional
+            <input type="number" min="1" max="65535" name={k} placeholder={i ? "8000" : "18082"} />
+          </label>
+        ))}
+      </div>
+      <div className="flex items-center justify-between text-soft">
+        Loopback binding · 127.0.0.1
+        <button type="button" className="plain text-mint" onClick={e => {
+          const form = e.currentTarget.form!;
+          if (!form.reportValidity()) return;
+          const values = new FormData(form);
+          const port = String(values.get("host") || "");
+          setCheck(!!port !== !!values.get("target") ? "Enter both ports or leave both empty." :
+            checkConflicts(rows, String(values.get("name")), port) || "No conflicts in this snapshot.");
+        }}>Check conflicts</button>
+      </div>
+      {check && <div role="status" className={check.startsWith("No conflicts") ? "text-mint" : "text-danger"}>{check}</div>}
+    </fieldset>
+  );
+}
+
+export function ContainerDialog({ dialog, modal, busy, close, submit, images, rows, row, server, error }: Props) {
+  return (
+    <dialog ref={dialog} aria-labelledby="action-title"
+      className="m-auto w-[520px] rounded-[10px] border border-edge bg-raised text-ink shadow-xl backdrop:bg-[#03090fb3]"
+      onCancel={e => { e.preventDefault(); if (!busy) close(); }}>
+      {modal && <form key={modal} onSubmit={submit} className="flex flex-col gap-4 px-6 pt-5 pb-3.5">
+        <div>
+          <h1 id="action-title">{modal === "reset" ? "Reset demo data" : label(modal) + " container"}</h1>
+          <p className="mx-0 mt-2 mb-0">{descriptions[modal]}</p>
+        </div>
+        {modal === "create" ? <CreateFields rows={rows} images={images} /> :
+          modal === "reset" ? <p className="mx-0">Only the demo workspace will be reset.</p> :
+          <dl className="grid grid-cols-[120px_1fr] gap-y-4 rounded-md border border-edge bg-panel p-5 text-soft [&_dd]:text-ink">
+            <dt>Engine</dt><dd title={server}>{engineLabel}</dd>
+            <dt>Service</dt><dd className="wrap-anywhere">{row?.name}</dd>
+            <dt>Container ID</dt><dd title={row?.id}>{row?.id.slice(0,12)}</dd>
+          </dl>}
+        {error && <div role="alert" className="text-danger wrap-anywhere">{error}</div>}
+        <div className="flex justify-end gap-2 border-t border-edge pt-3 [&_button]:h-9">
+          <button type="button" className="w-[88px]" disabled={busy} onClick={close}>Cancel</button>
+          <button disabled={busy} className="primary w-[114px]">
+            {busy ? "Working…" : modal === "reset" ? "Reset demo" : label(modal)}
           </button>
         </div>
-      </form>
+      </form>}
     </dialog>
   );
 }

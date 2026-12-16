@@ -6,7 +6,7 @@ import {
   type Sample,
   type Point,
 } from "../history";
-import { demo, type Container } from "../inventory";
+import { demo, invokeEngine, engineLabel, type Container } from "../inventory";
 import { Chart } from "./Chart";
 
 const mib = (v: number | null | undefined) =>
@@ -32,7 +32,7 @@ export function Monitor({ row, close }: { row: Container; close: () => void }) {
       try {
         const sample = demo
           ? simulate(Date.now())
-          : await window.__TAURI__!.core.invoke<Sample>("container_stats", {
+          : await invokeEngine<Sample>("container_stats", {
               id: row.id,
             });
         if (active && !document.hidden) {
@@ -62,7 +62,7 @@ export function Monitor({ row, close }: { row: Container; close: () => void }) {
     <section className="overflow-auto border-t border-edge bg-field">
       <div className="panel-bar overflow-auto whitespace-nowrap">
         <h2>Metrics · {row.name}</h2>
-        <code>{demo ? "Simulated" : "Local Docker"} · 5 min · 2 s</code>
+        <code>{demo ? "Simulated" : engineLabel} · 5 min · 2 s</code>
         <span role="status">
           {row.state !== "running"
             ? "Unavailable while stopped"

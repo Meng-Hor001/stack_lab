@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-globalThis.window = {};
+globalThis.window = { location: { search: "?demo=1" } };
 const { create, change, matches, inventory } =
   await import("../src/inventory.ts");
 test("demo filtering and container lifecycle", async () => {
@@ -31,4 +31,17 @@ test("read-back uses full identity even when a name is reused", async () => {
   assert(!confirmed(rows, old.id, "remove"));
   assert(!confirmed(rows, old.id, "stop"));
   assert(confirmed(rows, old.id, "restart"));
+});
+
+test("create dialog detects name and TCP conflicts and reset restores fixtures", async () => {
+  const { checkConflicts, resetDemo } = await import("../src/inventory.ts");
+  const before = await inventory();
+  assert.match(checkConflicts(before.rows, " orders-db ", ""), /name/);
+  assert.match(checkConflicts(before.rows, "fixture-check", "18080"), /18080/);
+  assert.equal(checkConflicts(before.rows, "fixture-check", "18082"), "");
+  await change(before.rows[0], "stop");
+  await create({name:"fixture-check", image:before.images[0], host:18082, target:8000});
+  assert.equal((await inventory()).rows.length, 7);
+  resetDemo();
+  assert.deepEqual(await inventory(), before);
 });

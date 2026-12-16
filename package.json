@@ -2,6 +2,10 @@
   "name": "stacklab",
   "private": true,
   "scripts": {
+    "engine:doctor": "cargo run --quiet --offline --locked --manifest-path backend/engine/Cargo.toml -- doctor",
+    "engine:start": "cargo run --quiet --offline --locked --manifest-path backend/engine/Cargo.toml -- start",
+    "engine:status": "cargo run --quiet --offline --locked --manifest-path backend/engine/Cargo.toml -- status",
+    "engine:stop": "cargo run --quiet --offline --locked --manifest-path backend/engine/Cargo.toml -- stop",
     "dev": "cd backend && tauri dev",
     "build": "cd backend && tauri build --no-bundle",
     "dev:web": "pnpm --dir frontend dev",

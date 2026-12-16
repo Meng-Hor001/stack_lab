@@ -9,6 +9,10 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             commands::list_containers,
+            commands::manage_stacklab,
+            commands::engine_doctor,
+            commands::engine_report,
+            commands::resource_inventory,
             commands::create_container,
             commands::change_container,
             commands::recent_logs,

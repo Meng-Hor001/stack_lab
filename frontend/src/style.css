@@ -18,8 +18,8 @@
 
 @layer base {
   :focus-visible { @apply outline-2 outline-[#98bcff] -outline-offset-2; }
-  h1 { @apply text-xl font-bold; }
-  h2 { @apply text-[15px] leading-[22px] font-bold; }
+  h1 { @apply text-xl leading-7 font-semibold; }
+  h2 { @apply text-base leading-[22px] font-semibold; }
   b { @apply font-medium; }
   span, button { @apply flex items-center gap-2; }
   button, input, select, textarea {
@@ -32,16 +32,16 @@
   }
   input, textarea { @apply bg-field; }
   input::placeholder { @apply text-soft; }
-  code, pre, kbd, dd { @apply font-mono text-[13px] leading-5; }
+  code, pre, kbd, dd { @apply font-mono text-base leading-5; }
   code, footer { @apply text-muted; }
-  footer { @apply px-5 py-[9px] text-[12px]; }
+  footer { @apply px-5 py-[9px] text-base; }
   p { @apply mx-5 my-3 text-soft; }
   u { @apply text-mint; }
 }
 
 @utility panel-bar {
   @apply flex h-12 flex-none items-center gap-[13px] bg-panel px-5;
-  & code { @apply text-[12px] max-[1191px]:max-w-[150px] max-[1191px]:overflow-hidden; }
+  & code { @apply text-base max-[1191px]:max-w-[150px] max-[1191px]:overflow-hidden; }
 }
 
 @utility plain {

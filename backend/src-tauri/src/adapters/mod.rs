@@ -1,9 +1,11 @@
+pub mod api;
+pub mod engine;
+use engine::Engine;
+pub mod inventory;
 pub mod metrics;
 use crate::domain::*;
-use serde_json::Value;
 use std::{
     io::Read,
-    path::PathBuf,
     process::{Command, Stdio},
     thread,
     time::{Duration, Instant},
@@ -12,10 +14,47 @@ const LIMIT: u64 = 4 * 1024 * 1024;
 #[derive(Clone)]
 pub struct Docker {
     socket: String,
+    pub engine: Engine,
     pub server: String,
+    pub connection: api::Connection,
+}
+#[cfg(any(test, not(target_os = "linux")))]
+mod http;
+#[cfg(not(target_os = "linux"))]
+fn desktop_cli(socket: &str) -> Command {
+    #[cfg(windows)]
+    let mut cmd = Command::new("docker.exe");
+    #[cfg(not(windows))]
+    let mut cmd = Command::new(
+        [
+            "/Applications/Docker.app/Contents/Resources/bin/docker",
+            "/usr/local/bin/docker",
+            "/opt/homebrew/bin/docker",
+        ]
+        .into_iter()
+        .find(|p| std::path::Path::new(p).is_file())
+        .unwrap_or("docker"),
+    );
+    for key in [
+        "DOCKER_HOST",
+        "DOCKER_CONTEXT",
+        "DOCKER_TLS_VERIFY",
+        "DOCKER_CERT_PATH",
+        "DOCKER_TLS",
+    ] {
+        cmd.env_remove(key);
+    }
+    cmd.args(["--host", socket]);
+    cmd
 }
 fn run(socket: &str, args: &[&str]) -> Result<String> {
+    #[cfg(not(target_os = "linux"))]
+    let mut command = desktop_cli(socket);
+    #[cfg(not(target_os = "linux"))]
+    command.args(args);
+    #[cfg(target_os = "linux")]
     let mut command = Command::new("/usr/bin/docker");
+    #[cfg(target_os = "linux")]
     command
         .env_clear()
         .env("PATH", "/usr/bin:/bin")
@@ -27,13 +66,44 @@ fn run(socket: &str, args: &[&str]) -> Result<String> {
         Duration::from_secs(20),
     )
 }
-fn execute(mut command: Command, logs: bool, timeout: Duration) -> Result<String> {
+fn execute(command: Command, logs: bool, timeout: Duration) -> Result<String> {
+    execute_input(command, logs, timeout, None)
+}
+fn execute_input(
+    mut command: Command,
+    logs: bool,
+    timeout: Duration,
+    input: Option<String>,
+) -> Result<String> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x08000000);
+    }
     let mut child = command
-        .stdin(Stdio::null())
+        .stdin(if input.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
         .stdout(Stdio::piped())
         .stderr(if logs { Stdio::piped() } else { Stdio::null() })
         .spawn()
         .map_err(|_| "Required local command unavailable.")?;
+    if let Some(request) = input {
+        use std::io::Write;
+        if child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(request.as_bytes())
+            .is_err()
+        {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("Docker API unavailable.".into());
+        }
+    }
     let mut pipe = child.stdout.take().unwrap().take(LIMIT + 1);
     let reader = thread::spawn(move || {
         let mut buf = Vec::new();
@@ -82,104 +152,12 @@ fn execute(mut command: Command, logs: bool, timeout: Duration) -> Result<String
     if !status.success() {
         return Err("Docker command failed. Check engine access, container state, image and port availability.".into());
     }
+    if !logs && buf.starts_with(b"HTTP/") {
+        return String::from_utf8(buf).map_err(|_| "Invalid HTTP data.".into());
+    }
     Ok(String::from_utf8_lossy(&buf).trim().to_owned())
 }
-const FORMAT: &str = r#"{"id":{{json .Id}},"name":{{json .Name}},"image":{{json .Config.Image}},"state":{{json .State.Status}},"created":{{json .Created}},"started":{{json .State.StartedAt}},"finished":{{json .State.FinishedAt}},"restarts":{{.RestartCount}},"health":{{if .State.Health}}{{json .State.Health.Status}}{{else}}"No health check"{{end}},"networks":[{{range $k,$v := .NetworkSettings.Networks}}{{json $k}},{{end}}null],"mounts":[{{range .Mounts}}{{json .Type}},{{end}}null],"ports":{{json .NetworkSettings.Ports}},"bindings":{{json .HostConfig.PortBindings}}}"#;
-fn parse(line: &str) -> Result<Container> {
-    let v: Value = serde_json::from_str(line).map_err(|_| "Invalid Docker inspection.")?;
-    let string = |k: &str| v[k].as_str().unwrap_or_default().to_string();
-    let list = |k: &str| {
-        v[k].as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|x| x.as_str().map(String::from))
-            .collect()
-    };
-    let id = string("id");
-    if !valid_id(&id) {
-        return Err("Missing full container ID.".into());
-    }
-    let mut ports = vec![];
-    for k in ["ports", "bindings"] {
-        for (target, bindings) in v[k].as_object().into_iter().flatten() {
-            if ports.iter().any(|p: &Port| p.target == *target) {
-                continue;
-            }
-            for b in bindings.as_array().into_iter().flatten() {
-                ports.push(Port {
-                    target: target.clone(),
-                    host: b["HostPort"].as_str().unwrap_or_default().into(),
-                    ip: b["HostIp"].as_str().unwrap_or_default().into(),
-                })
-            }
-        }
-    }
-    Ok(Container {
-        id,
-        name: string("name").trim_start_matches('/').into(),
-        image: string("image"),
-        state: string("state"),
-        created: string("created"),
-        started: string("started"),
-        finished: string("finished"),
-        restarts: v["restarts"].as_u64().unwrap_or_default(),
-        health: string("health"),
-        networks: list("networks"),
-        mounts: list("mounts"),
-        ports,
-    })
-}
 impl Docker {
-    pub fn connect() -> Result<Self> {
-        let socket = std::env::var_os("XDG_RUNTIME_DIR")
-            .map(PathBuf::from)
-            .map(|p| p.join("docker.sock"))
-            .filter(|p| p.is_absolute() && p.exists())
-            .unwrap_or_else(|| "/var/run/docker.sock".into());
-        let socket = format!("unix://{}", socket.display());
-        let server = run(&socket, &["info", "--format", "{{.ID}}"])?;
-        if server.is_empty() || server == "<no value>" {
-            return Err("Missing Docker server identity.".into());
-        }
-        Ok(Self { socket, server })
-    }
-    pub fn verify(&self) -> Result<()> {
-        if run(&self.socket, &["info", "--format", "{{.ID}}"])? != self.server {
-            return Err("Docker identity changed. Restart StackLab.".into());
-        }
-        Ok(())
-    }
-    pub fn inspect(&self, ids: &[&str]) -> Result<Vec<Container>> {
-        let mut rows = vec![];
-        for chunk in ids.chunks(64) {
-            if !chunk.iter().all(|id| valid_id(id)) {
-                return Err("Invalid container ID.".into());
-            }
-            let mut args = vec!["container", "inspect", "--format", FORMAT];
-            args.extend_from_slice(chunk);
-            rows.extend(
-                run(&self.socket, &args)?
-                    .lines()
-                    .map(parse)
-                    .collect::<Result<Vec<_>>>()?,
-            )
-        }
-        Ok(rows)
-    }
-    pub fn list(&self) -> Result<Vec<Container>> {
-        let ids = run(&self.socket, &["ps", "-aq", "--no-trunc"])?;
-        self.inspect(&ids.lines().collect::<Vec<_>>())
-    }
-    pub fn images(&self) -> Result<Vec<String>> {
-        Ok(run(
-            &self.socket,
-            &["image", "ls", "--format", "{{.Repository}}:{{.Tag}}"],
-        )?
-        .lines()
-        .filter(|s| !s.contains("<none>"))
-        .map(String::from)
-        .collect())
-    }
     pub fn create(&self, d: &Draft) -> Result<String> {
         let args = d.arguments()?;
         if !self.images()?.contains(&d.image) {
@@ -213,15 +191,6 @@ impl Docker {
         run(&self.socket, &[action.verb(), &row.id])
     }
 }
-#[test]
-fn inspection() {
-    let row=parse(&serde_json::json!({"id":"a".repeat(64),"name":"/orders","env":"secret","networks":["qa",null],"bindings":{"80/tcp":[{"HostPort":"8080","HostIp":"127.0.0.1"}]}}).to_string()).unwrap();
-    assert_eq!(row.name, "orders");
-    assert_eq!(row.networks, ["qa"]);
-    assert_eq!(row.ports[0].host, "8080");
-    assert!(!serde_json::to_string(&row).unwrap().contains("secret"));
-}
-
 impl Docker {
     pub fn recent(&self, id: &str) -> Result<Vec<String>> {
         if !valid_id(id) {
@@ -270,7 +239,11 @@ pub struct Response {
     body: String,
 }
 pub fn probe(url: &str) -> Result<Response> {
-    let mut command = Command::new("/usr/bin/curl");
+    let mut command = Command::new(if cfg!(windows) {
+        "curl.exe"
+    } else {
+        "/usr/bin/curl"
+    });
     command.env_clear().args([
         "-q",
         "--silent",

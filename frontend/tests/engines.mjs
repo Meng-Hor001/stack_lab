@@ -1,0 +1,109 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+test("browser is disconnected by default and never supplies fixtures", async () => {
+  globalThis.window = { location: { search: "" } };
+  const api = await import("../src/inventory.ts?browser");
+  assert.equal(api.demo, false);
+  await assert.rejects(api.inventory(), /desktop/);
+  await assert.rejects(api.resourceInventory(), /desktop/);
+  await assert.rejects(api.create({}), /desktop/);
+  assert.throws(api.resetDemo, /demo workspace/);
+});
+
+test("desktop always requests the selected engine and preserves empty results", async () => {
+  for (const engine of ["local", "kiri", "rootless", "stacklab", "native"]) {
+    const calls = [];
+    let selected = engine;
+    let reloads = 0;
+    globalThis.window = {
+      sessionStorage: { getItem: () => selected, setItem: (_, id) => { selected = id; } },
+      location: { search: "?demo=1", reload: () => reloads++ },
+      __TAURI__: {core: {invoke: async (command, args) => {
+        calls.push([command,args]);
+        if (command === "list_containers") return {server:engine,rows:[],images:[]};
+        if (command === "resource_inventory") throw Error("Socket unavailable");
+      }}},
+    };
+    const api = await import("../src/inventory.ts?desktop=" + engine);
+    assert.equal(api.demo, false);
+    assert.deepEqual((await api.inventory()).rows, []);
+    await assert.rejects(api.resourceInventory(), /Socket unavailable/);
+    await api.create({name:"example"});
+    await api.change({id:"id", name:"example"}, "stop");
+    for (const command of ["recent_logs","health","container_stats"]) await api.invokeEngine(command);
+    assert.equal(calls.length, 7);
+    assert(calls.every(([,args]) => args.engine === engine));
+    if (engine === "stacklab" || engine === "native") {
+      await api.manageStacklab(true);
+      assert.deepEqual(calls.at(-1), ["manage_stacklab",{engine,start:true}]);
+    } else await assert.rejects(api.manageStacklab(false), /Select StackLab/);
+    api.selectEngine("kiri");
+    assert.equal(selected,"kiri");
+    assert.equal(reloads,1);
+  }
+});
+
+test("new desktop sessions select StackLab Engine and never fall back on failure", async () => {
+  for (const saved of [null, "unknown", "__proto__"]) {
+    const requests = [];
+    globalThis.window = {
+      sessionStorage: { getItem: () => saved },
+      __TAURI__: { core: { invoke: async (command, args) => {
+        requests.push([command, args]);
+        throw Error("StackLab socket missing");
+      } } },
+    };
+    const api = await import("../src/inventory.ts?default=" + saved);
+    assert.equal(api.engineLabel, "StackLab Engine");
+    assert.equal(api.demo, false);
+    await assert.rejects(api.inventory(), /socket missing/);
+    assert.deepEqual(requests, [["list_containers", { engine: "native" }]]);
+  }
+});
+
+test("Engine Center probes the requested socket without switching or starting it", async () => {
+  const calls = [];
+  globalThis.window = {
+    sessionStorage: {getItem: () => "native"},
+    __TAURI__: {core:{invoke: async (name, args) => {
+      calls.push([name, args]);
+      return {socket:"unix:///run/kiri/docker.sock", checks:[], server:"kiri", error:null};
+    }}},
+  };
+  const api = await import("../src/inventory.ts?engine-center");
+  const report = await api.inspectEngine("kiri");
+  assert.equal(api.engine, "native");
+  assert.equal(api.engineState(report).status, "Connected");
+  await assert.rejects(api.manageStacklab(false,"kiri"));
+  await assert.rejects(api.manageStacklab(true,"local"));
+  assert.deepEqual(calls, [["engine_report",{engine:"kiri"}]]);
+  await api.manageStacklab(true,"stacklab");
+  assert.deepEqual(calls.at(-1), ["manage_stacklab",{engine:"stacklab", start:true}]);
+});
+
+test("Engine Center distinguishes missing prerequisites, stopped and unhealthy services", async () => {
+  globalThis.window = {};
+  const {engineState, inspectEngine} = await import("../src/inventory.ts?diagnostic-states");
+  const unavailable = { checks:[], active:null, error:"Socket missing", server:null };
+  assert.equal(engineState(unavailable).status,"Unavailable");
+  assert.equal(engineState({...unavailable,active:false}).status,"Stopped");
+  assert.equal(engineState({...unavailable,active:true}).status,"API unavailable");
+  const blocked = {...unavailable,checks:[{name:"podman",ok:false},{name:"curl",ok:true}]};
+  assert.equal(engineState(blocked).status,"Setup required");
+  assert.equal(engineState(blocked).missing.length,1);
+  await assert.rejects(inspectEngine("native"),/desktop app/);
+});
+
+test("Windows and macOS desktop use local Docker even with a saved Linux engine", async () => {
+  for (const userAgent of ["Windows NT 10.0", "Macintosh"]) {
+    globalThis.window = {
+      __TAURI__: { core: {} },
+      navigator: { userAgent },
+      sessionStorage: { getItem: () => "native" },
+    };
+    const api = await import("../src/inventory.ts?platform=" + encodeURIComponent(userAgent));
+    assert.equal(api.engine, "local");
+    assert.equal(api.demo, false);
+  }
+});

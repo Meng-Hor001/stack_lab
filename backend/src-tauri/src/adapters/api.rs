@@ -1,0 +1,314 @@
+// Only Rust chooses API paths. No generic HTTP or socket command is exposed to the UI.
+use super::{engine::Engine, execute, Docker, LIMIT};
+use crate::domain::{valid_id, Container, Port, Result};
+use serde::Deserialize;
+use serde_json::Value;
+use std::{io::ErrorKind, path::Path, process::Command, time::Duration};
+
+#[derive(Deserialize)]
+struct Info {
+    #[serde(rename = "ID")]
+    id: String,
+    #[serde(rename = "ServerVersion", default)]
+    version: String,
+}
+
+#[derive(serde::Serialize, Clone)]
+pub struct Connection {
+    pub socket: String,
+    pub version: String,
+}
+
+#[cfg(target_os = "linux")]
+use std::os::unix::fs::FileTypeExt;
+#[cfg(not(target_os = "linux"))]
+fn get(socket: &str, path: &str) -> Result<String> {
+    let mut cmd = super::desktop_cli(socket);
+    cmd.args(["system", "dial-stdio"]);
+    let request = format!("GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+    let raw=super::execute_input(cmd,false,Duration::from_secs(8),Some(request)).map_err(|_|"Cannot connect to Docker Desktop. Start Docker Desktop and check that its Docker CLI is installed.")?;
+    super::http::body(&raw)
+}
+#[cfg(target_os = "linux")]
+fn get(socket: &str, path: &str) -> Result<String> {
+    let file = socket
+        .strip_prefix("unix://")
+        .ok_or("Local socket required.")?;
+    let mut command = Command::new("/usr/bin/curl");
+    command.env_clear().args([
+        "-q",
+        "--silent",
+        "--fail",
+        "--globoff",
+        "--proto",
+        "=http",
+        "--noproxy",
+        "*",
+        "--unix-socket",
+        file,
+        "--max-time",
+        "5",
+        "--max-filesize",
+        &LIMIT.to_string(),
+        &format!("http://localhost{path}"),
+    ]);
+    execute(command, false, Duration::from_secs(6))
+        .map_err(|_| format!("Docker API request failed on {file}. Check engine availability, socket permissions and curl."))
+}
+
+fn info(socket: &str) -> Result<Info> {
+    let data: Info = serde_json::from_str(&get(socket, "/info")?)
+        .map_err(|_| "Docker did not return a server identity.")?;
+    if data.id.trim().is_empty() {
+        return Err("Missing Docker server identity.".into());
+    }
+    Ok(data)
+}
+
+fn ids(raw: &str) -> Result<Vec<String>> {
+    #[derive(Deserialize)]
+    struct Summary {
+        #[serde(rename = "Id")]
+        id: String,
+    }
+    let rows: Vec<Summary> =
+        serde_json::from_str(raw).map_err(|_| "Invalid Docker container list.")?;
+    rows.into_iter()
+        .map(|row| {
+            if valid_id(&row.id) {
+                Ok(row.id)
+            } else {
+                Err("Invalid container ID.".into())
+            }
+        })
+        .collect()
+}
+
+fn tags(raw: &str) -> Result<Vec<String>> {
+    #[derive(Deserialize)]
+    struct Image {
+        #[serde(rename = "RepoTags")]
+        tags: Option<Vec<String>>,
+    }
+    let rows: Vec<Image> = serde_json::from_str(raw).map_err(|_| "Invalid Docker image list.")?;
+    let mut names: Vec<_> = rows
+        .into_iter()
+        .flat_map(|r| r.tags.unwrap_or_default())
+        .filter(|s| {
+            !s.contains("<none>")
+                && !s.contains('@')
+                && s.rsplit('/').next().is_some_and(|name| name.contains(':'))
+        })
+        .collect();
+    names.sort_unstable();
+    names.dedup();
+    Ok(names)
+}
+
+fn inspect_row(id: &str, raw: &str) -> Result<Container> {
+    let v: Value = serde_json::from_str(raw).map_err(|_| "Invalid Docker inspection.")?;
+    if !valid_id(id) || v["Id"].as_str() != Some(id) {
+        return Err("Container identity changed. Refresh.".into());
+    }
+    let text = |path: &str| {
+        v.pointer(path)
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned()
+    };
+    let name = text("/Name").trim_start_matches('/').to_owned();
+    let state = text("/State/Status");
+    if name.is_empty() || state.is_empty() {
+        return Err("Incomplete Docker inspection.".into());
+    }
+    let mut ports = vec![];
+    for source in [
+        &v["NetworkSettings"]["Ports"],
+        &v["HostConfig"]["PortBindings"],
+    ] {
+        for (target, bindings) in source.as_object().into_iter().flatten() {
+            if ports.iter().any(|p: &Port| p.target == *target) {
+                continue;
+            }
+            for b in bindings.as_array().into_iter().flatten() {
+                let Some(host) = b["HostPort"].as_str().filter(|s| !s.is_empty()) else {
+                    continue;
+                };
+                ports.push(Port {
+                    target: target.clone(),
+                    host: host.to_owned(),
+                    ip: b["HostIp"].as_str().unwrap_or_default().into(),
+                });
+            }
+        }
+    }
+    Ok(Container {
+        id: id.to_owned(),
+        name,
+        state,
+        image: text("/Config/Image"),
+        created: text("/Created"),
+        started: text("/State/StartedAt"),
+        finished: text("/State/FinishedAt"),
+        restarts: v["RestartCount"].as_u64().unwrap_or_default(),
+        health: v["State"]["Health"]["Status"]
+            .as_str()
+            .unwrap_or("No health check")
+            .into(),
+        networks: v["NetworkSettings"]["Networks"]
+            .as_object()
+            .into_iter()
+            .flat_map(|m| m.keys().cloned())
+            .collect(),
+        mounts: v["Mounts"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|m| m["Type"].as_str().map(String::from))
+            .collect(),
+        ports,
+    })
+}
+
+impl Docker {
+    #[cfg(not(target_os = "linux"))]
+    pub fn connect(engine: Engine) -> Result<Self> {
+        let socket = engine.socket()?;
+        let data = info(&socket)?;
+        Ok(Self {
+            engine,
+            server: data.id,
+            connection: Connection {
+                socket: socket.clone(),
+                version: data.version,
+            },
+            socket,
+        })
+    }
+    #[cfg(target_os = "linux")]
+    pub fn connect(engine: Engine) -> Result<Self> {
+        let socket = engine.socket()?;
+        let file = Path::new(socket.trim_start_matches("unix://"));
+        let resolved = file.canonicalize().map_err(|err| match err.kind() {
+            ErrorKind::NotFound => format!(
+                "{} socket is missing at {}. Start the engine and refresh.",
+                engine.label(),
+                file.display()
+            ),
+            ErrorKind::PermissionDenied => format!("Access denied to {}.", file.display()),
+            _ => format!("Cannot resolve {}.", file.display()),
+        })?;
+        if engine == Engine::Native && resolved != file {
+            return Err(
+                "StackLab Engine requires its own socket. Refusing a redirected endpoint.".into(),
+            );
+        }
+        if !resolved.metadata().is_ok_and(|m| m.file_type().is_socket()) {
+            return Err("Selected Docker endpoint is not a Unix socket.".into());
+        }
+        if !Path::new("/usr/bin/curl").is_file() {
+            return Err("Install curl for Docker API access.".into());
+        }
+        let socket = format!("unix://{}", resolved.display());
+        let data = info(&socket)?;
+        Ok(Self {
+            socket,
+            server: data.id,
+            engine,
+            connection: Connection {
+                socket: resolved.display().to_string(),
+                version: data.version,
+            },
+        })
+    }
+
+    pub fn verify(&self) -> Result<()> {
+        #[cfg(target_os = "linux")]
+        {
+            let selected = self.engine.socket()?;
+            let path = Path::new(selected.trim_start_matches("unix://"));
+            if path.canonicalize().ok().as_deref() != Some(Path::new(&self.connection.socket)) {
+                return Err("The selected engine socket moved or disappeared. Check the engine and restart StackLab if the path changed.".into());
+            }
+        }
+        if info(&self.socket)?.id != self.server {
+            return Err("Docker identity changed. Restart StackLab.".into());
+        }
+        Ok(())
+    }
+
+    pub fn inspect(&self, ids: &[&str]) -> Result<Vec<Container>> {
+        ids.iter()
+            .map(|id| {
+                if !valid_id(id) {
+                    return Err("Invalid container ID.".into());
+                }
+                inspect_row(id, &get(&self.socket, &format!("/containers/{id}/json"))?)
+            })
+            .collect()
+    }
+
+    pub fn list(&self) -> Result<Vec<Container>> {
+        let all = ids(&get(&self.socket, "/containers/json?all=1")?)?;
+        self.inspect(&all.iter().map(String::as_str).collect::<Vec<_>>())
+    }
+
+    pub fn images(&self) -> Result<Vec<String>> {
+        tags(&get(&self.socket, "/images/json")?)
+    }
+
+    pub(super) fn stats_json(&self, id: &str) -> Result<String> {
+        if !valid_id(id) {
+            return Err("Invalid container ID.".into());
+        }
+        get(
+            &self.socket,
+            &format!("/containers/{id}/stats?stream=false"),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn inventory_includes_stopped_and_rejects_partial_data() {
+        let id = "a".repeat(64);
+        assert!(ids("[]").unwrap().is_empty());
+        assert_eq!(
+            ids(&json!([{"Id":id,"State":"exited"}]).to_string()).unwrap(),
+            [id]
+        );
+        assert!(ids(r#"[{"Id":"../other"}]"#).is_err());
+        assert!(ids(r#"{"message":"unavailable"}"#).is_err());
+    }
+
+    #[test]
+    fn inspection_uses_bound_ports_and_excludes_secrets() {
+        let id = "a".repeat(64);
+        let mut raw = json!({"Id":id,"Name":"/orders","State":{"Status":"running","Health":{"Status":"healthy"}},
+            "Config":{"Image":"orders:v1","Env":["secret"]},"Mounts":[{"Type":"bind","Source":"secret"}],
+            "NetworkSettings":{"Networks":{"qa":{}},"Ports":{"80/tcp":[{"HostPort":"8080","HostIp":"127.0.0.1"}]}},
+            "HostConfig":{"PortBindings":{"80/tcp":[{"HostPort":"9090","HostIp":"127.0.0.1"}]}}});
+        let row = inspect_row(&id, &raw.to_string()).unwrap();
+        assert_eq!(row.name, "orders");
+        assert_eq!(row.networks, ["qa"]);
+        assert_eq!(row.health, "healthy");
+        assert_eq!(row.ports.len(), 1);
+        assert_eq!(row.ports[0].host, "8080");
+        assert!(!serde_json::to_string(&row).unwrap().contains("secret"));
+        raw["NetworkSettings"]["Ports"] = Value::Null;
+        assert_eq!(
+            inspect_row(&id, &raw.to_string()).unwrap().ports[0].host,
+            "9090"
+        );
+        assert!(inspect_row(&"b".repeat(64), &raw.to_string()).is_err());
+    }
+
+    #[test]
+    fn local_tags_only() {
+        assert_eq!(tags(r#"[{"RepoTags":null},{"RepoTags":["<none>:<none>","localhost:5000/app","app:dev","app:dev"]}]"#).unwrap(),["app:dev"]);
+    }
+}

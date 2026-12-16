@@ -1,5 +1,6 @@
+import { ResponseBody } from "./ResponseBody";
 import { useEffect, useRef, useState } from "react";
-import { demo, type Container } from "../inventory";
+import { demo, invokeEngine, type Container } from "../inventory";
 const example = [
   "10:41:08.311   INFO   Started server process [1]",
   "10:41:08.312   INFO   Waiting for application startup.",
@@ -11,9 +12,11 @@ export function Dock({
   row,
   open,
   visible,
+  offline,
 }: {
   row?: Container;
   visible: boolean;
+  offline: boolean;
   open: { host: string; logs: boolean };
 }) {
   const [collapsed, set] = useState(false),
@@ -23,12 +26,13 @@ export function Dock({
   const urlFor = (h: string) => "http://127.0.0.1:" + h + "/health";
   const [url, edit] = useState(host ? urlFor(host) : "");
   const fixture = demo && row?.id.startsWith("8f2c9a14d7b1");
-  const [result, respond] = useState(fixture ? "200 OK" : ""),
+  const [result, respond] = useState(fixture && row?.state === "running" ? "200 OK" : ""),
     [expanded, expand] = useState(false);
   const [logs, line] = useState<string[]>(fixture ? example : []);
   const [copied, copy] = useState(false);
   const address = useRef<HTMLInputElement>(null);
   const [draft, write] = useState<Record<string, string>>({});
+  const [adding, add] = useState(false);
   const body = result === "200 OK" ? { status: "ok" } : { error: "Not found" };
   useEffect(() => {
     if (open.host) {
@@ -55,12 +59,12 @@ export function Dock({
     l.toLowerCase().includes(filter.toLowerCase()),
   );
   async function loadLogs() {
-    if (!row || demo || logBusy.current || document.hidden) return;
+    if (!row || offline || demo || logBusy.current || document.hidden) return;
     logBusy.current = true;
     setLogState("Reading logs…");
     try {
       line(
-        await window.__TAURI__!.core.invoke<string[]>("recent_logs", {
+        await invokeEngine<string[]>("recent_logs", {
           id: row.id,
         }),
       );
@@ -79,14 +83,14 @@ export function Dock({
     return () => clearInterval(timer);
   }, [visible, expanded, follow]);
   async function send() {
-    if (!visible || !row || pending) return;
+    if (offline || !visible || !row || pending) return;
     if (!demo) {
       wait(true);
       setLive(undefined);
       respond("");
       try {
         setLive(
-          await window.__TAURI__!.core.invoke("health", { id: row.id, url }),
+          await invokeEngine("health", { id: row.id, url }),
         );
         await loadLogs();
       } catch (e) {
@@ -139,7 +143,7 @@ export function Dock({
         </button>
       </div>
       <div className="flex items-center gap-2 px-5 flex-none h-14 *:h-9 max-[961px]:px-2">
-        <select className="pr-[22px]"
+        <select className="pr-[24px] w-[94px] text-mint disabled:opacity-100 font-semibold"
           disabled={!demo}
           aria-label="Method"
           value={method}
@@ -171,8 +175,8 @@ export function Dock({
         >
           Auth　None <img alt="" src="/icons/chevron.svg" />
         </button>
-        <button disabled={pending || !row} className="primary w-[170px] justify-start max-[1191px]:w-auto" onClick={send}>
-          {pending ? "Sending…" : "Send"} <kbd className="rounded border border-[#317b68] px-2 text-[11px] max-[1191px]:hidden">Ctrl+Enter</kbd>
+        <button disabled={pending || offline || !row} className="primary w-[208px] justify-between max-[1191px]:w-auto" onClick={send}>
+          {pending ? "Sending…" : "Send"} <kbd className="rounded border border-[#317b68] px-2 text-base max-[1191px]:hidden">Ctrl+Enter</kbd>
         </button>
       </div>
       {!collapsed && (
@@ -184,7 +188,7 @@ export function Dock({
               </button>
             ))}
           </div>
-          <div className="flex items-center gap-2 px-5 flex-none h-14 text-soft text-[12px]">
+          <div className="flex items-center gap-2 px-5 flex-none min-h-14 overflow-auto text-soft text-base">
             {tab === "Body" && method === "GET" ? (
               <>
                 {demo
@@ -193,7 +197,21 @@ export function Dock({
                 <code className="ml-auto">GET</code>
               </>
             ) : tab === "Auth" ? (
-              "None · No credentials sent"
+              <>No authorization for this request<code className="ml-auto">Scope · This request</code></>
+            ) : tab === "Params" && !adding ? (
+              <>No query parameters · <button className="plain text-mint" onClick={() => add(true)}>Add parameter</button>
+                <code className="ml-auto max-[961px]:hidden">Preview only</code></>
+            ) : tab === "Params" ? (
+              <>
+                {["Key", "Value"].map(k => <input key={k} className="flex-1" aria-label={"Parameter " + k}
+                  placeholder={k} value={draft[k] ?? ""} onChange={e => write({...draft, [k]: e.target.value})} />)}
+                <code>Preview only</code>
+                <button className="plain" onClick={() => { add(false); write({...draft, Key: "", Value: ""}); }}>Remove</button>
+              </>
+            ) : tab === "Headers" ? (
+              <>Accept<input className="w-[240px] font-mono" aria-label="Accept header"
+                value={draft.Accept ?? "application/json"} onChange={e => write({...draft, Accept: e.target.value})} />
+                <code className="ml-auto">Request headers · Preview only</code></>
             ) : (
               <textarea className="h-12 w-full resize-none"
                 aria-label={tab}
@@ -205,7 +223,7 @@ export function Dock({
           </div>
         </>
       )}
-      <div className="flex min-h-[155px] flex-1 bg-field">
+      <div className="flex min-h-[155px] border-t border-edge flex-1 bg-field">
         {!expanded && (
           <article className="flex min-w-0 min-h-0 flex-col flex-1 overflow-auto [&_footer]:mt-auto [&_footer]:pb-3.5 [&_footer]:font-mono">
             <div className="panel-bar h-11! overflow-auto whitespace-nowrap max-[961px]:[&_code]:hidden">
@@ -225,7 +243,7 @@ export function Dock({
               {result && (
                 <>
                   <b className={result === "200 OK" ? "text-mint" : "text-danger"}>
-                    {result}
+                    {result.startsWith("200") || result.startsWith("404") ? result : "Request failed"}
                   </b>
                   {result === "200 OK" && <code>23 ms　15 B</code>}
                 </>
@@ -248,25 +266,12 @@ export function Dock({
                 {copied ? "Copied" : "Copy"}
               </button>
             </div>
-            {live ? (
-              <pre className="overflow-auto px-5 text-[12px] leading-6 [&_span]:inline">{live.body || "(empty response)"}</pre>
+            {result && !result.startsWith("200") && !result.startsWith("404") ? (
+              <p role="alert" className="text-danger wrap-anywhere">{result}</p>
+            ) : live ? (
+              <ResponseBody body={live.body} demo={false} />
             ) : result.startsWith("200") || result.startsWith("404") ? (
-              <>
-                <div className="flex items-center gap-2 px-5 flex-none h-[38px] text-soft text-[12px] [&_code]:text-[12px]">
-                  Body<code className="ml-auto">JSON</code>
-                </div>
-                <pre className="overflow-auto px-5 text-[12px] leading-6 [&_span]:inline">
-                  <i className="mr-[22px] inline-block text-muted not-italic">1</i>
-                  {"{"}
-                  {"\n"}
-                  <i className="mr-[22px] inline-block text-muted not-italic">2</i> <em className="text-[#98bcff] not-italic">"{Object.keys(body)[0]}"</em>:
-                  <span className="text-mint">"{Object.values(body)[0]}"</span>
-                  {"\n"}
-                  <i className="mr-[22px] inline-block text-muted not-italic">3</i>
-                  {"}"}
-                </pre>
-                <footer>application/json</footer>
-              </>
+              <ResponseBody body={JSON.stringify(body, null, 2)} demo />
             ) : (
               <p>
                 {demo
@@ -306,16 +311,21 @@ export function Dock({
               <button onClick={() => setFollow(!follow)}>
                 {follow ? "Pause" : "Resume"}
               </button>
-              <button disabled={demo} onClick={() => void loadLogs()}>
+              <button disabled={demo || offline} onClick={() => void loadLogs()}>
                 Refresh
               </button>
             </div>
           )}
-          <pre className="overflow-auto px-5 text-[12px] leading-6 [&_span]:inline pt-[15px]">
+          <pre className="overflow-auto px-5 text-base leading-6 [&_span]:inline pt-[15px]">
             {!!logs.length && !filtered.length && "No matching lines"}
             {filtered.map((l, i) =>
               !demo ? (
-                <div key={i}>{l}</div>
+                <div key={i}>
+                  {/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d+Z /.test(l) ? <>
+                    <i title={l.split(" ")[0]} className="mr-[22px] inline-block text-muted not-italic">{l.slice(11,23)}</i>
+                    {l.slice(l.indexOf(" ") + 1)}
+                  </> : l}
+                </div>
               ) : (
                 <div key={i}>
                   <i className="mr-[22px] inline-block text-muted not-italic">{l.slice(0, 12)}</i>

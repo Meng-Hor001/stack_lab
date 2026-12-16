@@ -1,4 +1,7 @@
-import { confirmed } from "../inventory";
+import { EngineCenter } from "./EngineCenter";
+import { ResourceView } from "./ResourceView";
+import type { Page } from "../resources";
+import { confirmed, demo, desktop, engine, resetDemo } from "../inventory";
 import { Monitor } from "./Monitor";
 import { useState, useEffect, useRef, type FormEvent } from "react";
 import {
@@ -7,6 +10,7 @@ import {
   change,
   label,
   matches,
+  type Connection,
   type Container,
   type Action,
 } from "../inventory";
@@ -19,9 +23,12 @@ import { ContainerTable } from "./ContainerTable";
 import { ContainerDialog } from "./ContainerDialog";
 
 export function App() {
+  const [page, navigate] = useState<Page>("Containers");
   const [rows, setRows] = useState<Container[]>([]),
     [images, setImages] = useState<string[]>([]),
     [server, setServer] = useState("");
+  const [connection, setConnection] = useState<Connection>();
+  const [autoRefresh, setAutoRefresh] = useState(true);
   const [id, select] = useState(""),
     [q, search] = useState(""),
     [status, filter] = useState("");
@@ -29,9 +36,11 @@ export function App() {
     [error, fail] = useState(""),
     [notice, tell] = useState(""),
     [time, stamp] = useState("");
+  const [generation, reset] = useState(0);
+  const stale = Boolean(time && !server);
   const [monitor, setMonitor] = useState(false);
   const [menu, toggle] = useState(false),
-    [modal, show] = useState<Action | "create" | null>(null);
+    [modal, show] = useState<Action | "create" | "reset" | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const [height, resize] = useState(410),
     [width, adjust] = useState(376);
@@ -51,6 +60,7 @@ export function App() {
       setRows(data.rows);
       setImages(data.images);
       setServer(data.server);
+      setConnection(data.connection);
       select(
         data.rows.some((r) => r.id === prefer)
           ? prefer
@@ -62,7 +72,8 @@ export function App() {
       fail(String(e));
       setMonitor(false);
       setServer("");
-      setRows([]);
+      setConnection(undefined);
+      toggle(false);
       setImages([]);
     } finally {
       lock(false);
@@ -71,6 +82,14 @@ export function App() {
   useEffect(() => {
     void refresh();
   }, []);
+  useEffect(() => {
+    if (!desktop || !autoRefresh || !server || busy || modal || menu ||
+        monitor || page !== "Containers" || error) return;
+    const timer = window.setInterval(() => {
+      if (!document.hidden && !document.querySelector("dialog[open]")) void refresh(id);
+    }, 15000);
+    return () => window.clearInterval(timer);
+  }, [autoRefresh, server, busy, modal, menu, monitor, page, error, id]);
   useEffect(() => {
     toggle(false);
     setOpen({ host: "", logs: false });
@@ -85,7 +104,20 @@ export function App() {
   }
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!modal || busy) return;
+    if (!modal || busy || !server) return;
+    if (modal === "reset") {
+      resetDemo();
+      reset(v => v + 1);
+      search("");
+      filter("");
+      setMonitor(false);
+      setOpen({ host: "", logs: false });
+      toggle(false);
+      close();
+      await refresh("");
+      tell("Demo data restored.");
+      return;
+    }
     const fields = new FormData(event.currentTarget);
     const get = (k: string) => String(fields.get(k) || "").trim();
     lock(true);
@@ -136,11 +168,18 @@ export function App() {
   const removable = ["created", "exited", "dead"].includes(row?.state || "");
   return (
     <>
-      <Header server={server} busy={busy} onRefresh={() => {
+      {page === "Engine Center" ? (
+        <EngineCenter navigate={next => {
+          navigate(next);
+          if (next === "Containers" && desktop) void refresh();
+        }} />
+      ) : page !== "Containers" && <ResourceView page={page} navigate={navigate} />}
+      <div className={page === "Containers" ? "contents" : "hidden"}>
+      <Header openCenter={() => navigate("Engine Center")} server={server} connection={connection} busy={busy} onRefresh={() => {
         tell("");
         void refresh();
       }} />
-      <Sidebar />
+      <Sidebar page="Containers" navigate={navigate} />
       <main className="grid min-w-0 min-h-0" style={{ gridTemplateRows: "min(" + height + "px, 62vh) 1fr" }}>
         <div
           className="grid min-w-0 min-h-0 relative"
@@ -149,10 +188,16 @@ export function App() {
           }}
         >
           <section className="flex min-w-0 min-h-0 flex-col">
-            <div className="panel-bar bg-transparent!">
+            <div className="panel-bar bg-transparent! overflow-auto whitespace-nowrap">
               <h1>Containers</h1>
-              <code>{rows.length} total</code>
+              {time && <code>{rows.length} total</code>}
               <code className="ml-auto max-[961px]:hidden">Snapshot　{time || "—"}</code>
+              {desktop && <button className="plain shrink-0 text-soft aria-pressed:text-mint"
+                aria-pressed={autoRefresh} aria-label="Automatic refresh every 15 seconds"
+                onClick={() => setAutoRefresh(v => !v)}>
+                {autoRefresh ? "Auto · 15s" : "Manual"}
+              </button>}
+              {demo && <button className="ml-auto min-[962px]:ml-0" disabled={busy} onClick={() => show("reset")}>Reset demo</button>}
             </div>
             <div className="flex items-center gap-2 px-5 flex-none h-12 overflow-auto max-[1191px]:px-2 max-[961px]:min-h-[76px] max-[961px]:flex-wrap">
               <input className="w-[min(312px,43%)] bg-[url(/icons/search.svg)] bg-position-[10px_center] bg-no-repeat pl-[30px] max-[961px]:w-[130px]"
@@ -192,26 +237,35 @@ export function App() {
                   {busy
                     ? "Loading…"
                     : !server
-                      ? "Docker unavailable. Check your local socket and refresh."
+                      ? !desktop ? "Docker access requires the desktop app. Run pnpm dev, or choose Demo to explore sample data."
+                        : engine === "native" ? "Open Engine Center to check the setup and start StackLab Engine."
+                        : engine === "stacklab" ? "Private Docker is unavailable. Start the engine or refresh to reconnect."
+                        : "Engine unavailable. Check the selected Docker socket and refresh."
                       : rows.length
                         ? "No matches"
-                        : "No containers yet."}
+                        : "No containers on this engine."}
                 </p>
               )}
             </div>
             <footer className="min-h-[42px] max-h-[74px] overflow-auto" role="status">
-              {error && !modal ? (
+              {stale ? (
+                <span role="alert" className="text-danger" title={error}>Stale snapshot · {time} · Container actions disabled
+                  <button className="plain h-5" disabled={busy} onClick={() => void refresh()}>Reinspect</button>
+                </span>
+              ) : error && !modal ? (
                 <span className="text-danger">{error}</span>
               ) : row && !visible.includes(row) ? (
-                "Selection hidden by filters"
+                <span>Selection hidden by filters
+                  <button className="plain h-5 text-mint" onClick={() => { search(""); filter(""); }}>Clear filters</button>
+                </span>
               ) : (
                 notice ||
-                visible.length +
+                (demo ? "Demo data · Changes are isolated from Live" : visible.length +
                   " containers · " +
                   running +
                   " running · " +
                   rows.filter((r) => r.state === "exited").length +
-                  " stopped"
+                  " stopped")
               )}
             </footer>
           </section>
@@ -222,7 +276,7 @@ export function App() {
               <button
                 className="plain ml-auto"
                 aria-pressed={monitor}
-                disabled={!row}
+                disabled={!row || stale || busy}
                 onClick={() => setMonitor(!monitor)}
               >
                 Metrics
@@ -230,7 +284,7 @@ export function App() {
               <button
                 aria-label="More actions"
                 className="plain"
-                disabled={!row}
+                disabled={!row || stale || busy}
                 onClick={() => toggle(!menu)}
               >
                 <img alt="" src="/icons/more.svg" />
@@ -238,6 +292,7 @@ export function App() {
             </div>
             {menu && (
               <div className="rounded-[10px] border border-edge bg-raised shadow-[0_12px_32px_#0007] [&_p]:mx-0 [&_p]:wrap-anywhere absolute right-3.5 top-11 z-4 p-5">
+                <button className="plain ml-auto" onClick={() => toggle(false)}>Close menu</button>
                 <button
                   disabled={!removable || busy}
                   className="text-danger"
@@ -255,7 +310,7 @@ export function App() {
             {row && (
               <ContainerDetails
                 row={row}
-                busy={busy}
+                busy={busy || stale}
                 focus={focus}
                 show={show}
                 tell={tell}
@@ -265,7 +320,7 @@ export function App() {
           </aside>
           <Splitter side={false} size={height} onResize={resize} />
         </div>
-        {monitor && row ? (
+        {page === "Containers" && monitor && row ? (
           <Monitor
             key={id + row.state}
             row={row}
@@ -273,11 +328,12 @@ export function App() {
           />
         ) : null}
         <div className="min-h-0 min-w-0 [&:not([hidden])]:grid" hidden={!!(monitor && row)}>
-          <Dock key={id} row={row} open={open} visible={!monitor} />
+          <Dock key={id + generation} row={row} offline={stale} open={open} visible={page === "Containers" && !monitor && !stale} />
         </div>
       </main>
       <ContainerDialog dialog={dialog} modal={modal} busy={busy} close={close}
-        submit={submit} images={images} row={row} server={server} error={error} />
+        submit={submit} rows={rows} images={images} row={row} server={server} error={error} />
+      </div>
     </>
   );
 }

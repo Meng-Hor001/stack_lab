@@ -1,7 +1,6 @@
-use super::{execute, Docker};
+use super::Docker;
 use crate::domain::{valid_id, Result};
 use serde_json::Value;
-use std::{process::Command, time::Duration};
 
 #[derive(serde::Serialize, Debug)]
 pub struct Sample {
@@ -97,27 +96,7 @@ impl Docker {
             .pop()
             .filter(|r| r.id == id && r.state == "running")
             .ok_or("Container is not running. Refresh inventory.")?;
-        let path = self
-            .socket
-            .strip_prefix("unix://")
-            .ok_or("Local Docker required.")?;
-        let mut command = Command::new("/usr/bin/curl");
-        command.env_clear().args([
-            "-q",
-            "--silent",
-            "--fail",
-            "--noproxy",
-            "*",
-            "--unix-socket",
-            path,
-            "--max-time",
-            "4",
-            "--max-filesize",
-            "1048576",
-            &format!("http://localhost/containers/{id}/stats?stream=false"),
-        ]);
-        let raw = execute(command, false, Duration::from_secs(5))
-            .map_err(|_| "Stats unavailable. Check Docker and curl.")?;
+        let raw = self.stats_json(id)?;
         let data: Value = serde_json::from_str(&raw).map_err(|_| "Invalid Docker statistics.")?;
         if data["id"].as_str() != Some(id) {
             return Err("Unexpected stats identity.".into());
