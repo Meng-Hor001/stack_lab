@@ -35,8 +35,11 @@ preview/index.html bundle is generated separately for offline viewing.
 
 ## Source and verification
 
-- frontend/src/main.tsx owns selection, layout and lifecycle dialogs.
-- frontend/src/Dock.tsx owns the request and logs panels.
+- frontend/src/main.tsx mounts the React app.
+- frontend/src/components/App.tsx owns selection, layout and shared state.
+- frontend/src/components/ContainerDialog.tsx handles lifecycle forms.
+- frontend/src/components/Dock.tsx owns the request and logs panels.
+- frontend/src/style.css defines the Tailwind theme and shared utilities.
 - frontend/src/inventory.ts separates desktop IPC and browser fixtures.
 - backend/src-tauri/src contains commands, application session, domain
   policies and the Docker CLI adapter. The session pins a socket and

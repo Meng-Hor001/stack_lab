@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { demo, type Container } from "./inventory";
+import { demo, type Container } from "../inventory";
 const example = [
   "10:41:08.311   INFO   Started server process [1]",
   "10:41:08.312   INFO   Waiting for application startup.",
@@ -128,18 +128,18 @@ export function Dock({
     return () => window.removeEventListener("keydown", shortcut);
   });
   return (
-    <section className="dock">
-      <div className="bar">
+    <section className="flex min-w-0 min-h-0 flex-col overflow-auto border-t border-edge">
+      <div className="panel-bar">
         <img src="/icons/request.svg" alt="" />
         <h2>Request</h2>
         <code>{row?.name}</code>
-        <button className="push plain" onClick={() => set(!collapsed)}>
+        <button className="ml-auto plain" onClick={() => set(!collapsed)}>
           {collapsed ? "Expand" : "Collapse"} details{" "}
           <img alt="" src="/icons/chevron.svg" />
         </button>
       </div>
-      <div className="address">
-        <select
+      <div className="flex items-center gap-2 px-5 flex-none h-14 *:h-9 max-[961px]:px-2">
+        <select className="pr-[22px]"
           disabled={!demo}
           aria-label="Method"
           value={method}
@@ -149,8 +149,8 @@ export function Dock({
             <option key={m}>{m}</option>
           ))}
         </select>
-        <div className="url">
-          <input
+        <div className="relative min-w-0 flex-1">
+          <input className="peer h-full w-full font-mono"
             aria-label="Request URL"
             ref={address}
             value={url}
@@ -158,7 +158,7 @@ export function Dock({
             onChange={(e) => edit(e.target.value)}
           />
           {host && url === urlFor(host) && (
-            <code aria-hidden="true">
+            <code className="pointer-events-none absolute inset-px overflow-hidden rounded-md bg-field px-[11px] py-[7px] whitespace-nowrap text-ink peer-focus:hidden" aria-hidden="true">
               http://127.0.0.1:<u>{host}</u>/health
             </code>
           )}
@@ -171,31 +171,31 @@ export function Dock({
         >
           Auth　None <img alt="" src="/icons/chevron.svg" />
         </button>
-        <button disabled={pending || !row} className="primary" onClick={send}>
-          {pending ? "Sending…" : "Send"} <kbd>Ctrl+Enter</kbd>
+        <button disabled={pending || !row} className="primary w-[170px] justify-start max-[1191px]:w-auto" onClick={send}>
+          {pending ? "Sending…" : "Send"} <kbd className="rounded border border-[#317b68] px-2 text-[11px] max-[1191px]:hidden">Ctrl+Enter</kbd>
         </button>
       </div>
       {!collapsed && (
         <>
-          <div className="tabs">
+          <div className="flex h-9 flex-none items-center gap-5 border-b border-edge px-5">
             {["Params", "Headers", "Auth", "Body"].map((t) => (
-              <button key={t} onClick={() => pick(t)} aria-pressed={tab === t}>
+              <button className="h-9 rounded-none border-0 bg-transparent px-0.5 text-soft aria-pressed:border-b-2 aria-pressed:border-mint aria-pressed:text-ink" key={t} onClick={() => pick(t)} aria-pressed={tab === t}>
                 {t}
               </button>
             ))}
           </div>
-          <div className="editor">
+          <div className="flex items-center gap-2 px-5 flex-none h-14 text-soft text-[12px]">
             {tab === "Body" && method === "GET" ? (
               <>
                 {demo
                   ? "No request body"
                   : "GET /health only · No credentials or redirects"}{" "}
-                <code className="push">GET</code>
+                <code className="ml-auto">GET</code>
               </>
             ) : tab === "Auth" ? (
               "None · No credentials sent"
             ) : (
-              <textarea
+              <textarea className="h-12 w-full resize-none"
                 aria-label={tab}
                 placeholder={tab + " draft"}
                 value={draft[tab] || ""}
@@ -205,15 +205,15 @@ export function Dock({
           </div>
         </>
       )}
-      <div className="results">
+      <div className="flex min-h-[155px] flex-1 bg-field">
         {!expanded && (
-          <article>
-            <div className="bar">
+          <article className="flex min-w-0 min-h-0 flex-col flex-1 overflow-auto [&_footer]:mt-auto [&_footer]:pb-3.5 [&_footer]:font-mono">
+            <div className="panel-bar h-11! overflow-auto whitespace-nowrap max-[961px]:[&_code]:hidden">
               <h2>Response</h2>
               {live && (
                 <>
                   <b
-                    className={live.status.startsWith("2") ? "mint" : "danger"}
+                    className={live.status.startsWith("2") ? "text-mint" : "text-danger"}
                   >
                     {live.status}
                   </b>
@@ -224,7 +224,7 @@ export function Dock({
               )}
               {result && (
                 <>
-                  <b className={result === "200 OK" ? "mint" : "danger"}>
+                  <b className={result === "200 OK" ? "text-mint" : "text-danger"}>
                     {result}
                   </b>
                   {result === "200 OK" && <code>23 ms　15 B</code>}
@@ -236,7 +236,7 @@ export function Dock({
                   !result.startsWith("200") &&
                   !result.startsWith("404")
                 }
-                className="plain push"
+                className="plain ml-auto"
                 onClick={async () => {
                   await navigator.clipboard.writeText(
                     live?.body ?? JSON.stringify(body),
@@ -249,20 +249,20 @@ export function Dock({
               </button>
             </div>
             {live ? (
-              <pre>{live.body || "(empty response)"}</pre>
+              <pre className="overflow-auto px-5 text-[12px] leading-6 [&_span]:inline">{live.body || "(empty response)"}</pre>
             ) : result.startsWith("200") || result.startsWith("404") ? (
               <>
-                <div className="sub">
-                  Body<code className="push">JSON</code>
+                <div className="flex items-center gap-2 px-5 flex-none h-[38px] text-soft text-[12px] [&_code]:text-[12px]">
+                  Body<code className="ml-auto">JSON</code>
                 </div>
-                <pre>
-                  <i>1</i>
+                <pre className="overflow-auto px-5 text-[12px] leading-6 [&_span]:inline">
+                  <i className="mr-[22px] inline-block text-muted not-italic">1</i>
                   {"{"}
                   {"\n"}
-                  <i>2</i> <em>"{Object.keys(body)[0]}"</em>:
-                  <span className="mint">"{Object.values(body)[0]}"</span>
+                  <i className="mr-[22px] inline-block text-muted not-italic">2</i> <em className="text-[#98bcff] not-italic">"{Object.keys(body)[0]}"</em>:
+                  <span className="text-mint">"{Object.values(body)[0]}"</span>
                   {"\n"}
-                  <i>3</i>
+                  <i className="mr-[22px] inline-block text-muted not-italic">3</i>
                   {"}"}
                 </pre>
                 <footer>application/json</footer>
@@ -276,12 +276,12 @@ export function Dock({
             )}
           </article>
         )}
-        <article>
-          <div className="bar">
+        <article className="flex min-w-0 min-h-0 flex-col flex-1 overflow-auto [&_footer]:mt-auto [&_footer]:pb-3.5 [&_footer]:font-mono border-l border-edge">
+          <div className="panel-bar h-11! overflow-auto whitespace-nowrap max-[961px]:[&_code]:hidden">
             <h2>Recent logs · time match</h2>
             <code>{row?.name}</code>
             <button
-              className="plain push"
+              className="plain ml-auto"
               onClick={() => {
                 if (!expanded) setFollow(true);
                 if (expanded) setFilter("");
@@ -292,8 +292,8 @@ export function Dock({
             </button>
           </div>
           {expanded && (
-            <div className="logtools">
-              <input
+            <div className="flex flex-none items-center gap-3 overflow-auto px-5 py-1.5 whitespace-nowrap">
+              <input className="flex-1"
                 type="search"
                 value={filter}
                 placeholder="Filter log lines"
@@ -311,15 +311,15 @@ export function Dock({
               </button>
             </div>
           )}
-          <pre>
+          <pre className="overflow-auto px-5 text-[12px] leading-6 [&_span]:inline pt-[15px]">
             {!!logs.length && !filtered.length && "No matching lines"}
             {filtered.map((l, i) =>
               !demo ? (
                 <div key={i}>{l}</div>
               ) : (
                 <div key={i}>
-                  <i>{l.slice(0, 12)}</i>
-                  <span className="mint">INFO</span>　 {l.slice(22)}
+                  <i className="mr-[22px] inline-block text-muted not-italic">{l.slice(0, 12)}</i>
+                  <span className="text-mint">INFO</span>　 {l.slice(22)}
                 </div>
               ),
             )}
