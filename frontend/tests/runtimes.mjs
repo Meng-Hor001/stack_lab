@@ -70,6 +70,6 @@ test("desktop, About, Arch and release notes use the same version", () => {
   const read = path => readFileSync(new URL("../../"+path,import.meta.url),"utf8");
   const version = read("backend/src-tauri/Cargo.toml").match(/^version = "([^"]+)"/m)[1];
   assert.ok(read("frontend/src/components/About.tsx").includes('version = "'+version+'"'));
-  assert.ok(read("packaging/arch/PKGBUILD").includes("pkgver="+version+"\n"));
+  assert.ok(read("packaging/arch/PKGBUILD").split(/\r?\n/).includes("pkgver="+version));
   assert.ok(read("docs/releases/v"+version+".md").length > 100);
 });
