@@ -119,16 +119,24 @@ impl Runtime {
             .collect()
     }
 
-    fn start_command(&self) -> Command {
+    fn start_command(&self, legacy_cni: bool) -> Command {
         let data = format!("{}/.local/share/stacklab-runtime", self.home);
         let state = format!("{}/stacklab-podman", self.runtime);
         let mut cmd = Command::new("/usr/bin/systemd-run");
+        // systemd 249 lacks this option. Only paths containing '$' need it.
+        if self.home.contains('$') || self.runtime.contains('$') {
+            cmd.arg("--expand-environment=no");
+        }
+        let network_flag = if legacy_cni {
+            "--cni-config-dir"
+        } else {
+            "--network-config-dir"
+        };
         cmd.args([
             "--user",
             "--collect",
             "--unit",
             UNIT,
-            "--expand-environment=no",
             "--property=Type=exec",
             "--property=Delegate=yes",
             "--property=UMask=0077",
@@ -141,7 +149,7 @@ impl Runtime {
             &format!("--root={data}/storage"),
             &format!("--runroot={state}/run"),
             &format!("--tmpdir={state}/tmp"),
-            &format!("--network-config-dir={data}/networks"),
+            &format!("{network_flag}={data}/networks"),
             "system",
             "service",
             "--time=0",
@@ -191,10 +199,25 @@ impl Runtime {
         if self.ready()? {
             return Ok(());
         }
-        if !self.active()? && !run(&mut self.start_command(), 10)? {
-            return Err(
-                "Start failed. Check journalctl --user -u stacklab-runtime.service.".into(),
-            );
+        if !self.active()? {
+            // Podman 3 names the private network directory differently.
+            let modern = run(
+                Command::new("/usr/bin/podman").args([
+                    &format!(
+                        "--network-config-dir={}/.local/share/stacklab-runtime/networks",
+                        self.home
+                    ),
+                    "system",
+                    "service",
+                    "--help",
+                ]),
+                3,
+            )?;
+            if !run(&mut self.start_command(!modern), 10)? {
+                return Err(
+                    "Start failed. Check journalctl --user -u stacklab-runtime.service.".into(),
+                );
+            }
         }
         let deadline = Instant::now() + Duration::from_secs(15);
         while Instant::now() < deadline {
@@ -226,7 +249,7 @@ mod tests {
     #[test]
     fn isolated_storage_and_endpoint() {
         let runtime = Runtime::new("/home/test user".into(), "/run/user/1000".into()).unwrap();
-        let cmd = runtime.start_command();
+        let cmd = runtime.start_command(false);
         let args: Vec<_> = cmd.get_args().map(|a| a.to_str().unwrap()).collect();
         assert!(args.contains(&"--root=/home/test user/.local/share/stacklab-runtime/storage"));
         assert!(args.contains(&"--runroot=/run/user/1000/stacklab-podman/run"));
@@ -239,6 +262,20 @@ mod tests {
         assert!(!args
             .iter()
             .any(|s| s.contains("dockerd") || s.contains("/run/kiri") || s.contains("tcp://")));
+    }
+    #[test]
+    fn legacy_networks_stay_private() {
+        let runtime = Runtime::new("/home/test".into(), "/run/user/1000".into()).unwrap();
+        let command = runtime.start_command(true);
+        assert!(command
+            .get_args()
+            .any(|a| a == "--cni-config-dir=/home/test/.local/share/stacklab-runtime/networks"));
+        assert!(!command.get_args().any(|a| a == "--expand-environment=no"));
+        let literal = Runtime::new("/home/$USER".into(), "/run/user/1000".into()).unwrap();
+        assert!(literal
+            .start_command(false)
+            .get_args()
+            .any(|a| a == "--expand-environment=no"));
     }
     #[test]
     fn requires_absolute_paths() {
