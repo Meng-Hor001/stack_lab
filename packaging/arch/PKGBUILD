@@ -1,0 +1,16 @@
+pkgname=stacklab
+pkgver=0.1.3
+pkgrel=1
+pkgdesc='Manage local containers with StackLab'
+arch=('x86_64')
+url='https://github.com/Meng-Hor001/stack_lab'
+license=('LicenseRef-StackLab')
+depends=('webkit2gtk-4.1' 'gtk3' 'sqlite' 'curl' 'glibc' 'gcc-libs')
+optdepends=('docker: Docker CLI and local Docker engine' 'podman: rootless StackLab Engine')
+options=('!strip' '!debug')
+# Package only the binary and resources staged by scripts/package-arch.sh.
+package() {
+  install -Dm755 "$startdir/stacklab" "$pkgdir/usr/bin/stacklab"
+  install -Dm644 "$startdir/stacklab.desktop" "$pkgdir/usr/share/applications/stacklab.desktop"
+  install -Dm644 "$startdir/icon.png" "$pkgdir/usr/share/icons/hicolor/128x128/apps/stacklab.png"
+}

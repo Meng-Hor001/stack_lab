@@ -32,6 +32,7 @@ export function desktopClient(bridge: ReturnType<typeof desktopBridge>, engine: 
   }
 
   return {
+    checkUpdate: () => call<string | null>("check_update"),
     hostMetrics: () => call<HostMetrics>("host_metrics"),
     sendRequest: (draft: HttpDraft) => call<HttpReply>("send_request", { draft }),
     cancelRequest: (id: string) => call<boolean>("cancel_request", { id }),

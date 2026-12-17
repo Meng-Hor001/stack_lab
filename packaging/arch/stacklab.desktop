@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=StackLab
+Comment=Manage local containers
+Exec=stacklab
+Icon=stacklab
+Terminal=false
+Categories=Development;

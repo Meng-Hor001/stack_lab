@@ -1,3 +1,4 @@
+import { showAbout, version } from "./About";
 import type { Page } from "../domain/resources";
 const nav = ["Containers", "Engine Center"] as const;
 
@@ -18,7 +19,7 @@ export function Sidebar({ page, navigate }: { page: Page; navigate: (page: Page)
           <span className="max-[1191px]:sr-only">{n}</span>
         </button>
       ))}
-      <footer className="mt-auto border-t border-line px-3 py-2.5 font-mono text-base max-[1191px]:hidden">StackLab v0.1.2</footer>
+      <button className="plain mt-auto border-t border-line py-3 text-soft" onClick={showAbout} aria-label="About StackLab" title="About StackLab">ⓘ<span className="max-[1191px]:sr-only"> About · v{version}</span></button>
     </nav>
   );
 }

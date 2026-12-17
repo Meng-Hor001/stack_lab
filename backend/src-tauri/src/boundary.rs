@@ -20,7 +20,7 @@ fn valid(command: &str, payload: &Value) -> bool {
         return false;
     };
     let fields: &[&str] = match command {
-        "host_metrics" | "engine_doctor" | "install_runtime" => &[],
+        "check_update" | "host_metrics" | "engine_doctor" | "install_runtime" => &[],
         "list_containers" | "engine_report" | "resource_inventory" => &["engine"],
         "create_container" => &["engine", "draft"],
         "change_container" => &["engine", "id", "name", "action"],
@@ -137,6 +137,7 @@ fn released(command: &str) -> bool {
         command,
         "list_containers"
             | "engine_doctor"
+            | "check_update"
             | "engine_report"
             | "install_runtime"
             | "manage_stacklab"
@@ -201,6 +202,11 @@ mod tests {
             assert!(!released(command));
         }
         assert!(released("change_container"));
+        assert!(released("check_update") && valid("check_update", &json!({})));
+        assert!(!valid(
+            "check_update",
+            &json!({"url":"https://example.org"})
+        ));
         assert!(valid("install_runtime", &json!({})));
         assert!(!valid("install_runtime", &json!({"packages":["extra"]})));
         assert!(valid("list_containers", &json!({"engine":"local"})));

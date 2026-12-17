@@ -12,7 +12,7 @@ export function engineSession(win: Window, ipc: boolean) {
   const dockerDesktop = ipc && /Windows|Macintosh/.test(win.navigator?.userAgent ?? "");
   const key = "stacklab.engine";
   const saved = win.localStorage?.getItem(key) ?? win.sessionStorage?.getItem(key);
-  const firstLaunch = ipc && !dockerDesktop && !(saved && Object.hasOwn(engines, saved));
+  const firstLaunch = ipc && !(saved && (dockerDesktop ? saved === "local" : Object.hasOwn(engines, saved)));
   const engine: Engine = !dockerDesktop && saved && Object.hasOwn(engines, saved)
     ? saved as Engine
     : dockerDesktop ? "local" : "native";

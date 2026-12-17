@@ -13,7 +13,7 @@ export const { engine, desktop, demo, firstLaunch, dockerDesktop, engineLabel, s
 const live = desktopClient(bridge, engine, dockerDesktop);
 const preview = demo ? demoInventory() : undefined;
 export const { inventory, resourceInventory, create, change } = preview ?? live;
-export const { hostMetrics, sendRequest, cancelRequest, recentLogs, health, containerStats, inspectEngine, installRuntime, manageStacklab, workspace } = live;
+export const { checkUpdate, hostMetrics, sendRequest, cancelRequest, recentLogs, health, containerStats, inspectEngine, installRuntime, manageStacklab, workspace } = live;
 
 export function resetDemo() {
   if (!preview) throw Error("Only the demo workspace can be reset.");
@@ -21,5 +21,21 @@ export function resetDemo() {
 }
 
 export function matches(row: Container, query: string, status: string, server: string) {
-  return matchesContainer(row, query, status, server, engineLabel);
+  return matchesContainer(row, query, status, row.runtime?.server ?? server, row.runtime?.label ?? engineLabel);
+}
+
+import { collect, type Fleet } from "./domain/runtimes.ts";
+import { engines, type Engine } from "./state/engine.ts";
+
+export function runtimeClient(target: Engine) {
+  return desktopClient(bridge, target, dockerDesktop);
+}
+
+export async function allContainers(): Promise<Fleet> {
+  if (!desktop) {
+    const snapshot = await inventory();
+    return { rows: snapshot.rows, failures: [], sources: [{ ...snapshot, label: engineLabel, engine }] };
+  }
+  return collect(dockerDesktop ? ["local"] : ["kiri", "native", "local", "rootless", "stacklab"],
+    engines, target => runtimeClient(target).inventory());
 }

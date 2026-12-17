@@ -1,16 +1,17 @@
 import { useEffect, useRef, useState } from "react";
-import { desktop, inventory, type Action, type Snapshot } from "../inventory";
+import { desktop, allContainers, type Action } from "../inventory";
+import { rowKey, type Fleet } from "../domain/runtimes";
 import { commandError } from "../ipc/errors";
 import type { Page } from "../domain/resources";
 
 export function useInventory(page: Page) {
-  const [snapshot, setSnapshot] = useState<Snapshot>();
+  const [snapshot, setSnapshot] = useState<Fleet>();
   const [connected, setConnected] = useState(false);
   const rows = snapshot?.rows ?? [];
-  const snapshotServer = snapshot?.server ?? "";
+  const sources = connected ? snapshot?.sources ?? [] : [];
+  const snapshotServer = snapshot?.sources[0]?.server ?? "";
   const server = connected ? snapshotServer : "";
-  const images = connected ? snapshot?.images ?? [] : [];
-  const connection = connected ? snapshot?.connection : undefined;
+  const failures = snapshot?.failures ?? [];
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [id, select] = useState(""),
     [q, search] = useState(""),
@@ -31,17 +32,21 @@ export function useInventory(page: Page) {
     lock(true);
     fail("");
     try {
-      const data = await inventory();
+      const data = await allContainers();
       if (request !== revision.current) return;
       setSnapshot(data);
       setConnected(true);
       select(
-        data.rows.some((r) => r.id === prefer)
+        data.rows.some((r) => rowKey(r) === prefer)
           ? prefer
-          : (data.rows[0]?.id ?? ""),
+          : (data.rows[0] && (!prefer || !data.failures.length) ? rowKey(data.rows[0]) : ""),
       );
       stamp(new Date().toTimeString().slice(0, 8));
-      return data.rows;
+      if (!data.rows.some(r => rowKey(r) === prefer)) {
+        setMonitor(false);
+        toggle(false);
+      }
+      return data;
     } catch (e) {
       if (request !== revision.current) return;
       fail(commandError(e).message);
@@ -65,7 +70,7 @@ export function useInventory(page: Page) {
     return () => window.clearInterval(timer);
   }, [autoRefresh, server, busy, modal, menu, monitor, page, error, id]);
   return {
-    rows, images, server, connection, time, stale, busy, lock, error, fail, notice, tell,
+    rows, sources, server, failures, time, stale, busy, lock, error, fail, notice, tell,
     id, select, q, search, status, filter, autoRefresh, setAutoRefresh, refresh,
     monitor, setMonitor, menu, toggle, modal, show,
     snapshotServer,

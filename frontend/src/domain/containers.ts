@@ -1,9 +1,11 @@
+import type { Runtime } from "./runtimes";
 export interface Port {
   host: string;
   target: string;
   ip: string;
 }
 export interface Container {
+  runtime?: Runtime;
   id: string;
   name: string;
   image: string;

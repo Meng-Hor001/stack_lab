@@ -6,7 +6,7 @@ import {
   rate,
   type Point,
 } from "../domain/history";
-import { demo, containerStats, engineLabel, type Container } from "../inventory";
+import { demo, runtimeClient, engine, engineLabel, type Container } from "../inventory";
 import { Chart } from "./Chart";
 
 const mib = (v: number | null | undefined) =>
@@ -32,7 +32,7 @@ export function Monitor({ row, close }: { row: Container; close: () => void }) {
       try {
         const sample = demo
           ? simulate(Date.now())
-          : await containerStats(row.id);
+          : await runtimeClient(row.runtime?.engine ?? engine).containerStats(row.id);
         if (active && !document.hidden) {
           update((old) => append(old, sample));
           report("");
@@ -60,7 +60,7 @@ export function Monitor({ row, close }: { row: Container; close: () => void }) {
     <section className="overflow-auto border-t border-edge bg-field">
       <div className="panel-bar overflow-auto whitespace-nowrap">
         <h2>Metrics · {row.name}</h2>
-        <code>{demo ? "Simulated" : engineLabel} · 5 min · 2 s</code>
+        <code>{demo ? "Simulated" : row.runtime?.label ?? engineLabel} · 5 min · 2 s</code>
         <span role="status">
           {row.state !== "running"
             ? "Unavailable while stopped"

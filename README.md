@@ -1,9 +1,39 @@
 # StackLab
 
 StackLab is a desktop application for managing local containers. It uses Rust,
-Tauri and React. Version 0.1.2 focuses on Linux and local Docker.
+Tauri and React. Version 0.1.3 combines local runtimes in one container list.
 
-## What's new in 0.1.2
+## Install or remove StackLab
+
+Download your installer and **SHA256SUMS** from [GitHub Releases](https://github.com/Meng-Hor001/stack_lab/releases/latest).
+Compare the file’s SHA-256 digest against the matching line. Use `sha256sum`
+on Linux, `shasum -a 256` on macOS or `Get-FileHash` in PowerShell.
+
+| Platform | Install | Remove |
+| --- | --- | --- |
+| Arch Linux x86-64 | `sudo pacman -U ./stacklab-0.1.3-1-x86_64.pkg.tar.zst` | `sudo pacman -R stacklab` |
+| Ubuntu x86-64 | `sudo apt install ./StackLab_0.1.3_amd64.deb` | `sudo apt remove stack-lab` |
+| Linux AppImage | Grant execute permission and open the file. FUSE 2 may be required. | Delete the AppImage |
+| Windows x64 | Run the unsigned setup executable | Settings → Apps → Installed apps → StackLab → Uninstall |
+| macOS | Drag StackLab from the DMG to Applications. This build is ad hoc signed and may be blocked by Gatekeeper. | Move StackLab from Applications to Trash |
+
+Linux packages add a launcher to the application menu. Install the Docker CLI for
+lifecycle actions and logs. On Windows and macOS, start Docker Desktop with Linux
+containers. Removing the desktop app leaves workspace data and independent engines intact.
+
+## What's new in 0.1.3
+
+**All containers** lists every reachable local runtime together. Search by runtime
+name, service, ID or port. Check the runtime label before acting. **Create container**
+offers images belonging to the chosen destination. If the runtime disappears, StackLab
+cannot verify the action and does not retry it on a different runtime.
+
+Open **About** to check GitHub for a newer stable release. Automatic checks are off by
+default. Enabling them contacts GitHub at startup and exposes your IP address to
+GitHub. No container data, credentials or workspace information is included.
+Download updates manually from Releases.
+
+## Changes in 0.1.2
 
 After **Restart**, StackLab checks the same container on the selected engine
 and compares its start time before and after the command. If Docker cannot
@@ -122,9 +152,9 @@ package setup flow. The AppImage does not embed Podman.
 ## Engine Center
 
 Open **Engine Center** in the sidebar or top bar of the desktop app. Select
-an engine to check its socket, resolved path and API response. A check leaves
-the workspace on its current engine. Choose **Switch to** to reload the
-workspace on a reachable engine. Browser previews cannot probe user services.
+a runtime to see its socket, resolved path, API response and setup checks.
+Returning to Containers refreshes the combined inventory. Browser previews
+cannot probe local services.
 
 For StackLab Engine and Private Docker, review **Setup checks**. Correct the
 reported issues in your Linux session, then choose **Check again** and
@@ -134,15 +164,14 @@ This requires a desktop authentication agent. Other distributions use manual
 package installation. Choosing Kiri or Local Docker skips this installer.
 StackLab leaves socket permissions and external engine services alone.
 
-## Select a Linux engine
+## Local runtime discovery
 
-On first launch, choose **StackLab Engine**, **Kiri**, or **Local Docker**.
-StackLab remembers the selection across launches. Change it in Engine Center. If the selected engine is unavailable, StackLab
-stays disconnected. It never switches to another engine or demo data automatically.
-The desktop selector chooses a local Unix socket explicitly. Changing engines
-reloads the UI and discards selection and chart history.
-Docker CLI context settings are left untouched. On Containers, click the
-live connection indicator for the resolved socket path, version and engine ID.
+The first-launch wizard reviews setup for one runtime. That choice does not
+filter the container list. Linux checks the profiles below. Windows and macOS
+use Docker Desktop. Profiles sharing a resolved socket appear once. Click the
+connection count for socket paths, engine IDs and unavailable profiles. Docker
+CLI contexts remain unchanged.
+
 The desktop refreshes the visible container inventory every 15 seconds while
 idle. Click **Auto · 15s** to switch to manual refresh. After a failure, click
 **Refresh** to reconnect. A changed engine identity requires an app restart.
@@ -152,8 +181,8 @@ socket. It reads /info, /containers/json?all=1, per-container inspections,
 local image tags and stats. Only selected fields are returned to the UI.
 The Docker CLI is still required for lifecycle changes, logs and detailed
 resource inventories. Both clients use the same resolved socket.
-An empty container list is a valid response. A failed refresh marks the
-previous snapshot stale and disables actions.
+An empty container list is a valid response. A partial failure omits unavailable runtimes. If all reads fail, the last
+snapshot remains visible with actions disabled.
 
 | Selection | Socket |
 | --- | --- |
@@ -339,11 +368,15 @@ The test creates a uniquely named container without published ports, starts
 and restarts it, reads inventory and logs, stops and removes it, then checks
 that its ID disappeared. Cleanup targets only the ID returned by creation.
 
-## Version tags
+## Releasing a version
 
-Use `Main` for development. To tag a desktop version, update the desktop
-manifest, lockfile and displayed version together. Use the exact commit
-title `Release StackLab vX.Y.Z` with the matching version number. After
-all three platform builds pass, GitHub Actions creates the corresponding
-tag without overwriting an existing tag. Installers remain in the workflow
-artifacts until a separate release is published.
+Develop on `Main`. Update the desktop manifest and lockfile, About version,
+Arch PKGBUILD and `docs/releases/vX.Y.Z.md`. Use the exact commit title
+`Release StackLab vX.Y.Z`. Once all three platform jobs pass, GitHub Actions
+checks the five desktop packages, verifies the macOS checksum, generates
+SHA256SUMS, tags the commit and publishes the release. Other commits build
+test artifacts without publishing.
+
+To package the current Linux release locally on Arch, install base-devel and
+desktop-file-utils, run `pnpm build` and then `bash scripts/package-arch.sh`.
+The package is written to `dist/`.

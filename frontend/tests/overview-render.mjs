@@ -40,6 +40,9 @@ test("Overview renders demo, empty, refreshing, stale and cleared states", async
   assert.match(nav, /Engine Center/);
   assert.doesNotMatch(nav, /Overview|Images|Networks|Volumes|API client|Settings/);
   assert.match(app, /Container health/);
+  assert.match(app, /About StackLab/);
+  const { EnginePicker } = await vite.ssrLoadModule("/src/screens/EnginePicker.tsx");
+  assert.match(renderToStaticMarkup(h(EnginePicker)), /Review connection/);
   assert.doesNotMatch(app, /Preview only/);
 
   const normal = show();

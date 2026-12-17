@@ -1,10 +1,11 @@
+import { rowKey } from "../domain/runtimes";
 import type { Page } from "../domain/resources";
 import type { useInventory } from "../state/useInventory";
 import { commandError } from "../ipc/errors";
 import { Monitor } from "../components/Monitor";
 import { useState, useEffect, useRef, type FormEvent } from "react";
 import {
-  demo, desktop, engine, confirmed, resetDemo,
+  demo, desktop, runtimeClient, confirmed, resetDemo,
   create,
   change,
   label,
@@ -26,7 +27,7 @@ type Props = {
 
 export function Containers({ page, navigate, state }: Props) {
   const {
-    rows, images, server, connection, time, stale, busy, lock, error, fail, notice, tell,
+    rows, sources, server, failures, time, stale, busy, lock, error, fail, notice, tell,
     id, select, q, search, status, filter, autoRefresh, setAutoRefresh, refresh,
     monitor, setMonitor, menu, toggle, modal, show,
   } = state;
@@ -34,7 +35,7 @@ export function Containers({ page, navigate, state }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [height, resize] = useState(410),
     [width, adjust] = useState(376);
-  const row = rows.find((r) => r.id === id),
+  const row = rows.find((r) => rowKey(r) === id),
     visible = rows.filter((r) => matches(r, q, status, server));
   const running = rows.filter((r) => r.state === "running").length;
   const [open, setOpen] = useState({ host: "", logs: false });
@@ -76,21 +77,32 @@ export function Containers({ page, navigate, state }: Props) {
     fail("");
     tell("");
     try {
-      let next = id;
+      const source = modal === "create"
+        ? sources.find(source => source.engine === get("runtime"))
+        : row?.runtime;
+      if (desktop && !source) throw Error("Select an available runtime first.");
+      const client = source ? runtimeClient(source.engine) : undefined;
+      let next = row?.id ?? "";
       if (modal === "create") {
         if (!!get("host") !== !!get("target"))
           throw Error("Enter both ports or leave both empty.");
-        next = await create({
+        next = await (desktop ? client!.create : create)({
           name: get("name"),
           image: get("image"),
           host: Number(get("host")) || null,
           target: Number(get("target")) || null,
         });
-      } else if (row) await change(row, modal);
+      } else if (row) await (desktop ? client!.change : change)(row, modal);
       close();
-      const latest = await refresh(next);
+      const latest = await refresh(rowKey({ id: next, runtime: desktop ? source : undefined }));
       if (!latest) return;
-      if (!confirmed(latest, next, modal, row?.started)) {
+      const owner = (r: typeof source) => r?.engine === source?.engine && r?.server === source?.server;
+      if (desktop && !latest.sources.some(owner)) {
+        fail("Could not verify the action on the original runtime. Check Engine Center before retrying.");
+        return;
+      }
+      const updated = desktop ? latest.rows.filter(r => owner(r.runtime)) : latest.rows;
+      if (!confirmed(updated, next, modal, row?.started)) {
         fail(
           modal === "restart"
             ? "Restart could not be verified. Check the container before retrying."
@@ -122,7 +134,7 @@ export function Containers({ page, navigate, state }: Props) {
   const removable = ["created", "exited", "dead"].includes(row?.state || "");
   return (
       <div className={page === "Containers" ? "contents" : "hidden"}>
-      <Header openCenter={() => navigate("Engine Center")} server={server} connection={connection} busy={busy} onRefresh={() => {
+      <Header openCenter={() => navigate("Engine Center")} server={server} sources={sources} failures={failures} busy={busy} onRefresh={() => {
         tell("");
         void refresh();
       }} />
@@ -136,7 +148,7 @@ export function Containers({ page, navigate, state }: Props) {
         >
           <section className="flex min-w-0 min-h-0 flex-col">
             <div className="panel-bar bg-transparent! overflow-auto whitespace-nowrap">
-              <h1>Containers</h1>
+              <h1>All containers</h1>
               {time && <code>{rows.length} total</code>}
               <code className="ml-auto max-[961px]:hidden">Snapshot　{time || "—"}</code>
               {desktop && <button className="plain shrink-0 text-soft aria-pressed:text-mint"
@@ -149,7 +161,7 @@ export function Containers({ page, navigate, state }: Props) {
             <div className="flex items-center gap-2 px-5 flex-none h-12 overflow-auto max-[1191px]:px-2 max-[961px]:min-h-[76px] max-[961px]:flex-wrap">
               <input className="w-[min(312px,43%)] bg-[url(/icons/search.svg)] bg-position-[10px_center] bg-no-repeat pl-[30px] max-[961px]:w-[130px]"
                 type="search"
-                placeholder="Search name, ID, image or port"
+                placeholder="Name, runtime, ID, image or port"
                 aria-label="Search containers"
                 value={q}
                 onChange={(e) => search(e.target.value)}
@@ -185,12 +197,10 @@ export function Containers({ page, navigate, state }: Props) {
                     ? "Loading…"
                     : !server
                       ? !desktop ? "Docker access requires the desktop app. Run pnpm dev, or choose Demo to explore sample data."
-                        : engine === "native" ? "Open Engine Center to check the setup and start StackLab Engine."
-                        : engine === "stacklab" ? "Private Docker is unavailable. Start the engine or refresh to reconnect."
-                        : "Engine unavailable. Check the selected Docker socket and refresh."
+                        : "No reachable runtimes. Check connections in Engine Center."
                       : rows.length
                         ? "No matches"
-                        : "No containers on this engine."}
+                        : "No containers on connected runtimes."}
                 </p>
               )}
             </div>
@@ -279,7 +289,7 @@ export function Containers({ page, navigate, state }: Props) {
         </div>
       </main>
       <ContainerDialog dialog={dialog} modal={modal} busy={busy} close={close}
-        submit={submit} rows={rows} images={images} row={row} server={server} error={error} />
+        submit={submit} rows={rows} sources={sources} row={row} server={server} error={error} />
       </div>
   );
 }

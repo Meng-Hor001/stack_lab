@@ -21,6 +21,7 @@ export function ContainerDetails({ row, busy, focus, show, tell, fail }: Props) 
         {row.health}
       </div>
       <dl className="mb-3 grid grid-cols-[112px_minmax(0,1fr)] gap-y-2 border-b border-edge pt-1.5 pb-2.5">
+        {row.runtime && <><dt>Runtime</dt><dd>{row.runtime.label}</dd></>}
         <dt>Image</dt>
         <dd>{row.image}</dd>
         <dt>Container ID</dt>

@@ -3,7 +3,7 @@ import { commandError } from "../ipc/errors";
 import { demoRequest, example, fixtureService } from "../demo/requests";
 import { ResponseBody } from "./ResponseBody";
 import { useEffect, useRef, useState } from "react";
-import { demo, recentLogs, health, type HealthResponse, type Container } from "../inventory";
+import { demo, runtimeClient, engine, type HealthResponse, type Container } from "../inventory";
 export function Dock({
   row,
   open,
@@ -15,6 +15,7 @@ export function Dock({
   offline: boolean;
   open: { host: string; logs: boolean };
 }) {
+  const client = runtimeClient(row?.runtime?.engine ?? engine);
   const url = healthUrl(row, open.host);
   const fixture = demo && fixtureService(row);
   const [result, respond] = useState(""),
@@ -51,7 +52,7 @@ export function Dock({
     logBusy.current = true;
 
     try {
-      const next = await recentLogs(row.id);
+      const next = await client.recentLogs(row.id);
       if (revision !== logRevision.current) return;
       line(next);
       setLogState("No recent logs.");
@@ -83,7 +84,7 @@ export function Dock({
       respond("");
       try {
         setLive(
-          await health(row.id, url),
+          await client.health(row.id, url),
         );
       } catch (e) {
         respond(commandError(e).message);

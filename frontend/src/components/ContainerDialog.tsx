@@ -1,5 +1,6 @@
+import type { Runtime } from "../domain/runtimes";
 import { useState, type FormEvent, type RefObject } from "react";
-import { engineLabel, checkConflicts, label, type Container, type Action } from "../inventory";
+import { desktop, engineLabel, checkConflicts, label, type Container, type Action } from "../inventory";
 
 type Props = {
   dialog: RefObject<HTMLDialogElement | null>;
@@ -7,7 +8,7 @@ type Props = {
   busy: boolean;
   close: () => void;
   submit: (event: FormEvent<HTMLFormElement>) => void;
-  images: string[];
+  sources: Runtime[];
   rows: Container[];
   row: Container | undefined;
   server: string;
@@ -15,7 +16,7 @@ type Props = {
 };
 
 const descriptions = {
-  create: "Use an image already available on " + engineLabel + ".",
+  create: "Choose a runtime and an image it already has.",
   reset: "Restore the sample containers and clear demo history.",
   stop: "Requests to the published port may fail until the service starts again.",
   restart: "Active connections may be interrupted while the service restarts.",
@@ -23,7 +24,7 @@ const descriptions = {
   remove: "The writable layer will be lost. Volumes are retained.",
 };
 
-function CreateFields({ rows, images }: Pick<Props, "rows" | "images">) {
+function CreateFields({ rows, images }: { rows: Container[]; images: string[] }) {
   const [check, setCheck] = useState("");
   return (
     <fieldset className="grid gap-3 [&_label]:grid [&_label]:gap-1 [&_input]:h-9 [&_input]:font-mono"
@@ -60,7 +61,9 @@ function CreateFields({ rows, images }: Pick<Props, "rows" | "images">) {
   );
 }
 
-export function ContainerDialog({ dialog, modal, busy, close, submit, images, rows, row, server, error }: Props) {
+export function ContainerDialog({ dialog, modal, busy, close, submit, sources, rows, row, server, error }: Props) {
+  const [destination, choose] = useState("");
+  const target = sources.find(s => s.engine === destination) ?? (sources.length === 1 ? sources[0] : undefined);
   return (
     <dialog ref={dialog} aria-labelledby="action-title"
       className="m-auto w-[520px] rounded-[10px] border border-edge bg-raised text-ink shadow-xl backdrop:bg-[#03090fb3]"
@@ -70,17 +73,26 @@ export function ContainerDialog({ dialog, modal, busy, close, submit, images, ro
           <h1 id="action-title">{modal === "reset" ? "Reset demo data" : label(modal) + " container"}</h1>
           <p className="mx-0 mt-2 mb-0">{descriptions[modal]}</p>
         </div>
-        {modal === "create" ? <CreateFields rows={rows} images={images} /> :
+        {modal === "create" ? <>
+          <label className="grid gap-1">Runtime
+            <select name="runtime" required value={target?.engine ?? ""} onChange={e => choose(e.target.value)}>
+              <option value="" disabled>Choose a runtime</option>
+              {sources.map(s => <option key={s.engine} value={s.engine}>{s.label}</option>)}
+            </select>
+          </label>
+          {target && <CreateFields key={target.engine} rows={desktop ? rows.filter(r => r.runtime === target) : rows} images={target.images} />}
+          {target && !target.images.length && <p>No tagged images on this runtime. Pull an image first, then refresh.</p>}
+        </> :
           modal === "reset" ? <p className="mx-0">Only the demo workspace will be reset.</p> :
           <dl className="grid grid-cols-[120px_1fr] gap-y-4 rounded-md border border-edge bg-panel p-5 text-soft [&_dd]:text-ink">
-            <dt>Engine</dt><dd title={server}>{engineLabel}</dd>
+            <dt>Engine</dt><dd title={row?.runtime?.server ?? server}>{row?.runtime?.label ?? engineLabel}</dd>
             <dt>Service</dt><dd className="wrap-anywhere">{row?.name}</dd>
             <dt>Container ID</dt><dd title={row?.id}>{row?.id.slice(0,12)}</dd>
           </dl>}
         {error && <div role="alert" className="text-danger wrap-anywhere">{error}</div>}
         <div className="flex justify-end gap-2 border-t border-edge pt-3 [&_button]:h-9">
           <button type="button" className="w-[88px]" disabled={busy} onClick={close}>Cancel</button>
-          <button disabled={busy} className="primary w-[114px]">
+          <button disabled={busy || (modal === "create" && !target?.images.length)} className="primary w-[114px]">
             {busy ? "Working…" : modal === "reset" ? "Reset demo" : label(modal)}
           </button>
         </div>

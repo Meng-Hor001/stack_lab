@@ -1,3 +1,4 @@
+import { About } from "./components/About";
 import { useState } from "react";
 import { desktop, engine } from "./inventory";
 import type { Page } from "./domain/resources";
@@ -21,6 +22,7 @@ export function App() {
     <>
       {page === "Engine Center" && <EngineCenter navigate={navigate} />}
       <Containers page={page} navigate={navigate} state={state} />
+      <About />
     </>
   );
 }

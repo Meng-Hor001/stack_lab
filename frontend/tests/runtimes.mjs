@@ -1,0 +1,75 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { collect, rowKey } from "../src/domain/runtimes.ts";
+import { engines, engineSession } from "../src/state/engine.ts";
+import { desktopClient } from "../src/ipc/client.ts";
+
+const id = "a".repeat(64);
+function snapshot(socket, server = "daemon") {
+  return { server, connection: {socket, version:"1"}, images:["example:1"],
+    rows: [{ id, name:"web", state:"running", ports:[], networks:[], image:"example:1" }] };
+}
+
+test("Kiri and the default Docker symlink produce one row, other sockets stay distinct", async () => {
+  const fleet = await collect(["kiri","local","native","rootless"], engines, async profile => {
+    if (profile === "rootless") throw Error("not installed");
+    return snapshot(profile === "native" ? "/run/stacklab.sock" : "/run/kiri/docker.sock");
+  });
+  assert.deepEqual(fleet.sources.map(s => s.engine), ["kiri","native"]);
+  assert.equal(fleet.rows.length, 2);
+  assert.equal(fleet.rows[0].runtime.label, "Kiri");
+  assert.notEqual(rowKey(fleet.rows[0]), rowKey(fleet.rows[1]));
+  assert.deepEqual(fleet.failures, ["Rootless Docker"]);
+  const changed = await collect(["kiri"], engines, async () => snapshot("/run/kiri/docker.sock","new"));
+  assert.notEqual(rowKey(fleet.rows[0]), rowKey(changed.rows[0]));
+  await assert.rejects(collect(["local"], engines, async () => { throw Error("down"); }), /Engine Center/);
+});
+
+test("same ID on two runtimes routes commands to the owning profile with an unmodified ID", async () => {
+  const calls = [];
+  globalThis.window = { location:{search:""}, navigator:{userAgent:"Linux"}, __TAURI__:{core:{
+    invoke: async (cmd,args) => {
+      if (cmd === "list_containers") {
+        if (!["local","native"].includes(args.engine)) throw Error("missing");
+        return snapshot("/run/"+args.engine, args.engine);
+      }
+      calls.push([cmd,args.engine,args.id]);
+    }
+  }}};
+  const api = await import("../src/inventory.ts?fleet");
+  const fleet = await api.allContainers();
+  for (const row of fleet.rows) {
+    const client = api.runtimeClient(row.runtime.engine);
+    await client.change(row,"stop");
+    await client.recentLogs(row.id);
+    await client.health(row.id,"http://127.0.0.1:80/health");
+    await client.containerStats(row.id);
+    await client.create({name:"new",image:"example:1"});
+  }
+  assert.deepEqual(calls, ["native","local"].flatMap(engine =>
+    ["change_container","recent_logs","health","container_stats","create_container"].map(cmd =>
+      [cmd,engine,cmd === "create_container" ? undefined : id])));
+});
+
+test("Docker Desktop reviews setup once and scans only the local profile", async () => {
+  let saved;
+  const win = { navigator:{userAgent:"Windows"}, location:{reload(){}},
+    localStorage:{getItem:()=>saved, setItem:(_, value)=> {saved=value;}} };
+  const session = engineSession(win,true);
+  assert.equal(session.firstLaunch,true);
+  session.selectEngine("local");
+  assert.equal(engineSession(win,true).firstLaunch,false);
+  const calls = [];
+  const client = desktopClient({invoke:async (...args)=>{calls.push(args);return null;}},"local",true);
+  await client.checkUpdate();
+  assert.deepEqual(calls,[["check_update"]]);
+});
+
+test("desktop, About, Arch and release notes use the same version", () => {
+  const read = path => readFileSync(new URL("../../"+path,import.meta.url),"utf8");
+  const version = read("backend/src-tauri/Cargo.toml").match(/^version = "([^"]+)"/m)[1];
+  assert.ok(read("frontend/src/components/About.tsx").includes('version = "'+version+'"'));
+  assert.ok(read("packaging/arch/PKGBUILD").includes("pkgver="+version+"\n"));
+  assert.ok(read("docs/releases/v"+version+".md").length > 100);
+});

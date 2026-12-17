@@ -4,6 +4,7 @@ pub mod host;
 mod ports;
 pub mod requests;
 pub mod sqlite;
+pub mod updates;
 use engine::Engine;
 pub mod inventory;
 pub mod metrics;

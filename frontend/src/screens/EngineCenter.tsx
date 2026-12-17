@@ -2,7 +2,7 @@ import { commandError } from "../ipc/errors";
 import { WorkspacePicker } from "../components/WorkspacePicker";
 import { useEffect, useState } from "react";
 import {
-  desktop, dockerDesktop, engine, engines, engineState, inspectEngine, installRuntime, manageStacklab, selectEngine,
+  desktop, dockerDesktop, engine, engines, engineState, inspectEngine, installRuntime, manageStacklab,
   type Engine, type EngineReport,
 } from "../inventory";
 import type { Page } from "../domain/resources";
@@ -98,12 +98,12 @@ export function EngineCenter({ navigate }: { navigate: (page: Page) => void }) {
                 className="h-auto shrink-0 flex-col items-start gap-1 border-line bg-panel p-3 aria-pressed:border-mint aria-pressed:bg-[#183b3c]"
                 onClick={() => { if (target !== key) { choose(key); refresh(); } }}>
                 <span className="w-full flex-wrap font-semibold">{engines[key]}
-                  {desktop && engine === key && <span className="ml-auto text-mint">Selected</span>}
+                  {desktop && engine === key && <span className="ml-auto text-mint">Setup default</span>}
                 </span>
                 <span className="text-soft">{descriptions[key]}</span>
               </button>)}
           </div>
-          <p className="mx-0 leading-6">Selecting an engine here checks its connection. Your workspace stays on the current engine until you switch.</p>
+          <p className="mx-0 leading-6">Check each runtime here. Containers combines all reachable runtimes and lists shared sockets only once.</p>
         </section>
         <section aria-label={engines[target]} className="min-w-0">
           <div className="rounded-lg border border-edge bg-panel">
@@ -121,7 +121,7 @@ export function EngineCenter({ navigate }: { navigate: (page: Page) => void }) {
               <CommandLine command="pnpm dev" />
             </div> : report ?
               <EngineDetails report={report} target={target} busy={busy} manage={manage} install={install}
-                connect={() => target === engine ? navigate("Containers") : selectEngine(target)} />
+                connect={() => navigate("Containers")} />
               : !error && <p role="status">Checking the local socket and service…</p>}
           </div>
         </section>
@@ -156,7 +156,7 @@ export function EngineDetails({ report, target, busy, manage, install, connect }
         <button className="primary" disabled={busy || missing.length > 0 || report.active === null}
           onClick={() => manage(true)}>Start engine</button>}
       {reachable && <button className="primary" disabled={busy} onClick={connect}>
-        {target === engine ? "Open containers" : "Switch to " + engines[target]}
+        Open all containers
       </button>}
       {!managed && <span className="text-soft">Managed outside StackLab</span>}
     </div>

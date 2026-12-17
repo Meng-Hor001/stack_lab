@@ -127,3 +127,8 @@ pub async fn install_runtime(app: AppHandle) -> Reply<()> {
 pub async fn host_metrics() -> Reply<crate::adapters::host::Metrics> {
     work(|| Ok(crate::adapters::host::sample())).await
 }
+
+#[tauri::command]
+pub async fn check_update() -> Reply<Option<String>> {
+    work(crate::adapters::updates::latest).await
+}

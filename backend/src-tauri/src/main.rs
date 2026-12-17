@@ -20,6 +20,7 @@ fn main() {
         )
         .invoke_handler(boundary::guard(tauri::generate_handler![
             commands::list_containers,
+            commands::check_update,
             commands::host_metrics,
             commands::requests::send_request,
             commands::requests::cancel_request,

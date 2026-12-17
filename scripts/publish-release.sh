@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+set -euo pipefail
+version=${1:?Expected version}
+[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+notes="docs/releases/v$version.md"
+test -s "$notes"
+out=$(mktemp -d)
+trap 'rm -rf "$out"' EXIT
+for suffix in deb AppImage pkg.tar.zst exe dmg; do
+  mapfile -d '' files < <(find downloads -type f -name "*.$suffix" -print0)
+  if (( ${#files[@]} != 1 )) || [[ ! -s ${files[0]} ]]; then
+    echo "Expected one nonempty $suffix installer." >&2
+    exit 1
+  fi
+  file=${files[0]}
+  if [[ $suffix == dmg ]]; then
+    (cd "$(dirname "$file")" && sha256sum -c "$(basename "$file").sha256")
+    cp "$file" "$out/StackLab-$version-mac-universal.dmg"
+  else
+    [[ $(basename "$file") == *"$version"* ]]
+    cp "$file" "$out/"
+  fi
+done
+(cd "$out" && sha256sum -- * > SHA256SUMS && sha256sum -c SHA256SUMS)
+if [[ ${2:-} == --check ]]; then exit 0; fi
+tag="v$version"
+git push origin "HEAD:refs/tags/$tag"
+gh release create "$tag" --verify-tag --title "StackLab $tag" --notes-file "$notes" "$out"/*

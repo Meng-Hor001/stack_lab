@@ -40,7 +40,7 @@ jobs:
             bundle: nsis
             file: nsis/*.exe
           - os: ubuntu-22.04
-            bundle: appimage
+            bundle: deb,appimage
             file: appimage/*.AppImage
     runs-on: ${{ matrix.os }}
     steps:
@@ -56,7 +56,7 @@ jobs:
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libsqlite3-dev patchelf libfuse2
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libsqlite3-dev patchelf libfuse2 desktop-file-utils libarchive-tools
           cargo test --manifest-path backend/engine/Cargo.toml --locked
       - uses: pnpm/action-setup@v4
         with:
@@ -88,8 +88,26 @@ jobs:
           name: StackLab-${{ matrix.os }}
           path: target/release/bundle/${{ matrix.file }}
           if-no-files-found: error
-  tag:
-    name: Tag verified desktop version
+      - name: Validate Linux launchers and package Arch Linux
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          deb=(target/release/bundle/deb/*.deb)
+          test "$(dpkg-deb -f "${deb[0]}" Package)" = stack-lab
+          dpkg-deb -x "${deb[0]}" "$RUNNER_TEMP/stacklab-deb"
+          desktop-file-validate "$RUNNER_TEMP/stacklab-deb/usr/share/applications/StackLab.desktop"
+          test -x "$RUNNER_TEMP/stacklab-deb/usr/bin/stacklab"
+          bash scripts/package-arch.sh --container
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux'
+        with:
+          name: StackLab-linux-packages
+          path: |
+            target/release/bundle/deb/*.deb
+            dist/stacklab-*.pkg.tar.zst
+          if-no-files-found: error
+  release:
+    name: Publish verified desktop installers
     needs: [macos, desktop]
     if: github.event_name == 'push' && github.ref == 'refs/heads/Main' && startsWith(github.event.head_commit.message, 'Release StackLab v')
     permissions:
@@ -101,7 +119,13 @@ jobs:
           ref: ${{ github.ref }}
         env:
           GIT_DEFAULT_HASH: sha256
-      - name: Match the release title to the desktop manifest
+      - uses: actions/download-artifact@v4
+        with:
+          path: downloads
+          pattern: StackLab-*
+      - name: Verify installers, generate checksums and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
@@ -109,4 +133,4 @@ jobs:
           version=$(python3 -c 'import tomllib; print(tomllib.load(open("backend/src-tauri/Cargo.toml", "rb"))["package"]["version"])')
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           test "$(git log -1 --format=%s)" = "Release StackLab v$version"
-          git push origin "HEAD:refs/tags/v$version"
+          bash scripts/publish-release.sh "$version"
