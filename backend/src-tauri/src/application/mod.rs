@@ -178,7 +178,20 @@ fn change(
         return Err("Confirmation expired or container changed. Refresh.".into());
     }
     client.verify()?;
-    client.change(action, &before)
+    let result = client.change(action, &before)?;
+    if action == Action::Restart {
+        // A successful CLI exit and an unchanged running state do not prove a restart.
+        let after = inspect().map_err(|_| RESTART_UNVERIFIED)?;
+        client.verify().map_err(|_| RESTART_UNVERIFIED)?;
+        if after.state != "running"
+            || before.started.is_empty()
+            || after.started.is_empty()
+            || before.started == after.started
+        {
+            return Err(RESTART_UNVERIFIED.into());
+        }
+    }
+    Ok(result)
 }
 
 #[cfg(test)]

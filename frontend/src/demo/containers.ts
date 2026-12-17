@@ -19,6 +19,7 @@ export function demoInventory() {
     image,
     id: id.padEnd(64, "0"),
     state: i === 3 || i === 5 ? "exited" : "running",
+    started: "2026-12-16T10:41:00Z",
     created: "2026-12-16T10:40:00Z",
     health: "No health check",
     networks: ["stacklab-qa"],
@@ -62,7 +63,11 @@ export function demoInventory() {
         ? rows.filter((r) => r.id !== id)
         : rows.map((r) =>
             r.id === id
-              ? { ...r, state: action === "stop" ? "exited" : "running" }
+              ? {
+                  ...r, state: action === "stop" ? "exited" : "running",
+                  started: action === "stop" ? r.started :
+                    new Date(Math.max(Date.now(), (Date.parse(r.started ?? "") || 0) + 1)).toISOString(),
+                }
               : r,
           );
     return id;

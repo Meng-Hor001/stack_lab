@@ -6,6 +6,8 @@ pub type Result<T> = std::result::Result<T, String>;
 pub const BUSY: &str = "Docker is busy. Retry shortly.";
 pub const ENGINE_BUSY: &str = "Engine is busy.";
 pub const CANCELLED: &str = "Cancelled.";
+pub const RESTART_UNVERIFIED: &str =
+    "Restart requested, but a new running instance could not be verified. Check the container before retrying.";
 pub const UNCERTAIN: &str = "Docker timed out. Outcome uncertain. Refresh before retrying.";
 
 #[derive(Serialize, Debug, PartialEq)]

@@ -90,9 +90,11 @@ export function Containers({ page, navigate, state }: Props) {
       close();
       const latest = await refresh(next);
       if (!latest) return;
-      if (!confirmed(latest, next, modal)) {
+      if (!confirmed(latest, next, modal, row?.started)) {
         fail(
-          "Docker returned, but the expected state was not observed. Check the inventory before retrying.",
+          modal === "restart"
+            ? "Restart could not be verified. Check the container before retrying."
+            : "Docker returned, but the expected state was not observed. Check the inventory before retrying.",
         );
         return;
       }

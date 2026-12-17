@@ -1,9 +1,16 @@
 # StackLab
 
 StackLab is a desktop application for managing local containers. It uses Rust,
-Tauri and React. Version 0.1.1 focuses on Linux and local Docker.
+Tauri and React. Version 0.1.2 focuses on Linux and local Docker.
 
-## What's new in 0.1.1
+## What's new in 0.1.2
+
+After **Restart**, StackLab checks the same container on the selected engine
+and compares its start time before and after the command. If Docker cannot
+confirm a new running instance, StackLab refreshes the inventory and reports
+the uncertainty. Check the container and its logs before retrying.
+
+## Changes in 0.1.1
 
 - Health checks use live TCP bindings on IPv4 loopback or wildcard addresses.
   Select a port in the inspector and choose **Check health** to send GET /health.
@@ -331,3 +338,12 @@ is discarded after the job. Do not run the lifecycle test on a shared engine.
 The test creates a uniquely named container without published ports, starts
 and restarts it, reads inventory and logs, stops and removes it, then checks
 that its ID disappeared. Cleanup targets only the ID returned by creation.
+
+## Version tags
+
+Use `Main` for development. To tag a desktop version, update the desktop
+manifest, lockfile and displayed version together. Use the exact commit
+title `Release StackLab vX.Y.Z` with the matching version number. After
+all three platform builds pass, GitHub Actions creates the corresponding
+tag without overwriting an existing tag. Installers remain in the workflow
+artifacts until a separate release is published.

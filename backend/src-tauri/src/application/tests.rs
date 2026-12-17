@@ -3,6 +3,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 #[derive(Clone, Default)]
 struct Fake {
+    restart_succeeds: Rc<Cell<bool>>,
     restarted: Rc<Cell<bool>>,
     remapped: Rc<Cell<bool>>,
     renamed: Rc<Cell<bool>>,
@@ -52,12 +53,20 @@ impl Lifecycle for Fake {
                 target: "80/tcp".into(),
                 ip: "127.0.0.1".into(),
             }],
-            started: String::new(),
+            started: if self.restarted.get() {
+                "second"
+            } else {
+                "first"
+            }
+            .into(),
             finished: String::new(),
             restarts: u64::from(self.restarted.get()),
         }))
     }
-    fn change(&self, _: Action, row: &Container) -> Result<String> {
+    fn change(&self, action: Action, row: &Container) -> Result<String> {
+        if action == Action::Restart && self.restart_succeeds.get() {
+            self.restarted.set(true);
+        }
         self.changed.set(true);
         Ok(row.id.clone())
     }
@@ -165,4 +174,23 @@ fn discard_health_response_after_target_change() {
         );
         assert!(result.is_err(), "{change}");
     }
+}
+
+#[test]
+fn restart_requires_a_new_running_instance() {
+    let session = Session::<Fake>::default();
+    let fake = session.reader(Engine::Local).unwrap();
+    let restart = || {
+        session.change(
+            Engine::Local,
+            &"a".repeat(64),
+            "web",
+            Action::Restart,
+            |_| true,
+        )
+    };
+    assert_eq!(restart().unwrap_err(), RESTART_UNVERIFIED);
+    assert!(fake.changed.get());
+    fake.restart_succeeds.set(true);
+    assert!(restart().is_ok());
 }

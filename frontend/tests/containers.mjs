@@ -30,7 +30,14 @@ test("read-back uses full identity even when a name is reused", async () => {
   assert(confirmed([replacement], old.id, "remove"));
   assert(!confirmed(rows, old.id, "remove"));
   assert(!confirmed(rows, old.id, "stop"));
-  assert(confirmed(rows, old.id, "restart"));
+  assert(!confirmed(rows, old.id, "restart", old.started));
+  assert(!confirmed([{ ...old, started: undefined }], old.id, "restart", old.started));
+  await change(old, "restart");
+  const updated = (await inventory()).rows;
+  assert(confirmed(updated, old.id, "restart", old.started));
+  assert(!confirmed(updated, old.id, "restart"));
+  const { resetDemo } = await import("../src/inventory.ts");
+  resetDemo();
 });
 
 test("create dialog detects name and TCP conflicts and reset restores fixtures", async () => {

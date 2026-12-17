@@ -29,7 +29,7 @@ impl From<String> for Failure {
     fn from(message: String) -> Self {
         let code = match message.as_str() {
             crate::domain::CANCELLED => Code::Cancelled,
-            crate::domain::UNCERTAIN => Code::OutcomeUnknown,
+            crate::domain::UNCERTAIN | crate::domain::RESTART_UNVERIFIED => Code::OutcomeUnknown,
             crate::domain::BUSY | crate::domain::ENGINE_BUSY => Code::Busy,
             _ => Code::Failure,
         };
@@ -46,6 +46,10 @@ pub type Reply<T> = std::result::Result<T, Failure>;
 fn wire_errors_keep_action_outcomes() {
     use crate::domain::{CANCELLED, UNCERTAIN};
     assert_eq!(Failure::from(CANCELLED).code, Code::Cancelled);
+    assert_eq!(
+        Failure::from(crate::domain::RESTART_UNVERIFIED).code,
+        Code::OutcomeUnknown
+    );
     let wire = serde_json::to_value(Failure::from(UNCERTAIN)).unwrap();
     assert_eq!(wire["version"], 1);
     assert_eq!(wire["code"], "outcome_unknown");

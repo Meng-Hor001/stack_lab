@@ -64,12 +64,16 @@ export function confirmed(
   rows: Container[],
   id: string,
   action: Action | "create",
+  previousStart?: string,
 ) {
   const found = rows.find((r) => r.id === id);
   if (action === "remove") return !found;
   if (!found) return false;
   if (action === "create") return found.state === "created";
   if (action === "stop") return found.state === "exited";
+  if (action === "restart") {
+    return found.state === "running" && !!previousStart && !!found.started && found.started !== previousStart;
+  }
   return found.state === "running";
 }
 
