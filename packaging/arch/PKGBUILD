@@ -1,5 +1,5 @@
 pkgname=stacklab
-pkgver=0.1.5
+pkgver=0.1.6
 pkgrel=1
 pkgdesc='Manage local containers with StackLab'
 arch=('x86_64')

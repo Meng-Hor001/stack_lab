@@ -1,7 +1,7 @@
 # StackLab
 
 StackLab is a desktop application for managing local containers. It uses Rust,
-Tauri and React. Version 0.1.5 opens with a dashboard for all connected local runtimes.
+Tauri and React. Version 0.1.6 opens with a dashboard for all connected local runtimes.
 
 ## Install or remove StackLab
 
@@ -11,8 +11,8 @@ on Linux, `shasum -a 256` on macOS or `Get-FileHash` in PowerShell.
 
 | Platform | Install | Remove |
 | --- | --- | --- |
-| Arch Linux x86-64 | `sudo pacman -U ./stacklab-0.1.5-1-x86_64.pkg.tar.zst` | `sudo pacman -R stacklab` |
-| Ubuntu x86-64 | `sudo apt install ./StackLab_0.1.5_amd64.deb` | `sudo apt remove stack-lab` |
+| Arch Linux x86-64 | `sudo pacman -U ./stacklab-0.1.6-1-x86_64.pkg.tar.zst` | `sudo pacman -R stacklab` |
+| Ubuntu x86-64 | `sudo apt install ./StackLab_0.1.6_amd64.deb` | `sudo apt remove stack-lab` |
 | Linux AppImage | Grant execute permission and open the file. FUSE 2 may be required. | Delete the AppImage |
 | Windows x64 | Run the unsigned setup executable | Settings → Apps → Installed apps → StackLab → Uninstall |
 | macOS | Drag StackLab from the DMG to Applications. This build is ad hoc signed and may be blocked by Gatekeeper. | Move StackLab from Applications to Trash |
@@ -23,11 +23,14 @@ containers. Removing the desktop app leaves workspace data and independent engin
 
 ## Overview dashboard
 
-Use the summary cards to open all, running, stopped or unhealthy containers.
+Use Docker resources to open all, running, stopped or unhealthy containers.
 Unhealthy refers to a failed engine health check and can overlap Running.
 Select a recently created container to open its inspector on the owning runtime.
 The connection list identifies unavailable runtimes. A stale snapshot is marked
 and its shortcuts are disabled.
+Overview shows the latest API result for the current workspace and server in memory.
+Clear API history or restart StackLab to discard it. SSH profiles are a preview.
+StackLab does not connect to remote servers or save SSH profiles.
 
 Linux host metrics refresh every three seconds while Overview is visible.
 CPU, RAM, disk and network describe the host as a whole. Windows and macOS

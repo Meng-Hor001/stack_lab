@@ -1,3 +1,4 @@
+import { activity, type Activity } from "../domain/overview";
 import { rowKey } from "../domain/runtimes";
 import { healthPort } from "../domain/containers";
 import { useEffect, useRef, useState } from "react";
@@ -14,6 +15,7 @@ import { useWorkspaces } from "../state/Workspaces";
 
 const tabs = ["Params", "Headers", "Auth", "Body"] as const;
 type Props = {
+  onResult?: (entry: Activity | null) => void;
   header: React.ComponentProps<typeof Header>;
   rows: Container[];
   selected: string;
@@ -25,7 +27,8 @@ export function ApiClient(props: Props) {
   return <Editor key={current?.id ?? "loading"} {...props} />;
 }
 
-function Editor({ header, rows, selected, navigate }: Props) {
+function Editor({ header, rows, selected, navigate, onResult }: Props) {
+  const { current: workspace } = useWorkspaces();
   const services = rows.filter(row => row.state === "running").flatMap(row =>
     row.ports.filter(healthPort)
       .map(p => ({ id: rowKey(row), name: row.name, runtime: row.runtime?.label ?? "Demo", origin: originOf("http://127.0.0.1:" + p.host) })));
@@ -71,6 +74,7 @@ function Editor({ header, rows, selected, navigate }: Props) {
       const reply = demo ? simulateHttp(draft, rows) : await sendRequest(draft);
       if (current.current !== id) return;
       respond(reply);
+      if (workspace) onResult?.(activity(workspace.id, header.server, method, reply));
       record(old => [historyEntry(method, reply), ...old.slice(0, 49)]);
     } catch (e) {
       if (current.current === id) fail(commandError(e).message);
@@ -155,7 +159,7 @@ function Editor({ header, rows, selected, navigate }: Props) {
         <section className="flex min-h-60 min-w-0 flex-col overflow-hidden rounded-lg border border-edge bg-panel">
           <div className="panel-bar border-b border-line">
             <h2>History</h2>
-            <button className="plain ml-auto text-soft" disabled={!history.length} onClick={() => { record([]); }}>Clear</button>
+            <button className="plain ml-auto text-soft"  onClick={() => { record([]); onResult?.(null); }}>Clear</button>
           </div>
           <div className="min-h-0 flex-1 overflow-auto">
             {history.length === 0 && <p>No requests this session.</p>}

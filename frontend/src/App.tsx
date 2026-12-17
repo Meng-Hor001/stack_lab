@@ -1,3 +1,4 @@
+import type { Activity } from "./domain/overview";
 import { ApiClient } from "./screens/ApiClient";
 import { ResourceView } from "./screens/ResourceView";
 import { About } from "./components/About";
@@ -15,6 +16,7 @@ export function App() {
     desktop && engine === "native" && window.sessionStorage.getItem("stacklab.setup") === "native"
       ? "Engine Center" : "Overview"
   );
+  const [latest, setLatest] = useState<Activity | null>(null);
   const state = useInventory(page);
   function navigate(next: Page) {
     if (desktop && page === "Engine Center" && next !== page) void state.refresh();
@@ -32,12 +34,12 @@ export function App() {
     openCenter: () => navigate("Engine Center"), onRefresh: () => void state.refresh() };
   return (
     <>
-      {page === "API client" && <ApiClient header={header} rows={state.stale ? [] : state.rows}
+      {page === "API client" && <ApiClient onResult={setLatest} header={header} rows={state.stale ? [] : state.rows}
         selected={state.id} navigate={navigate} />}
       {(page === "Images" || page === "Networks" || page === "Volumes") &&
         <ResourceView page={page} navigate={navigate} header={header} />}
       {page === "Engine Center" && <EngineCenter navigate={navigate} />}
-      {page === "Overview" && <Overview
+      {page === "Overview" && <Overview latest={latest}
         rows={state.rows} time={state.time} error={state.error} snapshotServer={state.snapshotServer}
         header={header}
         navigate={navigate} containers={openList} inspect={key => openList("", key)} />}

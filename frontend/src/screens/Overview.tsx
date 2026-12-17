@@ -1,11 +1,13 @@
-import { demo, desktop, dockerDesktop, type Container } from "../inventory";
-import { useOverview } from "../state/useOverview";
-import { capacity, rate } from "../domain/overview";
+import { useState } from "react";
+import { demo, desktop, type Container } from "../inventory";
+import { useWorkspaces } from "../state/Workspaces";
+import { useOverview, useResourceSummary } from "../state/useOverview";
+import { bridgeInfo, capacity, rate, type Activity } from "../domain/overview";
 import { rowKey } from "../domain/runtimes";
 import { Header } from "../components/Header";
 import { Sidebar } from "../components/Sidebar";
-import { Status } from "../components/Status";
-import type { Page } from "../domain/resources";
+import { SshProfile } from "./SshProfile";
+import type { Page, ResourcePage } from "../domain/resources";
 
 type Props = {
   snapshotServer: string;
@@ -16,117 +18,155 @@ type Props = {
   navigate: (page: Page) => void;
   inspect: (id: string) => void;
   containers: (status: string) => void;
+  latest?: Activity | null;
 };
 
-export function Overview({ snapshotServer, rows, time, error, header, navigate, containers, inspect }: Props) {
-  const { metrics, history, sampled } = useOverview();
+function Meter({ percent, blue = false }: { percent: number; blue?: boolean }) {
+  return <div className="h-[5px] overflow-hidden rounded-sm bg-line">
+    <div className={blue ? "h-full rounded-sm bg-[#98bcff]" : "h-full rounded-sm bg-mint"}
+      style={{ width: Math.min(100, Math.max(0, percent)) + "%" }} />
+  </div>;
+}
+
+const resources: [ResourcePage, string][] = [
+  ["Networks", "Docker networks"], ["Images", "Local engine images"], ["Volumes", "Named volumes"],
+];
+
+export function Overview(props: Props) {
+  const { snapshotServer, rows, time, error, header, navigate, containers, latest } = props;
+  const { current } = useWorkspaces();
+  const [ssh, setSsh] = useState(false);
+  const { metrics, sampled } = useOverview();
+  const { data, issue } = useResourceSummary(header.sources) ?? {};
+  const name = current?.name ?? "Development";
+  const label = demo ? "Demo" : header.sources?.map(s => s.label).join(" + ") || "Local runtimes";
   const stale = !header.server && !!snapshotServer;
-  const connected = !!header.server;
-  const sources = header.sources ?? [];
   const running = rows.filter(r => r.state === "running").length;
   const stopped = rows.filter(r => r.state === "exited").length;
-  const unhealthy = rows.filter(r => r.health === "unhealthy").length;
-  const totals = [
-    ["All containers", "", rows.length, "text-ink"],
-    ["Running", "running", running, "text-mint"],
-    ["Stopped", "exited", stopped, "text-soft"],
-    ["Unhealthy", "unhealthy", unhealthy, unhealthy ? "text-danger" : "text-soft"],
-  ] as const;
-  const recent = [...rows].sort((a,b) => (Date.parse(b.created) || 0) - (Date.parse(a.created) || 0)).slice(0, 6);
-  const max = Math.max(1, ...history.flatMap(m => [m.rx ?? 0, m.tx ?? 0]));
-  const host = [
-    { name: "CPU", value: metrics?.cpu == null ? "—" : Math.round(metrics.cpu) + "%", percent: metrics?.cpu },
-    { name: "RAM", ...capacity(metrics?.memory ?? null) },
-    { name: "Disk", ...capacity(metrics?.disk ?? null) },
+  const other = rows.length - running - stopped;
+  const total = rows.length + (rows.length === 1 ? " container" : " containers");
+  const counts = running + " running · " + stopped + " stopped" + (other ? " · " + other + " other" : "");
+  const sizes = (["networks", "images", "volumes"] as const).map(key =>
+    data?.reduce((sum, group) => sum + group[key].length, 0));
+  const unhealthy = rows.filter(row => row.health === "unhealthy").length;
+  const scale = Math.max(2500000, metrics?.rx ?? 0, metrics?.tx ?? 0);
+  const waiting = desktop && !metrics ? "Waiting for first sample" : "Sample unavailable";
+  const cards = [
+    { title: "CPU", value: metrics?.cpu == null ? "—" : Math.round(metrics.cpu) + "%",
+      percent: metrics?.cpu, note: (metrics?.cores ?? "—") + " logical cores · host utilization" },
+    { title: "RAM", ...capacity(metrics?.memory ?? null), note: "Host memory in use" },
+    { title: "Disk", ...capacity(metrics?.disk ?? null), note: "Root filesystem in use" },
+    { title: "Host network", value: rate(metrics?.rx), percent: null,
+      note: "Rx " + rate(metrics?.rx) + " · Tx " + rate(metrics?.tx) },
   ];
+  const test = latest && latest.workspace === current?.id && latest.server === header.server ? latest : null;
+  const connection = header.server ? (demo ? "Demo · Sample data" : "Connected") : stale ? "Disconnected · Stale snapshot" : "Disconnected";
+  function go(page: Page) {
+    setSsh(false);
+    navigate(page);
+  }
   return <>
     <Header {...header} />
-    <Sidebar page="Overview" navigate={navigate} />
+    <Sidebar page="Overview" navigate={go} />
+    {ssh ? <SshProfile workspace={name} back={() => setSsh(false)} /> :
     <main className="overview min-h-0 min-w-0 overflow-auto px-6 pb-6 max-[960px]:px-3" aria-busy={header.busy}>
-      <div className="flex h-(--overview-title-height) items-center justify-between gap-3">
-        <div><h1>Overview</h1>
-          <div className="text-soft">{demo ? "Demo · Sample data" : "Local workstation"} · {time ? "Snapshot " + time : "Waiting for inventory"}</div>
+      <div className="flex h-(--overview-title-height) items-start justify-between pt-4">
+        <div className="min-w-0">
+          <h1 className="text-[23px] leading-[30px]">Overview</h1>
+          <code className="mt-2 block truncate text-xs">{label}　·　{name} workspace</code>
         </div>
-        {header.busy && <span role="status" className="text-soft">Refreshing overview…</span>}
-        <button className="primary" onClick={() => containers("")}>View containers →</button>
+        <button className="w-[140px]" onClick={() => setSsh(true)}>Open SSH</button>
       </div>
-      {(stale || error || (!connected && !header.busy)) && <div className="mb-4 rounded-md border border-edge bg-raised p-3" role="alert" style={{whiteSpace:"pre-line"}}>
-        {stale && <b className="text-danger">Stale snapshot · </b>}
-        {error || "No runtime connected."} <button className="plain inline-flex text-mint" onClick={() => navigate("Engine Center")}>Check connections</button>
-      </div>}
-      <div className="grid grid-cols-4 gap-3 max-[880px]:grid-cols-2">
-        {totals.map(([name,status,count,color]) => <button key={name} disabled={!connected}
-          onClick={() => containers(status)} className="overview-card h-auto! flex-col items-stretch! gap-3! text-left">
-          <span className="justify-between text-soft">{name}<i aria-hidden="true">↗</i></span>
-          <strong className={"font-mono text-3xl " + color}>{connected || stale ? count : "—"}</strong>
-          <div className="h-1 overflow-hidden rounded-full bg-line">
-            <div className={"h-full bg-current " + color} style={{ width: rows.length ? count / rows.length * 100 + "%" : "0%" }} />
+      {!!header.failures?.length && <button className="plain text-soft" onClick={() => go("Engine Center")}>Unavailable · {header.failures.join(", ")}</button>}
+      {error && <p className="mx-0 text-danger" role="alert">{error} Use Refresh to retry.</p>}
+      {issue && <p className="mx-0 text-danger" role="alert">Resource inventory unavailable. {issue}</p>}
+      <section className="grid min-h-[76px] grid-cols-[25%_1fr_auto] items-center rounded-md border border-line bg-raised px-[15px]">
+        <div className="min-w-0"><h2>Local workstation</h2>
+          <code className="mt-2 block truncate text-xs">{header.sources?.[0]?.connection?.socket.startsWith("npipe:") ? "Named pipe" : "Unix socket"} · {label}</code>
+        </div>
+        <span className={"self-start mt-4 text-xs " + (header.server ? "text-mint" : "text-danger")}>
+          <i className="size-1.5 rounded-full bg-current" />{connection}
+        </span>
+        <code className="min-w-[225px] text-xs max-[950px]:min-w-0">{sampled ? "Sampled at " + sampled :
+          time ? "Snapshot " + time : header.busy ? "First scan" : "No snapshot"}</code>
+      </section>
+      <div className="mt-(--overview-gap) grid grid-cols-4 gap-4 max-[960px]:grid-cols-2">
+        {cards.map(card => <section key={card.title} className="overview-card min-h-[120px]">
+          <h2>{card.title}</h2>
+          <strong className="mt-1.5 block truncate text-[23px] leading-[30px]">{card.value}</strong>
+          <p className="truncate">{card.value === "—" ? waiting : card.note}</p>
+          {card.percent != null && <div className="mt-2"><Meter percent={card.percent} blue={card.title === "Disk"} /></div>}
+        </section>)}
+      </div>
+      <div className="mt-(--overview-gap) grid gap-[18px] min-[1050px]:grid-cols-[minmax(0,676fr)_minmax(0,494fr)]">
+        <section className="overview-card min-h-[337px]">
+          <h2>Docker resources</h2><p>Inventory across connected runtimes</p>
+          <div className="mt-3 flex h-16 items-center justify-between rounded-md border border-line bg-field px-3">
+            <div><strong className="text-base">{snapshotServer ? total : "Inventory unavailable"}</strong>
+              <p>{rows.length ? counts : snapshotServer ? "No containers yet" : "Connect an engine to load inventory"}</p>
+            </div>
+            <button className="w-[140px]" disabled={!header.server} onClick={() => containers("")}>{rows.length ? "All containers" : "Containers"}</button>
           </div>
-        </button>)}
-      </div>
-      <div className="mt-4 grid items-start gap-4 min-[1070px]:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
-        <div className="grid min-w-0 gap-4">
-          <section className="overview-card">
-            <div className="flex items-center justify-between">
-              <h2>Local runtimes</h2>
-              <button className="plain text-mint" onClick={() => navigate("Engine Center")}>Engine Center →</button>
-            </div>
-            {sources.map(source => {
-              const group = rows.filter(r => demo || r.runtime === source);
-              return <div key={source.engine} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 border-t border-line py-3">
-                <div className="min-w-0">
-                  <span><i className="size-2 rounded-full bg-mint" />{source.label}</span>
-                  <p className="truncate" title={source.connection?.socket}>{source.connection?.socket ?? "Simulated runtime"}</p>
-                </div>
-                <div className="text-right tabular-nums">{group.length} total
-                  <p>{group.filter(r => r.state === "running").length} running · {source.images_unavailable ? "Images unavailable" : source.images.length + " image tags"}</p>
-                </div>
-              </div>;
-            })}
-            {!sources.length && <p>{header.busy ? "Checking connections…" : "No connected runtimes"}</p>}
-            {!!header.failures?.length && <p>Unavailable · {header.failures.join(", ")}</p>}
-          </section>
-          <section className="overview-card">
-            <h2 className="mb-3">Recently created</h2>
-            {recent.map(row => <button key={rowKey(row)} disabled={!connected}
-              onClick={() => inspect(rowKey(row))}
-              className="grid h-auto! w-full grid-cols-[minmax(0,1fr)_minmax(105px,28%)_112px] rounded-none border-0 border-t border-line bg-transparent px-0 py-3 text-left">
-              <div className="min-w-0"><span className="block! truncate font-semibold">{row.name}</span>
-                <div className="truncate text-xs text-muted">{row.compose_project ? [row.compose_project,row.compose_service].filter(Boolean).join(" / ") : row.image}</div>
-              </div>
-              <div className="truncate text-soft">{row.runtime?.label ?? "Demo"}</div>
-              {row.health === "unhealthy" ? <span className="text-danger">Unhealthy</span> : <Status state={row.state} />}
-            </button>)}
-            {!recent.length && <p>{connected ? "No containers yet." : "Inventory unavailable."}</p>}
-          </section>
-        </div>
-        <div className="grid min-w-0 gap-4">
-          <section className="overview-card">
-            <h2>Host resources</h2>
-            <p>{demo ? "Simulated values" : dockerDesktop ? "Host metrics are available on Linux." : sampled ? "Sampled " + sampled : desktop ? "Waiting for host metrics" : "Desktop app required"}</p>
-            {host.map(card => <div key={card.name} className="my-5">
-              <div className="mb-2 flex justify-between">{card.name}<code className="text-sm text-ink">{card.value}</code></div>
-              <div className="h-1.5 overflow-hidden rounded-full bg-line">
-                {card.percent != null && <div className="h-full bg-mint" style={{width: Math.min(100,Math.max(0,card.percent))+"%"}} />}
-              </div>
+          <div className="mt-4">
+            {resources.map(([page, description], index) => <div key={page}
+              className="grid h-[55px] last:h-[36px] grid-cols-[24%_43%_1fr_15%] items-center border-t border-line">
+              <b>{page}</b><small className="text-xs text-muted">{description}</small>
+              <code className="text-xs">{sizes[index] ?? "—"}{index === 0 && sizes[0] && data?.every(group => group.networks.every(n => n.builtin)) ? " built-in" : ""}</code>
+              <button className="plain" aria-label={"View " + page} onClick={() => go(page)}>View</button>
             </div>)}
-          </section>
-          <section className="overview-card">
-            <h2>Host network</h2>
-            <p>Receive and transmit · {demo ? "Sample data" : "Last 20 samples"}</p>
-            <div className="mt-4 flex flex-wrap justify-between gap-2 font-mono">
-              <span className="text-mint">↓ {rate(metrics?.rx)}</span>
-              <span className="text-[#98bcff]">↑ {rate(metrics?.tx)}</span>
-            </div>
-            {history.some(m => m.rx != null || m.tx != null) && <div className="mt-3 flex h-24 items-end gap-1 border-b border-line bg-field p-2" aria-hidden="true">
-              {history.map((m,i) => <div className="flex h-full flex-1 items-end gap-px" key={i}>
-                <i className="flex-1 bg-mint" style={{height: (m.rx ?? 0)/max*100+"%"}} />
-                <i className="flex-1 bg-[#98bcff]" style={{height: (m.tx ?? 0)/max*100+"%"}} />
-              </div>)}
-            </div>}
-          </section>
-        </div>
+          </div>
+          {rows.length > 0 && <div className="-mt-1 flex gap-2">
+            <button className="plain w-[116px]" disabled={!header.server} onClick={() => containers("running")}>Running</button>
+            <button className="plain w-[116px]" disabled={!header.server} onClick={() => containers("exited")}>Stopped</button>
+            <button className="plain" disabled={!header.server} onClick={() => containers("unhealthy")}>Unhealthy · {unhealthy}</button>
+          </div>}
+        </section>
+        <section className="overview-card min-h-[337px]">
+          <div className="flex items-center justify-between"><h2>Network activity</h2>
+            {metrics?.rx != null && <code className="text-xs">Scale · 0–{rate(scale)}</code>}
+          </div>
+          <p>Host traffic and Docker topology</p>
+          <div className="mt-[18px]">
+            {[metrics?.rx, metrics?.tx].map((value, i) => <div key={i} className="h-[60px]">
+              <div className="mb-[10px] flex justify-between text-soft">{i ? "Transmit" : "Receive"}
+                <code className="w-[26%] text-[13px] text-ink">{rate(value)}</code></div>
+              {value != null && <Meter percent={value / scale * 100} blue={i === 1} />}
+            </div>)}
+          </div>
+          <div className="border-t border-line pt-4"><b>Docker bridge</b>
+            <p className="truncate">{issue ? "Inventory unavailable" : data?.map(group => bridgeInfo(group)).join(" · ") ?? "Waiting for inventory"}</p>
+            <button className="mt-5 w-[163px]" onClick={() => go("Networks")}>View Docker networks</button>
+          </div>
+        </section>
       </div>
-    </main>
+      <div className="mt-(--overview-gap) grid gap-[18px] min-[1050px]:grid-cols-[minmax(0,728fr)_minmax(0,442fr)]">
+        <section className="overview-card flex min-h-(--overview-footer-height) flex-col">
+          <h2>API client activity</h2><p>Latest test from this workspace</p>
+          {test ? <>
+            <code className="mt-4 truncate text-[13px] text-ink">{test.method}　{test.target}</code>
+            <span className={"mt-4 text-xs " + (test.status < 400 ? "text-mint" : "text-danger")}>
+              <i className="size-1.5 rounded-full bg-current" />{test.status}{test.status === 200 ? " OK" : ""}
+              <code className="ml-6 text-xs">{test.ms} ms · {test.bytes} B</code>
+            </span>
+          </> : <p className="mt-4! text-[13px]!">No API test recorded for this target.</p>}
+          <button className="mt-auto mb-2 w-[144px]" onClick={() => go("API client")}>Open API Client</button>
+        </section>
+        <section className="overview-card flex min-h-(--overview-footer-height) flex-col">
+          <h2>SSH access · Preview</h2><p>Connect to a remote server</p>
+          <p className="mt-4! text-[13px]!">Preview an SSH profile. Remote connections are not available yet.</p>
+          <button className="mt-auto mb-2 w-[168px]" onClick={() => setSsh(true)}>Connect over SSH</button>
+        </section>
+      </div>
+      {header.busy && <div role="status" className="fixed right-7 bottom-7 w-[364px] max-w-[86vw] rounded-md border border-edge bg-raised p-5 text-soft shadow-lg">Refreshing overview…</div>}
+      {rows.length > 0 && <section className="overview-card mt-4">
+        <h2>Recently created</h2>
+        {[...rows].sort((a,b) => Date.parse(b.created) - Date.parse(a.created)).slice(0,6).map(row =>
+          <button className="plain w-full justify-between!" key={rowKey(row)} disabled={!header.server}
+            onClick={() => props.inspect(rowKey(row))}>
+            <b className="truncate">{row.name}</b>
+            <span>{row.runtime?.label ?? "Demo"} · {row.state}</span>
+          </button>)}
+      </section>}
+    </main>}
   </>;
 }

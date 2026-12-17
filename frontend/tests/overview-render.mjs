@@ -65,13 +65,17 @@ test("Overview renders demo, empty, refreshing, stale and cleared states", async
   assert.doesNotMatch(app, /Preview only/);
 
   const normal = show();
-  for (const label of ["All containers", "Running", "Unhealthy", "CPU", "RAM", "Disk", "Host network", "Local runtimes", "Recently created", "stacklab-qa-api"]) {
+  for (const label of ["All containers", "Running", "Unhealthy", "CPU", "RAM", "Disk", "Host network", "Local workstation", "Recently created", "stacklab-qa-api"]) {
     assert.ok(normal.includes(label), label);
   }
   assert.match(show({ rows: [] }), /No containers yet/);
   assert.match(show({ header: { server, busy: true } }), /Refreshing overview/);
   assert.match(show({ header: { server: "", busy: false } }), /Stale snapshot/);
-  assert.doesNotMatch(normal, /Open API Client|Connect over SSH/);
+  const empty = show({ rows: [] });
+  for (const label of ["Open SSH", "Docker resources", "0 containers", "Network activity", "View Docker networks", "API client activity", "Open API Client", "SSH access", "Connect over SSH"]) {
+    assert.ok(empty.includes(label), label);
+  }
+  assert.doesNotMatch(empty, /Recently created/);
   assert.match(show({ header: {server, busy:false, failures:["Private Docker"]} }), /Unavailable · Private Docker/);
   assert.match(show({ rows: [{ ...rows[0], health: "unhealthy" }] }), /Unhealthy/);
   const icons = [...normal.matchAll(/src="(\/icons\/[^"]+)"/g)];
