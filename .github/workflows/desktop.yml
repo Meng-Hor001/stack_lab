@@ -11,6 +11,14 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+        # Fetch the named ref because this repository uses 64-character SHA-256 IDs.
+        with:
+          ref: ${{ github.ref }}
+        env:
+          GIT_DEFAULT_HASH: sha256
+      - name: Verify checked-out revision
+        shell: bash
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
       - uses: pnpm/action-setup@v4
         with:
           version: 10
@@ -38,6 +46,14 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+        # Fetch the named ref because this repository uses 64-character SHA-256 IDs.
+        with:
+          ref: ${{ github.ref }}
+        env:
+          GIT_DEFAULT_HASH: sha256
+      - name: Verify checked-out revision
+        shell: bash
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update
