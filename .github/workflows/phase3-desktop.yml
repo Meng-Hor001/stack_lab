@@ -58,9 +58,11 @@ jobs:
           export DISPLAY=:99 WEBKIT_DISABLE_DMABUF_RENDERER=1
           Xvfb :99 -screen 0 1440x1024x24 &
           for i in {1..30}; do if curl -sf http://127.0.0.1:1420 >/dev/null; then break; fi; sleep 1; done
+          docker run -d --name stacklab-preview busybox:1.36 sleep 300
           target/debug/stacklab &
           for i in {1..45}; do if test -f /tmp/report; then break; fi; sleep 1; done
           import -window root /tmp/desktop.png
+          docker rm -f stacklab-preview
           convert /tmp/desktop.png -quality 82 /tmp/desktop.jpg
           if test -f /tmp/report; then cat /tmp/report; echo; fi
           grep -q '^\[true,' /tmp/report
