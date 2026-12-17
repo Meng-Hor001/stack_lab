@@ -8,7 +8,12 @@ type Handle = *mut c_void;
 #[cfg_attr(windows, link(name = "winsqlite3"))]
 #[cfg_attr(not(windows), link(name = "sqlite3"))]
 extern "C" {
-    fn sqlite3_open(path: *const c_char, out: *mut Handle) -> c_int;
+    fn sqlite3_open_v2(
+        path: *const c_char,
+        out: *mut Handle,
+        flags: c_int,
+        vfs: *const c_char,
+    ) -> c_int;
     fn sqlite3_close(db: Handle) -> c_int;
     fn sqlite3_busy_timeout(db: Handle, ms: c_int) -> c_int;
     fn sqlite3_prepare_v2(
@@ -66,16 +71,54 @@ impl Drop for Statement {
 }
 const ERR: &str = "Workspace database unavailable. Check storage permissions and retry.";
 impl Db {
+    pub(super) fn create_private(path: &Path) -> std::io::Result<()> {
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        options.open(path).map(drop)
+    }
     pub fn open(path: &Path) -> Result<Self, String> {
+        match Self::create_private(path) {
+            Ok(()) => (),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => (),
+            Err(_) => return Err(ERR.into()),
+        }
+        Self::open_existing(path)
+    }
+    pub(super) fn open_existing(path: &Path) -> Result<Self, String> {
+        // Resolve the parent only. SQLite must never follow a link at the file itself.
+        #[cfg(unix)]
+        let path = path
+            .parent()
+            .ok_or(ERR)?
+            .canonicalize()
+            .map_err(|_| ERR)?
+            .join(path.file_name().ok_or(ERR)?);
+        let meta = path.symlink_metadata().map_err(|_| ERR)?;
+        if !meta.is_file() {
+            return Err(ERR.into());
+        }
+        #[cfg(unix)]
+        if std::os::unix::fs::MetadataExt::nlink(&meta) != 1 {
+            return Err(ERR.into());
+        }
         let path = CString::new(path.to_str().ok_or(ERR)?).map_err(|_| ERR)?;
         let mut raw = ptr::null_mut();
         // SQLite owns the handle until Drop, including the error case.
         unsafe {
-            let status = sqlite3_open(path.as_ptr(), &mut raw);
+            const READWRITE: c_int = 0x00000002;
+            const NOFOLLOW: c_int = 0x01000000;
+            let status =
+                sqlite3_open_v2(path.as_ptr(), &mut raw, READWRITE | NOFOLLOW, ptr::null());
             let db = Db(raw);
             if status != 0 || sqlite3_busy_timeout(raw, 3000) != 0 {
                 return Err(ERR.into());
             }
+            db.run("PRAGMA trusted_schema=OFF", &[])?;
             Ok(db)
         }
     }
@@ -152,4 +195,23 @@ impl Db {
         }
         Ok(())
     }
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn private_workspace_rejects_links_and_disables_trusted_schema() {
+    use std::os::unix::fs::{symlink, MetadataExt};
+    let path = std::env::temp_dir().join(format!("stacklab-{}.sqlite", uuid::Uuid::new_v4()));
+    let link = path.with_extension("link");
+    let db = Db::open(&path).unwrap();
+    assert_eq!(path.metadata().unwrap().mode() & 0o077, 0);
+    assert_eq!(db.run("PRAGMA trusted_schema", &[]).unwrap(), [["0"]]);
+    drop(db);
+    symlink(&path, &link).unwrap();
+    assert!(Db::open(&link).is_err());
+    std::fs::remove_file(&link).unwrap();
+    std::fs::hard_link(&path, &link).unwrap();
+    assert!(Db::open(&path).is_err());
+    std::fs::remove_file(link).unwrap();
+    std::fs::remove_file(path).unwrap();
 }

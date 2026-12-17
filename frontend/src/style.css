@@ -59,6 +59,19 @@
 }
 
 @layer components {
+  .overview {
+    --overview-title-height: 88px;
+    --overview-gap: 22px;
+    --overview-footer-height: 208px;
+  }
+  @media (min-width: 1050px) and (max-height: 970px) {
+    .overview {
+      --overview-title-height: 76px;
+      --overview-gap: 12px;
+      --overview-footer-height: 176px;
+      padding-bottom: 10px;
+    }
+  }
   .overview, .overview-card { @apply text-[13px] leading-5; }
   .overview button, .overview-card button { @apply h-[34px] text-[13px] font-medium; }
   .overview-card { @apply min-w-0 rounded-md border border-line bg-panel px-[15px] py-3; }

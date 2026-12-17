@@ -28,21 +28,12 @@ pub(super) fn validate(db: &Db, expected: usize) -> Result<(), String> {
 }
 fn backup(path: &Path, current: usize) -> Result<(), String> {
     let file = path.with_extension(format!("v{current}-{}.backup.sqlite3", Uuid::new_v4()));
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    options
-        .open(&file)
-        .map_err(|_| "Cannot create workspace backup.")?;
+    Db::create_private(&file).map_err(|_| "Cannot create workspace backup.")?;
     let result = (|| {
         // BEGIN IMMEDIATE already excludes other writers. A separate source
         // connection lets the online backup API read the last committed version.
-        let dest = Db::open(&file)?;
-        Db::open(path)?.backup_to(&dest)?;
+        let dest = Db::open_existing(&file)?;
+        Db::open_existing(path)?.backup_to(&dest)?;
         validate(&dest, current)
     })();
     if result.is_err() {

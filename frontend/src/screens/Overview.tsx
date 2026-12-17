@@ -71,7 +71,7 @@ export function Overview(props: Props) {
     <Sidebar page="Overview" navigate={go} />
     {ssh ? <SshProfile workspace={name} back={() => setSsh(false)} /> :
     <main className="overview min-h-0 min-w-0 overflow-auto px-6 pb-6 max-[960px]:px-3" aria-busy={header.busy}>
-      <div className="flex h-[88px] items-start justify-between pt-4">
+      <div className="flex h-(--overview-title-height) items-start justify-between pt-4">
         <div className="min-w-0">
           <h1 className="text-[23px] leading-[30px]">Overview</h1>
           <button className="plain mt-1 max-w-full px-0! font-mono text-xs! text-muted hover:text-mint"
@@ -93,7 +93,7 @@ export function Overview(props: Props) {
         <code className="min-w-[225px] text-xs max-[950px]:min-w-0">{sampled ? "Sampled at " + sampled :
           time ? "Snapshot " + time : header.busy ? "First scan" : "No snapshot"}</code>
       </section>
-      <div className="mt-[22px] grid grid-cols-4 gap-4 max-[960px]:grid-cols-2">
+      <div className="mt-(--overview-gap) grid grid-cols-4 gap-4 max-[960px]:grid-cols-2">
         {cards.map(card => <section key={card.title} className="overview-card h-[120px]">
           <h2>{card.title}</h2>
           <strong className="mt-1.5 block truncate text-[23px] leading-[30px]">{card.value}</strong>
@@ -101,7 +101,7 @@ export function Overview(props: Props) {
           {card.percent != null && <div className="mt-2"><Meter percent={card.percent} blue={card.title === "Disk"} /></div>}
         </section>)}
       </div>
-      <div className="mt-[22px] grid gap-[18px] min-[1050px]:grid-cols-[minmax(0,676fr)_minmax(0,494fr)]">
+      <div className="mt-(--overview-gap) grid gap-[18px] min-[1050px]:grid-cols-[minmax(0,676fr)_minmax(0,494fr)]">
         <section className="overview-card min-h-[337px]">
           <h2>Docker resources</h2><p>Inventory for the active Docker engine</p>
           <div className="mt-3 flex h-16 items-center justify-between rounded-md border border-line bg-field px-3">
@@ -141,8 +141,8 @@ export function Overview(props: Props) {
           </div>
         </section>
       </div>
-      <div className="mt-[22px] grid gap-[18px] min-[1050px]:grid-cols-[minmax(0,728fr)_minmax(0,442fr)]">
-        <section className="overview-card flex min-h-[208px] flex-col">
+      <div className="mt-(--overview-gap) grid gap-[18px] min-[1050px]:grid-cols-[minmax(0,728fr)_minmax(0,442fr)]">
+        <section className="overview-card flex min-h-(--overview-footer-height) flex-col">
           <h2>API client activity</h2><p>Latest test from this workspace</p>
           {test ? <>
             <code className="mt-4 truncate text-[13px] text-ink">{test.method}　{test.target}</code>
@@ -153,7 +153,7 @@ export function Overview(props: Props) {
           </> : <p className="mt-4! text-[13px]!">No API test recorded for this target.</p>}
           <button className="mt-auto mb-2 w-[144px]" onClick={() => go("API client")}>Open API Client</button>
         </section>
-        <section className="overview-card flex min-h-[208px] flex-col">
+        <section className="overview-card flex min-h-(--overview-footer-height) flex-col">
           <h2>SSH access</h2><p>Connect to a remote server</p>
           <p className="mt-4! text-[13px]!">Add an SSH profile to inspect a remote host and its Docker engine.</p>
           <button className="mt-auto mb-2 w-[168px]" onClick={() => setSsh(true)}>Connect over SSH</button>

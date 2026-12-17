@@ -14,8 +14,12 @@ test("Overview renders demo, empty, refreshing, stale and cleared states", async
     optimizeDeps: { noDiscovery: true },
   });
   t.after(() => vite.close());
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
   globalThis.window = { location: { search: "?demo=1" }, sessionStorage: { getItem: () => null } };
-  t.after(() => { delete globalThis.window; });
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, "window", previous);
+    else delete globalThis.window;
+  });
   const { WorkspaceContext } = await vite.ssrLoadModule("/src/state/Workspaces.tsx");
   const { Overview } = await vite.ssrLoadModule("/src/screens/Overview.tsx");
   const { inventory } = await vite.ssrLoadModule("/src/inventory.ts");

@@ -11,16 +11,7 @@ fn backup_file(path: &Path, create: bool) -> Result<Db> {
         if !create {
             return Err("No manual backup exists yet.".into());
         }
-        let mut options = std::fs::OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
-        options
-            .open(&copy)
-            .map_err(|_| "Cannot create workspace backup.")?;
+        Db::create_private(&copy).map_err(|_| "Cannot create workspace backup.")?;
     }
     let meta = copy.symlink_metadata().map_err(|_| "Backup unavailable.")?;
     if !meta.is_file() {
@@ -33,8 +24,7 @@ fn backup_file(path: &Path, create: bool) -> Result<Db> {
             return Err("Backup must be a private file.".into());
         }
     }
-    let db = Db::open(&copy)?;
-    db.run("PRAGMA trusted_schema=OFF", &[])?;
+    let db = Db::open_existing(&copy)?;
     db.run("PRAGMA foreign_keys=ON", &[])?;
     Ok(db)
 }
@@ -44,7 +34,7 @@ impl Sqlite {
     pub fn backup(&self, path: &Path) -> Result<()> {
         migrations::validate(&self.0, migrations::SCHEMA.len())?;
         let dest = backup_file(path, true)?;
-        Db::open(path)?.backup_to(&dest)?;
+        Db::open_existing(path)?.backup_to(&dest)?;
         migrations::validate(&dest, migrations::SCHEMA.len())
     }
     pub fn recover_missing(&self, path: &Path) -> Result<usize> {
