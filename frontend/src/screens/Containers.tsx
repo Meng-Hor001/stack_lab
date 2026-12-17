@@ -1,48 +1,36 @@
-import { Overview } from "../screens/Overview";
-import { EngineCenter } from "./EngineCenter";
-import { ResourceView } from "./ResourceView";
-import type { Page } from "../resources";
-import { confirmed, demo, desktop, engine, resetDemo } from "../inventory";
-import { Monitor } from "./Monitor";
+import type { Page } from "../domain/resources";
+import type { useInventory } from "../state/useInventory";
+import { commandError } from "../ipc/errors";
+import { Monitor } from "../components/Monitor";
 import { useState, useEffect, useRef, type FormEvent } from "react";
 import {
-  inventory,
+  demo, desktop, engine, confirmed, resetDemo,
   create,
   change,
   label,
   matches,
-  type Connection,
-  type Container,
-  type Action,
 } from "../inventory";
-import { Dock } from "./Dock";
-import { ContainerDetails } from "./ContainerDetails";
-import { Header } from "./Header";
-import { Sidebar } from "./Sidebar";
-import { Splitter } from "./Splitter";
-import { ContainerTable } from "./ContainerTable";
-import { ContainerDialog } from "./ContainerDialog";
+import { Dock } from "../components/Dock";
+import { ContainerDetails } from "../components/ContainerDetails";
+import { Header } from "../components/Header";
+import { Sidebar } from "../components/Sidebar";
+import { Splitter } from "../components/Splitter";
+import { ContainerTable } from "../components/ContainerTable";
+import { ContainerDialog } from "../components/ContainerDialog";
 
-export function App() {
-  const [page, navigate] = useState<Page>(desktop && engine === "native" && window.sessionStorage.getItem("stacklab.setup") === "native" ? "Engine Center" : "Containers");
-  const [rows, setRows] = useState<Container[]>([]),
-    [images, setImages] = useState<string[]>([]),
-    [server, setServer] = useState("");
-  const [snapshotServer, setSnapshotServer] = useState("");
-  const [connection, setConnection] = useState<Connection>();
-  const [autoRefresh, setAutoRefresh] = useState(true);
-  const [id, select] = useState(""),
-    [q, search] = useState(""),
-    [status, filter] = useState("");
-  const [busy, lock] = useState(false),
-    [error, fail] = useState(""),
-    [notice, tell] = useState(""),
-    [time, stamp] = useState("");
+type Props = {
+  page: Page;
+  navigate: (page: Page) => void;
+  state: ReturnType<typeof useInventory>;
+};
+
+export function Containers({ page, navigate, state }: Props) {
+  const {
+    rows, images, server, connection, time, stale, busy, lock, error, fail, notice, tell,
+    id, select, q, search, status, filter, autoRefresh, setAutoRefresh, refresh,
+    monitor, setMonitor, menu, toggle, modal, show,
+  } = state;
   const [generation, reset] = useState(0);
-  const stale = Boolean(time && !server);
-  const [monitor, setMonitor] = useState(false);
-  const [menu, toggle] = useState(false),
-    [modal, show] = useState<Action | "create" | "reset" | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const [height, resize] = useState(410),
     [width, adjust] = useState(376);
@@ -54,51 +42,6 @@ export function App() {
     setMonitor(false);
     setOpen(next);
   }
-  async function refresh(prefer = id) {
-    lock(true);
-    fail("");
-    try {
-      const data = await inventory();
-      setRows(data.rows);
-      setImages(data.images);
-      setServer(data.server);
-      setSnapshotServer(data.server);
-      setConnection(data.connection);
-      select(
-        data.rows.some((r) => r.id === prefer)
-          ? prefer
-          : (data.rows[0]?.id ?? ""),
-      );
-      stamp(new Date().toTimeString().slice(0, 8));
-      return data.rows;
-    } catch (e) {
-      fail(String(e));
-      setMonitor(false);
-      setServer("");
-      setConnection(undefined);
-      toggle(false);
-      setImages([]);
-    } finally {
-      lock(false);
-    }
-  }
-  useEffect(() => {
-    window.sessionStorage.removeItem("stacklab.setup");
-    if (page === "Containers") void refresh();
-  }, []);
-  useEffect(() => {
-    if (page === "Overview") {
-      if (!busy) void refresh();
-    }
-  }, [page]);
-  useEffect(() => {
-    if (!desktop || !autoRefresh || !server || busy || modal || menu ||
-        monitor || page !== "Containers" || error) return;
-    const timer = window.setInterval(() => {
-      if (!document.hidden && !document.querySelector("dialog[open]")) void refresh(id);
-    }, 15000);
-    return () => window.clearInterval(timer);
-  }, [autoRefresh, server, busy, modal, menu, monitor, page, error, id]);
   useEffect(() => {
     toggle(false);
     setOpen({ host: "", logs: false });
@@ -163,12 +106,12 @@ export function App() {
         }[modal],
       );
     } catch (e) {
-      const message = String(e);
-      if (message.includes("uncertain")) {
+      const { message, code } = commandError(e);
+      if (code === "outcome_unknown") {
         show(null);
         await refresh();
         fail(message);
-      } else if (message === "Cancelled.") close();
+      } else if (code === "cancelled") close();
       else fail(message);
     } finally {
       lock(false);
@@ -176,19 +119,6 @@ export function App() {
   }
   const removable = ["created", "exited", "dead"].includes(row?.state || "");
   return (
-    <>
-      {page === "Engine Center" ? (
-        <EngineCenter navigate={next => {
-          navigate(next);
-          if (next === "Containers" && desktop) void refresh();
-        }} />
-      ) : page === "Overview" ? (
-        <Overview snapshotServer={snapshotServer} rows={rows} time={time} error={error} navigate={navigate}
-          header={{ server, connection, busy, openCenter: () => navigate("Engine Center"), onRefresh: () => void refresh() }}
-          inspect={next => {
-            search(""); filter(""); select(next); setMonitor(false); navigate("Containers");
-          }} />
-      ) : page !== "Containers" && <ResourceView page={page} navigate={navigate} />}
       <div className={page === "Containers" ? "contents" : "hidden"}>
       <Header openCenter={() => navigate("Engine Center")} server={server} connection={connection} busy={busy} onRefresh={() => {
         tell("");
@@ -349,6 +279,5 @@ export function App() {
       <ContainerDialog dialog={dialog} modal={modal} busy={busy} close={close}
         submit={submit} rows={rows} images={images} row={row} server={server} error={error} />
       </div>
-    </>
   );
 }

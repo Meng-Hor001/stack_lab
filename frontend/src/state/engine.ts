@@ -1,0 +1,40 @@
+import type { EngineReport } from "../domain/containers";
+
+export const engines = {
+  native: "StackLab Engine",
+  local: "Local Docker",
+  kiri: "Kiri",
+  rootless: "Rootless Docker",
+  stacklab: "Private Docker",
+};
+export type Engine = keyof typeof engines;
+export function engineSession(win: Window, ipc: boolean) {
+  const dockerDesktop = ipc && /Windows|Macintosh/.test(win.navigator?.userAgent ?? "");
+  const key = "stacklab.engine";
+  const saved = win.localStorage?.getItem(key) ?? win.sessionStorage?.getItem(key);
+  const firstLaunch = ipc && !dockerDesktop && !(saved && Object.hasOwn(engines, saved));
+  const engine: Engine = !dockerDesktop && saved && Object.hasOwn(engines, saved)
+    ? saved as Engine
+    : dockerDesktop ? "local" : "native";
+  const desktop = ipc;
+  const demo = !desktop && new URLSearchParams(win.location?.search).get("demo") === "1";
+  const engineLabel = demo ? "Demo workspace" : engines[engine];
+
+  function selectEngine(next: Engine, setup = false) {
+    if (setup && next === "native") win.sessionStorage?.setItem("stacklab.setup", "native");
+    (win.localStorage ?? win.sessionStorage).setItem(key, next);
+    // Discard all selections, drafts, log polling and samples from the old engine.
+    win.location.reload();
+  }
+
+  return { engine, firstLaunch, desktop, dockerDesktop, demo, engineLabel, selectEngine };
+}
+
+export function engineState(report: EngineReport) {
+  const missing = report.checks.filter(check => !check.ok);
+  const reachable = Boolean(report.server && !report.error);
+  const status = reachable ? "Connected" : report.active ? "API unavailable" :
+    missing.length ? "Setup required" : report.active === false ? "Stopped" : "Unavailable";
+  return { missing, reachable, status };
+}
+

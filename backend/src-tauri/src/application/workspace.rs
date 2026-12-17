@@ -63,8 +63,7 @@ pub fn apply(store: impl Store, action: Action) -> Result<Snapshot, String> {
                 || scope.is_empty()
                 || scope.len() > 512
                 || scope.chars().any(char::is_control)
-                || container.len() != 64
-                || !container.bytes().all(|c| c.is_ascii_hexdigit())
+                || !crate::domain::valid_id(&container)
             {
                 return Err("Invalid workspace or container reference.".into());
             }

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { previewStore, pinnedIds } from "../src/workspaces.ts";
+import { previewStore } from "../src/demo/workspaces.ts";
+import { pinnedIds } from "../src/domain/workspaces.ts";
 
 test("preview keeps references separate by workspace and engine", () => {
   const run = previewStore();

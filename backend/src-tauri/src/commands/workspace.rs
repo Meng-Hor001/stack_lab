@@ -1,3 +1,4 @@
+use super::error::{Code, Failure, Reply};
 use crate::{
     adapters::sqlite::Sqlite,
     application::workspace::apply,
@@ -5,7 +6,7 @@ use crate::{
 };
 use tauri::Manager;
 #[tauri::command]
-pub async fn workspace(app: tauri::AppHandle, action: Action) -> Result<Snapshot, String> {
+pub async fn workspace(app: tauri::AppHandle, action: Action) -> Reply<Snapshot> {
     let dir = app
         .path()
         .app_data_dir()
@@ -16,5 +17,6 @@ pub async fn workspace(app: tauri::AppHandle, action: Action) -> Result<Snapshot
         apply(store, action)
     })
     .await
-    .map_err(|_| "Workspace operation interrupted.")?
+    .map_err(|_| Failure::new(Code::Interrupted, "Workspace operation interrupted."))?
+    .map_err(|msg| Failure::new(Code::Storage, msg))
 }

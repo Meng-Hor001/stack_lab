@@ -1,5 +1,7 @@
 pub mod api;
 pub mod engine;
+mod ports;
+pub mod requests;
 pub mod sqlite;
 use engine::Engine;
 pub mod inventory;
@@ -17,7 +19,7 @@ pub struct Docker {
     socket: String,
     pub engine: Engine,
     pub server: String,
-    pub connection: api::Connection,
+    pub connection: crate::domain::engine::Connection,
 }
 #[cfg(any(test, windows))]
 mod http;
@@ -124,7 +126,7 @@ fn execute_input(
             _ => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err("Docker timed out. Outcome uncertain. Refresh before retrying.".into());
+                return Err(UNCERTAIN.into());
             }
         }
     };
@@ -183,13 +185,6 @@ impl Docker {
             &self.socket,
             &args.iter().map(String::as_str).collect::<Vec<_>>(),
         )
-    }
-    pub fn change(&self, action: Action, row: &Container) -> Result<String> {
-        if !action.allowed(&row.state) {
-            return Err("Action unavailable in this state.".into());
-        }
-        self.verify()?;
-        run(&self.socket, &[action.verb(), &row.id])
     }
 }
 impl Docker {
@@ -314,7 +309,8 @@ mod live {
                     docker.inventory()?;
                     docker.recent(&id)?;
                 }
-                docker.change(action, row)?;
+                docker.verify()?;
+                crate::domain::engine::Lifecycle::change(&docker, action, row)?;
             }
             Ok(())
         };

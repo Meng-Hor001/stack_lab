@@ -1,0 +1,55 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { join } from "node:path";
+import { desktopClient } from "../src/ipc/client.ts";
+import { commandError } from "../src/ipc/errors.ts";
+import { demoInventory } from "../src/demo/containers.ts";
+import { demoRequest } from "../src/demo/requests.ts";
+
+test("only the typed client talks to Tauri and domain modules stay independent", () => {
+  const root = fileURLToPath(new URL("../src/", import.meta.url));
+  for (const name of readdirSync(root, { recursive: true })) {
+    if (!/\.tsx?$/.test(name)) continue;
+    const path = name.replaceAll("\\", "/");
+    const text = readFileSync(join(root, name), "utf8");
+    if (path !== "ipc/client.ts") assert.doesNotMatch(text, /__TAURI__|\.invoke[<(]/, path);
+    if (path.startsWith("domain/")) assert.doesNotMatch(text, /\bwindow\.|from ["'](?:react|\.\.\/)/, path);
+    if (path.startsWith("demo/")) assert.doesNotMatch(text, /from ["']\.\.\/(?:inventory|ipc)/, path);
+  }
+});
+
+test("versioned failures preserve cancellation and unknown outcome without replay", async () => {
+  for (const code of ["cancelled", "outcome_unknown", "busy", "interrupted", "storage", "failure"]) {
+    let attempts = 0;
+    const client = desktopClient({ invoke: async () => {
+      attempts++;
+      throw { version: 1, code, message: "Translated message" };
+    } }, "local", false);
+    await assert.rejects(client.change({ id: "id", name: "web" }, "restart"),
+      error => error.code === code && error.message === "Translated message");
+    assert.equal(attempts, 1);
+  }
+  assert.equal(commandError({ code: "cancelled", message: "unexpected" }).code, "failure");
+  assert.equal(commandError("outcome uncertain").code, "failure");
+});
+
+test("workspace storage has no implicit Docker target", async () => {
+  const calls = [];
+  const client = desktopClient({ invoke: async (...args) => calls.push(args) }, "native", false);
+  await client.workspace({ kind: "list" });
+  assert.deepEqual(calls, [["workspace", { action: { kind: "list" } }]]);
+});
+
+test("each demo owns its fixtures and only simulates matching ports", async () => {
+  const a = demoInventory(), b = demoInventory();
+  const [row] = (await a.inventory()).rows;
+  assert.equal(demoRequest(row, "GET", "http://127.0.0.1:18080/health").status, "200 OK");
+  assert.equal(demoRequest(row, "GET", "http://127.0.0.1:8080/health"), null);
+  await a.change(row, "stop");
+  assert.equal((await a.inventory()).rows[0].state, "exited");
+  assert.equal((await b.inventory()).rows[0].state, "running");
+  await assert.rejects(a.create({ name: "unknown", image: "missing:local" }));
+  assert.equal((await a.resourceInventory()).references.length, 6);
+});

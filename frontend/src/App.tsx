@@ -1,0 +1,40 @@
+import { useState } from "react";
+import { desktop, engine } from "./inventory";
+import type { Page } from "./domain/resources";
+import { useInventory } from "./state/useInventory";
+import { Containers } from "./screens/Containers";
+import { EngineCenter } from "./screens/EngineCenter";
+import { ResourceView } from "./screens/ResourceView";
+import { Overview } from "./screens/Overview";
+
+export function App() {
+  const [page, navigate] = useState<Page>(() =>
+    desktop && engine === "native" && window.sessionStorage.getItem("stacklab.setup") === "native"
+      ? "Engine Center" : "Containers"
+  );
+  const state = useInventory(page);
+  const { server, connection, busy, refresh, rows, time, error, snapshotServer } = state;
+
+  return (
+    <>
+      {page === "Engine Center" ? (
+        <EngineCenter navigate={next => {
+          navigate(next);
+          if (next === "Containers" && desktop) void refresh();
+        }} />
+      ) : page === "Overview" ? (
+        <Overview snapshotServer={snapshotServer} rows={rows} time={time} error={error} navigate={navigate}
+          header={{ server, connection, busy, openCenter: () => navigate("Engine Center"), onRefresh: () => void refresh() }}
+          inspect={next => {
+            state.search("");
+            state.filter("");
+            state.select(next);
+            state.setMonitor(false);
+            navigate("Containers");
+          }} />
+      ) : page !== "Containers" && <ResourceView page={page} navigate={navigate} />}
+      {/* Keep request drafts and inspector dimensions across navigation. */}
+      <Containers page={page} navigate={navigate} state={state} />
+    </>
+  );
+}

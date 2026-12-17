@@ -1,5 +1,6 @@
+import { commandError } from "../ipc/errors";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import type { Action, Snapshot } from "../workspaces";
+import type { Action, Snapshot } from "../domain/workspaces";
 
 import { workspace } from "../ipc/workspaces";
 function useStore() {
@@ -16,7 +17,7 @@ function useStore() {
       update(await workspace(action));
       return true;
     } catch (e) {
-      fail(String(e));
+      fail(commandError(e).message);
       return false;
     } finally {
       locked.current = false;

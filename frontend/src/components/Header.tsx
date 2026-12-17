@@ -1,3 +1,4 @@
+import { commandError } from "../ipc/errors";
 import { WorkspacePicker } from "./WorkspacePicker";
 import { useRef, useState } from "react";
 import { demo, desktop, dockerDesktop, engine, engines, manageStacklab, selectEngine, type Connection, type Engine } from "../inventory";
@@ -21,7 +22,8 @@ export function Header({ server, busy, onRefresh, connection, openCenter }: Prop
       await manageStacklab(!server);
       window.location.reload();
     } catch (e) {
-      if (String(e) !== "Cancelled.") setError(String(e));
+      const failure = commandError(e);
+      if (failure.code !== "cancelled") setError(failure.message);
       setWorking(false);
     }
   }

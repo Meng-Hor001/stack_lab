@@ -1,8 +1,9 @@
+import { commandError } from "../ipc/errors";
 import { useEffect, useMemo, useState } from "react";
 import { engineLabel, label, resourceInventory } from "../inventory";
-import { entries, type Page, type ResourcePage, type Resources } from "../resources";
-import { Header } from "./Header";
-import { Sidebar } from "./Sidebar";
+import { entries, type Page, type ResourcePage, type Resources } from "../domain/resources";
+import { Header } from "../components/Header";
+import { Sidebar } from "../components/Sidebar";
 
 const columns = {
   Images: ["Repository", "Tag", "Image ID", "Size"],
@@ -21,7 +22,7 @@ export function ResourceView({ page, navigate }: {
     let current = true;
     resourceInventory().then(
       result => { if (current) setData(result); },
-      e => { if (current) fail(String(e) || "Inventory unavailable."); },
+      e => { if (current) fail(commandError(e).message); },
     );
     return () => { current = false; };
   }, [revision]);

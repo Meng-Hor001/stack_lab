@@ -1,7 +1,8 @@
-import { desktop } from "../inventory";
-import { previewStore, type Action, type Snapshot } from "../workspaces";
+import { desktop, workspace as save } from "../inventory";
+import { previewStore } from "../demo/workspaces";
+import type { Action, Snapshot } from "../domain/workspaces";
 
-const preview = previewStore();
+const preview = desktop ? undefined : previewStore();
 export async function workspace(action: Action): Promise<Snapshot> {
-  return desktop ? window.__TAURI__!.core.invoke<Snapshot>("workspace", { action }) : preview(action);
+  return preview ? preview(action) : save(action);
 }

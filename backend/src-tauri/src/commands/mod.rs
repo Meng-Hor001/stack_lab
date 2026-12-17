@@ -1,42 +1,35 @@
+mod error;
+pub mod requests;
+use error::{Code, Failure, Reply};
 pub mod workspace;
-use crate::adapters::engine::Engine;
 use crate::{
-    application::{self, Session},
-    domain::*,
+    application::Snapshot,
+    domain::{engine::Engine, *},
 };
-use serde::Serialize;
+type Session = crate::application::Session<crate::adapters::Docker>;
 use tauri::{AppHandle, Manager};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
-#[derive(Serialize)]
-pub struct Snapshot {
-    rows: Vec<Container>,
-    images: Vec<String>,
-    server: String,
-    connection: crate::adapters::api::Connection,
-}
-async fn work<T: Send + 'static>(job: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
+async fn work<T: Send + 'static>(job: impl FnOnce() -> Result<T> + Send + 'static) -> Reply<T> {
     tauri::async_runtime::spawn_blocking(job)
         .await
-        .map_err(|_| "Docker task interrupted.")?
+        .map_err(|_| Failure::new(Code::Interrupted, "Docker task interrupted."))?
+        .map_err(Failure::from)
+}
+fn confirm(app: &AppHandle, title: &str, message: impl Into<String>) -> bool {
+    app.dialog()
+        .message(message.into())
+        .title(title)
+        .buttons(MessageDialogButtons::OkCancel)
+        .blocking_show()
+}
+
+#[tauri::command]
+pub async fn list_containers(app: AppHandle, engine: Engine) -> Reply<Snapshot> {
+    work(move || app.state::<Session>().snapshot(engine)).await
 }
 #[tauri::command]
-pub async fn list_containers(app: AppHandle, engine: Engine) -> Result<Snapshot> {
-    work(move || {
-        let d = app.state::<Session>().access(engine, |d| Ok(d.clone()))?;
-        let snapshot = Snapshot {
-            rows: d.list()?,
-            images: d.images()?,
-            server: d.server.clone(),
-            connection: d.connection.clone(),
-        };
-        d.verify()?;
-        Ok(snapshot)
-    })
-    .await
-}
-#[tauri::command]
-pub async fn create_container(app: AppHandle, engine: Engine, draft: Draft) -> Result<String> {
-    work(move || app.state::<Session>().access(engine, |d| d.create(&draft))).await
+pub async fn create_container(app: AppHandle, engine: Engine, draft: Draft) -> Reply<String> {
+    work(move || app.state::<Session>().create(engine, &draft)).await
 }
 #[tauri::command]
 pub async fn change_container(
@@ -45,29 +38,19 @@ pub async fn change_container(
     id: String,
     name: String,
     action: Action,
-) -> Result<String> {
+) -> Reply<String> {
     work(move || {
-        app.state::<Session>().access(engine, |d| {
-            application::change(d, &id, &name, action, |msg| {
-                app.dialog()
-                    .message(msg)
-                    .title("StackLab")
-                    .buttons(MessageDialogButtons::OkCancel)
-                    .blocking_show()
+        app.state::<Session>()
+            .change(engine, &id, &name, action, |msg| {
+                confirm(&app, "StackLab", msg)
             })
-        })
     })
     .await
 }
 
 #[tauri::command]
-pub async fn recent_logs(app: AppHandle, engine: Engine, id: String) -> Result<Vec<String>> {
-    work(move || {
-        app.state::<Session>()
-            .access(engine, |d| Ok(d.clone()))?
-            .recent(&id)
-    })
-    .await
+pub async fn recent_logs(app: AppHandle, engine: Engine, id: String) -> Reply<Vec<String>> {
+    work(move || app.state::<Session>().logs(engine, &id)).await
 }
 #[tauri::command]
 pub async fn health(
@@ -75,21 +58,10 @@ pub async fn health(
     engine: Engine,
     id: String,
     url: String,
-) -> Result<crate::adapters::Response> {
+) -> Reply<crate::adapters::Response> {
     work(move || {
-        app.state::<Session>().access(engine, |d| {
-            let row = d.inspect(&[&id])?.pop().ok_or("Container missing.")?;
-            if row.id != id
-                || row.state != "running"
-                || !row.ports.iter().any(|p| p.allows_health(&url))
-            {
-                return Err(
-                    "Select a running container’s IPv4 published TCP port and use GET /health."
-                        .into(),
-                );
-            }
-            crate::adapters::probe(&url)
-        })
+        app.state::<Session>()
+            .health(engine, &id, &url, crate::adapters::probe)
     })
     .await
 }
@@ -99,28 +71,20 @@ pub async fn container_stats(
     app: AppHandle,
     engine: Engine,
     id: String,
-) -> Result<crate::adapters::metrics::Sample> {
-    work(move || {
-        let engine = app.state::<Session>().access(engine, |d| Ok(d.clone()))?;
-        engine.sample(&id)
-    })
-    .await
+) -> Reply<crate::adapters::metrics::Sample> {
+    work(move || app.state::<Session>().stats(engine, &id)).await
 }
 
 #[tauri::command]
 pub async fn resource_inventory(
     app: AppHandle,
     engine: Engine,
-) -> Result<crate::adapters::inventory::Inventory> {
-    work(move || {
-        let engine = app.state::<Session>().access(engine, |d| Ok(d.clone()))?;
-        engine.inventory()
-    })
-    .await
+) -> Reply<crate::adapters::inventory::Inventory> {
+    work(move || app.state::<Session>().resources(engine)).await
 }
 
 #[tauri::command]
-pub async fn manage_stacklab(app: AppHandle, engine: Engine, start: bool) -> Result<()> {
+pub async fn manage_stacklab(app: AppHandle, engine: Engine, start: bool) -> Reply<()> {
     work(move || {
         let message = match (engine, start) {
             (Engine::Native, true) => "Start StackLab Engine with rootless Podman? It uses separate storage and stays available after this window closes.",
@@ -129,52 +93,30 @@ pub async fn manage_stacklab(app: AppHandle, engine: Engine, start: bool) -> Res
             (Engine::Stacklab, false) => "Stop the private Docker daemon? This interrupts its running containers. Stored data is retained.",
             _ => return Err("Cannot control an external engine.".into()),
         };
-        if !app.dialog().message(message).title(engine.label())
-            .buttons(MessageDialogButtons::OkCancel).blocking_show() {
-            return Err("Cancelled.".into());
+        if !confirm(&app, engine.label(),message) {
+            return Err(CANCELLED.into());
         }
-        app.state::<Session>().manage_stacklab(engine,start)
+        app.state::<Session>().manage_stacklab(engine, start)
     }).await
 }
 
 #[tauri::command]
-pub async fn engine_doctor() -> Result<Vec<String>> {
-    #[cfg(not(target_os = "linux"))]
-    {
-        Err("Manage Docker Desktop directly.".into())
-    }
-    #[cfg(target_os = "linux")]
-    work(|| Ok(stacklab_engine::Runtime::current()?.problems())).await
+pub async fn engine_doctor() -> Reply<Vec<String>> {
+    work(crate::adapters::engine::doctor).await
 }
 
 #[tauri::command]
-pub async fn engine_report(engine: Engine) -> Result<crate::adapters::engine::Report> {
+pub async fn engine_report(engine: Engine) -> Reply<crate::adapters::engine::Report> {
     work(move || engine.report()).await
 }
 
 #[tauri::command]
-pub async fn install_runtime(app: AppHandle) -> Result<()> {
-    #[cfg(target_os = "linux")]
-    {
-        work(move || {
-            static INSTALL: std::sync::Mutex<()> = std::sync::Mutex::new(());
-            let _guard = INSTALL.try_lock().map_err(|_| "Installation already in progress.")?;
-            let plan = stacklab_engine::setup::InstallPlan::current()
-                .ok_or("No automatic installation is available. Check again.")?;
-            let message = format!(
-                "Install {} and their dependencies system-wide using pacman? This requires administrator authentication. StackLab will not start Docker or change your Docker context.",
-                plan.packages().join(", ")
-            );
-            if !app.dialog().message(message).title("Install StackLab prerequisites")
-                .buttons(MessageDialogButtons::OkCancel).blocking_show() {
-                return Err("Cancelled.".into());
-            }
-            plan.install()
-        }).await
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = app;
-        Err("Use Docker Desktop on this platform.".into())
-    }
+pub async fn install_runtime(app: AppHandle) -> Reply<()> {
+    work(move || crate::adapters::engine::install(|packages| {
+        let message = format!(
+            "Install {} and their dependencies system-wide using pacman? This requires administrator authentication. StackLab will not start Docker or change your Docker context.",
+            packages.join(", ")
+        );
+        confirm(&app, "Install StackLab prerequisites", message)
+    })).await
 }

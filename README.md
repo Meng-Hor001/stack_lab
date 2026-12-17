@@ -254,17 +254,22 @@ docker --host "$socket" image ls
 ## Source and verification
 
 - frontend/src/main.tsx mounts the React app.
-- frontend/src/components/App.tsx owns selection, layout and shared state.
+- frontend/src/App.tsx routes pages in frontend/src/screens.
+- frontend/src/state owns inventory refresh, selection, engine and workspace state.
+- frontend/src/domain contains data types and display and filtering rules.
 - frontend/src/components/ContainerDialog.tsx handles lifecycle forms.
 - frontend/src/components/Dock.tsx owns the request and logs panels.
 - frontend/src/style.css defines the Tailwind theme and shared utilities.
-- frontend/src/inventory.ts separates desktop IPC and browser fixtures.
+- frontend/src/inventory.ts selects the session. Desktop commands go through
+  frontend/src/ipc/client.ts. In-memory fixtures live under frontend/src/demo.
 - backend/src-tauri/src contains commands, application session, domain
   policies and the Docker API and CLI adapters. The session pins a socket and
-  engine ID on first connection. It serializes operations. Each selection pins its own identity. Interrupted actions require native confirmation.
+  engine ID on first connection. It serializes mutations per profile and releases
+  the lock before long reads. Stop, restart and remove require native confirmation.
 - Run `node --experimental-strip-types --test frontend/tests/containers.mjs`
   to exercise the fixture lifecycle. Run `pnpm test` for Rust tests and
-  the frontend build. Run `pnpm build` for the desktop executable.
+  the frontend build. Run `cargo test --manifest-path backend/engine/Cargo.toml --locked`
+  for the standalone engine suite. Run `pnpm build` for the desktop executable.
 - This is a development build. Verify the Tauri integration and lifecycle
   against an isolated Docker engine before relying on native operations.
 

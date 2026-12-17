@@ -1,4 +1,4 @@
-import { windowMs, type Point } from "../history";
+import { windowMs, type Point } from "../domain/history";
 
 export function Chart({ points, values, name, unit, detail }: {
   points: Point[];

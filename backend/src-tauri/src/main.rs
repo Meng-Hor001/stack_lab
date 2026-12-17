@@ -5,10 +5,15 @@ mod domain;
 
 fn main() {
     tauri::Builder::default()
-        .manage(application::Session::default())
+        .manage(std::sync::Arc::new(
+            application::requests::Pending::default(),
+        ))
+        .manage(application::Session::<adapters::Docker>::default())
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             commands::list_containers,
+            commands::requests::send_request,
+            commands::requests::cancel_request,
             commands::workspace::workspace,
             commands::manage_stacklab,
             commands::install_runtime,

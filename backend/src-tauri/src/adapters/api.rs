@@ -13,12 +13,7 @@ struct Info {
     version: String,
 }
 
-#[derive(serde::Serialize, Clone)]
-pub struct Connection {
-    pub socket: String,
-    pub version: String,
-}
-
+use crate::domain::engine::Connection;
 #[cfg(unix)]
 use std::os::unix::fs::FileTypeExt;
 #[cfg(windows)]

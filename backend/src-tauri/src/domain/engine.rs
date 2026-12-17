@@ -1,0 +1,55 @@
+use super::{Action, Container, Draft, Result};
+#[derive(Clone, Copy, serde::Deserialize, PartialEq, Eq, Debug)]
+#[serde(rename_all = "lowercase")]
+pub enum Engine {
+    Local,
+    Rootless,
+    Kiri,
+    Stacklab,
+    Native,
+}
+
+impl Engine {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Local => "Local Docker",
+            Self::Rootless => "Rootless Docker",
+            Self::Kiri => "Kiri",
+            Self::Stacklab => "Private Docker",
+            Self::Native => "StackLab Engine",
+        }
+    }
+}
+
+#[derive(serde::Serialize, Clone)]
+pub struct Connection {
+    pub socket: String,
+    pub version: String,
+}
+
+pub trait Identity {
+    fn profile(&self) -> Engine;
+    fn server(&self) -> &str;
+    fn verify(&self) -> Result<()>;
+}
+pub trait Provider: Identity + Clone {
+    fn connect(target: Engine) -> Result<Self>;
+    fn manage(target: Engine, start: bool) -> Result<Option<Self>>;
+}
+pub trait InventoryReader: Identity {
+    fn connection(&self) -> Connection;
+    fn list(&self) -> Result<Vec<Container>>;
+    fn images(&self) -> Result<Vec<String>>;
+}
+pub trait Lifecycle: Identity {
+    fn inspect_one(&self, id: &str) -> Result<Option<Container>>;
+    fn create(&self, draft: &Draft) -> Result<String>;
+    fn change(&self, action: Action, row: &Container) -> Result<String>;
+}
+pub trait Monitoring {
+    type Sample;
+    type Resources;
+    fn logs(&self, id: &str) -> Result<Vec<String>>;
+    fn stats(&self, id: &str) -> Result<Self::Sample>;
+    fn resources(&self) -> Result<Self::Resources>;
+}

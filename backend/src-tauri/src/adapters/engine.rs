@@ -2,26 +2,8 @@ use super::{execute, Docker};
 use crate::domain::Result;
 use std::{path::Path, process::Command, time::Duration};
 
-#[derive(Clone, Copy, serde::Deserialize, PartialEq, Eq, Debug)]
-#[serde(rename_all = "lowercase")]
-pub enum Engine {
-    Local,
-    Rootless,
-    Kiri,
-    Stacklab,
-    Native,
-}
-
+pub use crate::domain::engine::Engine;
 impl Engine {
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Local => "Local Docker",
-            Self::Rootless => "Rootless Docker",
-            Self::Kiri => "Kiri",
-            Self::Stacklab => "Private Docker",
-            Self::Native => "StackLab Engine",
-        }
-    }
     pub(crate) fn socket(self) -> Result<String> {
         #[cfg(not(target_os = "linux"))]
         {
@@ -152,6 +134,38 @@ pub fn stop() -> Result<()> {
     execute(cmd, false, Duration::from_secs(70))
         .map_err(|_| "Could not confirm StackLab Engine shutdown. Refresh to check.".to_owned())?;
     Ok(())
+}
+
+pub fn doctor() -> Result<Vec<String>> {
+    #[cfg(target_os = "linux")]
+    {
+        Ok(stacklab_engine::Runtime::current()?.problems())
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        Err("Manage Docker Desktop directly.".into())
+    }
+}
+
+pub fn install(confirm: impl FnOnce(&[&str]) -> bool) -> Result<()> {
+    #[cfg(target_os = "linux")]
+    {
+        static INSTALL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _guard = INSTALL
+            .try_lock()
+            .map_err(|_| "Installation already in progress.")?;
+        let plan = stacklab_engine::setup::InstallPlan::current()
+            .ok_or("No automatic installation is available. Check again.")?;
+        if !confirm(plan.packages()) {
+            return Err(crate::domain::CANCELLED.into());
+        }
+        plan.install()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = confirm;
+        Err("Use Docker Desktop on this platform.".into())
+    }
 }
 
 #[derive(serde::Serialize)]

@@ -1,0 +1,144 @@
+use super::*;
+use std::cell::Cell;
+use std::rc::Rc;
+#[derive(Clone, Default)]
+struct Fake {
+    renamed: Rc<Cell<bool>>,
+    disconnect_on_read: Rc<Cell<bool>>,
+    changed: Rc<Cell<bool>>,
+    disconnected: Rc<Cell<bool>>,
+}
+impl Identity for Fake {
+    fn profile(&self) -> Engine {
+        Engine::Local
+    }
+    fn server(&self) -> &str {
+        "test-engine"
+    }
+    fn verify(&self) -> Result<()> {
+        if self.disconnected.get() {
+            Err("Engine changed".into())
+        } else {
+            Ok(())
+        }
+    }
+}
+impl Provider for Fake {
+    fn connect(_: Engine) -> Result<Self> {
+        Ok(Self::default())
+    }
+    fn manage(_: Engine, _: bool) -> Result<Option<Self>> {
+        panic!("external service control")
+    }
+}
+impl Lifecycle for Fake {
+    fn create(&self, _: &Draft) -> Result<String> {
+        unreachable!()
+    }
+    fn inspect_one(&self, id: &str) -> Result<Option<Container>> {
+        Ok(Some(Container {
+            id: id.into(),
+            name: if self.renamed.get() { "another" } else { "web" }.into(),
+            image: "web:local".into(),
+            state: "running".into(),
+            created: String::new(),
+            health: String::new(),
+            networks: vec![],
+            mounts: vec![],
+            ports: vec![Port {
+                host: "8080".into(),
+                target: "80/tcp".into(),
+                ip: "127.0.0.1".into(),
+            }],
+            started: String::new(),
+            finished: String::new(),
+            restarts: 0,
+        }))
+    }
+    fn change(&self, _: Action, row: &Container) -> Result<String> {
+        self.changed.set(true);
+        Ok(row.id.clone())
+    }
+}
+#[test]
+fn managed_service_controls_reject_external_engines() {
+    let session = Session::<Fake>::default();
+    for engine in [Engine::Local, Engine::Kiri, Engine::Rootless] {
+        for start in [true, false] {
+            assert!(session.manage_stacklab(engine, start).is_err());
+        }
+    }
+}
+#[test]
+fn reject_invalid_identity_before_effects() {
+    let session = Session::<Fake>::default();
+    assert!(session.reader(Engine::Native).is_err());
+    assert!(session
+        .change(Engine::Local, "bad", "web", Action::Stop, |_| panic!())
+        .is_err());
+}
+#[test]
+fn confirm_rechecks_target_and_server() {
+    let session = Session::<Fake>::default();
+    let fake = session.reader(Engine::Local).unwrap();
+    let id = "a".repeat(64);
+    for reason in ["cancel", "renamed", "disconnected", "accepted"] {
+        let result = session.change(Engine::Local, &id, "web", Action::Stop, |message| {
+            assert!(message.contains("test-engine"));
+            fake.renamed.set(reason == "renamed");
+            fake.disconnected.set(reason == "disconnected");
+            reason != "cancel"
+        });
+        assert_eq!(result.is_ok(), reason == "accepted");
+        assert_eq!(fake.changed.get(), reason == "accepted");
+        fake.renamed.set(false);
+        fake.disconnected.set(false);
+    }
+}
+#[test]
+fn health_probe_is_bound_to_published_port() {
+    let session = Session::<Fake>::default();
+    let id = "a".repeat(64);
+    assert!(session
+        .health(
+            Engine::Local,
+            &id,
+            "http://127.0.0.1:8081/health",
+            |_| -> Result<()> { panic!() }
+        )
+        .is_err());
+    let url = "http://127.0.0.1:8080/health";
+    assert_eq!(
+        session
+            .health(Engine::Local, &id, url, |u| Ok(u.to_owned()))
+            .unwrap(),
+        url
+    );
+}
+
+impl InventoryReader for Fake {
+    fn connection(&self) -> Connection {
+        Connection {
+            socket: "test".into(),
+            version: "1".into(),
+        }
+    }
+    fn list(&self) -> Result<Vec<Container>> {
+        if self.disconnect_on_read.get() {
+            self.disconnected.set(true);
+        }
+        Ok(vec![])
+    }
+    fn images(&self) -> Result<Vec<String>> {
+        Ok(vec![])
+    }
+}
+
+#[test]
+fn empty_inventory_is_valid_but_a_disconnected_read_is_discarded() {
+    let session = Session::<Fake>::default();
+    assert!(session.snapshot(Engine::Local).unwrap().rows.is_empty());
+    let client = session.reader(Engine::Local).unwrap();
+    client.disconnect_on_read.set(true);
+    assert!(session.snapshot(Engine::Local).is_err());
+}

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { entries } from "../src/resources.ts";
+import { entries } from "../src/domain/resources.ts";
 
 globalThis.window = { location: { search: "?demo=1" } };
 const demo = await import("../src/inventory.ts");

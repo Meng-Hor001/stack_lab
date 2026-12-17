@@ -29,6 +29,24 @@ extern "C" {
     fn sqlite3_column_count(stmt: Handle) -> c_int;
     fn sqlite3_column_text(stmt: Handle, index: c_int) -> *const c_char;
     fn sqlite3_finalize(stmt: Handle) -> c_int;
+    fn sqlite3_backup_init(
+        dest: Handle,
+        dest_name: *const c_char,
+        source: Handle,
+        source_name: *const c_char,
+    ) -> Handle;
+    fn sqlite3_backup_step(backup: Handle, pages: c_int) -> c_int;
+    fn sqlite3_backup_finish(backup: Handle) -> c_int;
+    fn sqlite3_exec(
+        db: Handle,
+        sql: *const c_char,
+        callback: Option<
+            unsafe extern "C" fn(Handle, c_int, *mut *mut c_char, *mut *mut c_char) -> c_int,
+        >,
+        arg: Handle,
+        err: *mut *mut c_char,
+    ) -> c_int;
+
 }
 pub struct Db(Handle);
 struct Statement(Handle);
@@ -102,5 +120,36 @@ impl Db {
                 }
             }
         }
+    }
+}
+
+impl Db {
+    pub(super) fn backup_to(&self, destination: &Db) -> Result<(), String> {
+        // SQLite takes a consistent snapshot, including committed WAL pages.
+        // Both databases outlive the backup and finish runs even on step failure.
+        unsafe {
+            let backup =
+                sqlite3_backup_init(destination.0, c"main".as_ptr(), self.0, c"main".as_ptr());
+            if backup.is_null() {
+                return Err("Cannot initialize workspace backup.".into());
+            }
+            let status = sqlite3_backup_step(backup, -1);
+            let finished = sqlite3_backup_finish(backup);
+            if status != 101 || finished != 0 {
+                return Err("Workspace backup failed. Upgrade cancelled.".into());
+            }
+        }
+        Ok(())
+    }
+    pub(super) fn migration(&self, script: &'static str) -> Result<(), String> {
+        let sql = CString::new(script).map_err(|_| ERR)?;
+        // Only compile-time migration files reach this function. No callback
+        // or error output is requested and the SQL remains live during exec.
+        if unsafe { sqlite3_exec(self.0, sql.as_ptr(), None, ptr::null_mut(), ptr::null_mut()) }
+            != 0
+        {
+            return Err("Workspace upgrade failed. Existing data was retained.".into());
+        }
+        Ok(())
     }
 }

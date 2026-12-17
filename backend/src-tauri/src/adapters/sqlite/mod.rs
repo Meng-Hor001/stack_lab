@@ -1,7 +1,9 @@
 mod db;
+mod migrations;
 use crate::domain::workspace::{Item, Snapshot, Store};
 use db::Db;
 use std::path::Path;
+#[cfg(test)]
 use uuid::Uuid;
 fn items(db: &Db) -> Result<Vec<Item>, String> {
     Ok(db
@@ -27,25 +29,7 @@ impl Sqlite {
         db.run("PRAGMA foreign_keys=ON", &[])?;
         // An early return closes the connection and rolls back the entire action.
         db.run("BEGIN IMMEDIATE", &[])?;
-        match db.run("PRAGMA user_version", &[])?[0][0].as_str() {
-            "0" => {
-                for sql in include_str!("../../../migrations/001_workspaces.sql")
-                    .split(';')
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                {
-                    db.run(sql, &[])?;
-                }
-                let id = Uuid::new_v4().to_string();
-                db.run(
-                    "INSERT INTO workspaces(id,name) VALUES(?,'Development')",
-                    &[&id],
-                )?;
-                activate(&db, &id)?;
-            }
-            "1" => {}
-            _ => return Err("Workspace database requires a newer StackLab version.".into()),
-        }
+        migrations::upgrade(&db, path, migrations::SCHEMA)?;
         Ok(Self(db))
     }
 }
@@ -81,7 +65,10 @@ impl Store for Sqlite {
         activate(&self.0, id)
     }
     fn rename(&self, id: &str, name: &str) -> Result<(), String> {
-        self.0.run("UPDATE workspaces SET name=?,updated_at=strftime('%s','now'),revision=revision+1 WHERE id=?",&[name,id])?;
+        self.0.run(
+            "UPDATE workspaces SET name=?, updated_at=strftime('%s','now'), revision=revision+1 WHERE id=?",
+            &[name, id],
+        )?;
         Ok(())
     }
     fn delete(&self, id: &str) -> Result<(), String> {

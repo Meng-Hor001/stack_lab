@@ -1,11 +1,11 @@
 import { useState } from "react";
 import { demo, engine, type Container } from "../inventory";
-import { pinnedIds } from "../workspaces";
+import { pinnedIds } from "../domain/workspaces";
 import { useWorkspaces } from "../state/Workspaces";
 import { ContainerTable } from "../components/ContainerTable";
 import { Header } from "../components/Header";
 import { Sidebar } from "../components/Sidebar";
-import type { Page } from "../resources";
+import type { Page } from "../domain/resources";
 
 type Props = {
   snapshotServer: string;

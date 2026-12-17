@@ -1,42 +1,58 @@
 # StackLab architecture review
 
-Reviewed the local working tree on 17 December 2026 against the Rust architecture guide, module requirements, desktop UX and data guide, and [Overview frame 03](https://www.figma.com/design/3jY3ODodhCzPJ0TutkuPTy/StackLab-Desktop-UI?node-id=4-65). The package version remains 0.1.0. This review covers source structure and the workspace and Overview changes. Release acceptance is still open.
+Phase 1, 17 December 2026. The starting commit was `9b6e370`. The review used the Rust architecture, module requirements, desktop UX and data guides. The package version remains 0.1.0. The existing repository roots and [desktop design](https://www.figma.com/design/3jY3ODodhCzPJ0TutkuPTy/StackLab-Desktop-UI?node-id=0-1) are unchanged.
 
-## Findings in priority order
+## Backend
 
-| Priority | Evidence and effect | Recommended change |
-| --- | --- | --- |
-| High before release | The packaged app has no verified restart or live engine acceptance run in this review. Database reopen tests exercise the adapter directly. | Test the packaged Linux app with a disposable engine and the sequence below. |
-| Medium | `backend/src-tauri/src/application/mod.rs` stores concrete Docker clients in Session and passes Docker directly into change. `commands/mod.rs` also orchestrates inventory reads and verification. The lifecycle use case cannot accept a simple fake engine. | Introduce an engine port in domain, move inventory orchestration to application and test target changes and disconnection with a fake. |
-| Medium | `frontend/src/inventory.ts` mixes demo fixtures, engine selection, IPC and filtering. Dock and Monitor call engine commands directly. App, EngineCenter and ResourceView live under components alongside reusable controls. | Move engine calls behind typed functions in ipc, isolate demo fixtures, then migrate existing page components into screens as they change. |
-| Medium | The workspace adapter links native SQLite through a private Rust binding. The guide recommends SQLx. Only schema version 1 and initial creation exist. | Validate OS linking on Windows and macOS. Before schema 2, add backup and restore tests, ordered upgrades and foreign key verification. Adopt SQLx when available. |
-| Medium | Desktop tests and engine tests have separate manifests. The root Cargo workspace excludes backend/engine. A workspace-only test run skips its standalone suite. | Keep the separate Linux CI step and include both suites in local checks. Add the planned shared tests/fixtures directory for a disposable stack. |
-| Low | A workspace can reference several engines. Selecting it keeps the current engine connected. Only Overview filters by workspace. | Keep the engine explicit. Extend filtering to other inventories if resource membership expands. |
+| Location | Responsibility |
+| --- | --- |
+| Cargo.toml and backend/src-tauri/src/main.rs | Desktop workspace, concrete Docker session wiring and Tauri command registry |
+| backend/src-tauri/src/commands | Deserialize input, delegate blocking work, present native confirmations and serialize failures |
+| backend/src-tauri/src/application | Session identity, inventory snapshots, lifecycle confirmations, health request policy and workspace operations |
+| backend/src-tauri/src/domain | Data types, validation, engine capabilities and workspace store contract |
+| backend/src-tauri/src/adapters | Docker API, CLI, platform setup, metrics, resource projection and SQLite |
+| backend/src-tauri/migrations | Numbered SQL schema files embedded in the desktop build |
+| backend/engine | Standalone Linux engine manager and setup tooling, built and tested with its own manifest |
+| scripts and .github/workflows | Packaging scripts and platform build jobs |
 
-## Folder and dependency checks
+The application and domain modules import neither Tauri nor concrete Docker adapters. The application takes an engine provider and separate identity, inventory, lifecycle and monitoring contracts. The tests use a fake provider and an injected health probe. The concrete adapter owns platform socket selection and process execution.
 
-The repository uses frontend and backend/src-tauri in place of the guide's illustrative ui and src-tauri paths. The current build configuration resolves those paths correctly. Renaming the roots offers no functional benefit.
+Each engine profile has its own lock. Mutations retain the lock through confirmation. The application rechecks the selected container, confirmation age and server identity before acting. A failed inventory read cannot replace a valid snapshot with a misleading empty list.
 
-| Path | Responsibility | Result |
-| --- | --- | --- |
-| backend/src-tauri/src/main.rs | Startup and command registration | Aligned |
-| backend/src-tauri/src/commands/workspace.rs | Tauri boundary, app data path, blocking job and transaction creation | Aligned |
-| backend/src-tauri/src/application/workspace.rs | Validation, selection, deletion fallback and reference rules through Store | Aligned |
-| backend/src-tauri/src/domain/workspace.rs | Workspace types and Store contract without Tauri or SQLite imports | Aligned |
-| backend/src-tauri/src/adapters/sqlite/ | Bound parameters, transactions, platform binding and storage tests | Aligned by responsibility, library differs |
-| backend/src-tauri/migrations/001_workspaces.sql | Initial schema, active selection and cascading references | Initial version only |
-| frontend/src/screens/Overview.tsx | Snapshot, filters, stale state and inspection navigation | Aligned |
-| frontend/src/components/WorkspacePicker.tsx | Workspace dialog and deletion confirmation | Aligned |
-| frontend/src/state/Workspaces.tsx and frontend/src/ipc/workspaces.ts | Shared state and typed desktop calls | Aligned |
-| frontend/src/workspaces.ts | Preview store, workspace types and reference filtering | Separate from desktop persistence |
-| frontend/tests/ | Node model tests | Missing end-to-end interaction coverage |
+## Frontend
 
-## Verification
+| Location under frontend | Responsibility |
+| --- | --- |
+| src/main.tsx and src/App.tsx | Bootstrap and navigation. The Containers screen stays mounted to retain request drafts. |
+| src/screens | Containers, Overview, Engine Center, engine selection and shared resource inventory pages |
+| src/components | Reusable display and interaction controls, dialogs, header, dock and charts |
+| src/state | Shared inventory and selection state, engine session configuration and workspace provider |
+| src/domain | Container, history, workspace and resource types and pure functions |
+| src/inventory.ts | Binds the session to live or demo inventory at page load |
+| src/ipc | Typed command methods, versioned error decoding and workspace routing |
+| src/demo | In-memory inventory, workspace, log, request and metric fixtures |
+| public and src/style.css | Existing icons, theme and shared utilities |
+| tests | Node model, command boundary and isolation checks |
 
-- Rust desktop passed 17 tests. One live Docker lifecycle test was ignored. The engine passed four tests separately.
-- All 20 individual frontend tests passed across five files. TypeScript, the Vite production build, the Linux Rust debug build, rustfmt and Clippy with warnings denied passed.
-- A temporary React server-render check covered the six demo services, counts, controls, loading, empty, paused and disconnected output. The sandbox blocked a local HTTP server and headless Firefox failed to launch. Clicks, keyboard navigation and pixel alignment remain unverified.
-- Workspace tests cover independent database opens, Unicode rename, duplicate handling, selection, rollback, unknown schema rejection, isolation and deletion. No live Docker resources were changed.
+Only `ipc/client.ts` accesses the Tauri bridge. Desktop failures never activate demo inventory. Browser workspaces remain in memory. Tests guard these dependency boundaries. TypeScript also checks unused locals and parameters.
+
+## Compatibility and storage
+
+Existing command names and success payloads are unchanged. Tauri command failures now carry `version`, `code` and `message`. The bundled frontend uses the code for cancellation and uncertain outcomes. An external consumer that expected a rejected string must read the message field. Existing internal adapter errors still use strings, with conversion at the command boundary.
+
+SQLite remains embedded through the platform library. The guide recommends SQLx, which was unavailable in the offline crate cache. No database service, new dependency or production data migration is required.
+
+Schema 1 remains current. For future upgrades, append a numbered SQL file to the schema list in adapters/sqlite/migrations.rs. Set the corresponding user_version inside that script. Keep transaction control in the runner. Before upgrading an existing schema, the runner takes the SQLite write lock, creates an online backup beside the database and checks it. Each step checks version, SQLite integrity, foreign keys, the active workspace and the pins table. A failed step closes the transaction without committing. Newer schema versions and unrecognized nonempty databases are rejected.
+
+Keep the verified pre-upgrade backup if manual recovery is necessary. Close the app, preserve the original database and any sidecar files together, verify a copy of the compatible backup in isolation and restore only with a matching application version. Never overlay a database while a previous write-ahead log is present.
+
+## Verification and limits
+
+- 23 desktop Rust tests, four standalone engine tests and 24 frontend tests passed. The ignored live Docker lifecycle test requires a disposable engine and local nginx:alpine image.
+- Rust formatting, Clippy with warnings denied, the Linux Rust debug build, TypeScript and Vite production build passed.
+- A temporary React server-render comparison produced identical markup for 39 cases against the starting commit. These covered demo, disconnected browser and mocked desktop sessions. This checks HTML and classes. It does not verify pixel layout, interactive focus or a packaged WebView.
+- Upgrade tests used disposable SQLite databases and a test-only second schema. They covered backup readability, valid SQL containing a semicolon, invalid SQL and failed selection validation. No personal workspace database was opened.
+- Windows and macOS linking, packaged restart, real socket changes and interactive desktop acceptance remain open. The guide’s shared HTTP fixture stack belongs with later integration work.
 
 ## Packaged acceptance sequence
 

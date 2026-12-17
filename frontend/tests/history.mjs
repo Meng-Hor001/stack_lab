@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { append, rate, simulate } from "../src/history.ts";
+import { simulate } from "../src/demo/metrics.ts";
+import { append, rate } from "../src/domain/history.ts";
 test("bounded five minute window, including gaps", () => {
   let history = [];
   for (let n = 0; n < 300; n++)

@@ -1,11 +1,12 @@
-import { WorkspacePicker } from "./WorkspacePicker";
+import { commandError } from "../ipc/errors";
+import { WorkspacePicker } from "../components/WorkspacePicker";
 import { useEffect, useState } from "react";
 import {
   desktop, dockerDesktop, engine, engines, engineState, inspectEngine, installRuntime, manageStacklab, selectEngine,
   type Engine, type EngineReport,
 } from "../inventory";
-import type { Page } from "../resources";
-import { Sidebar } from "./Sidebar";
+import type { Page } from "../domain/resources";
+import { Sidebar } from "../components/Sidebar";
 
 const descriptions: Record<Engine, string> = {
   native: "Rootless Podman",
@@ -51,31 +52,25 @@ export function EngineCenter({ navigate }: { navigate: (page: Page) => void }) {
       if (!current) return;
       setReport(result);
       stamp(new Date().toLocaleTimeString());
-    }, e => { if (current) fail(String(e)); });
+    }, e => { if (current) fail(commandError(e).message); });
     return () => { current = false; };
   }, [target, iteration]);
 
-  async function install() {
-    setAction("Installing…");
+  async function perform(label: string, operation: () => Promise<void>) {
+    setAction(label);
     fail("");
     try {
-      await installRuntime();
+      await operation();
       refresh();
     } catch (e) {
-      if (String(e) !== "Cancelled.") fail(String(e));
+      const failure = commandError(e);
+      if (failure.code !== "cancelled") fail(failure.message);
     } finally { setAction(""); }
   }
 
-  async function manage(start: boolean) {
-    setAction(start ? "Starting…" : "Stopping…");
-    fail("");
-    try {
-      await manageStacklab(start, target);
-      refresh();
-    } catch (e) {
-      if (String(e) !== "Cancelled.") fail(String(e));
-    } finally { setAction(""); }
-  }
+  const install = () => perform("Installing…", installRuntime);
+  const manage = (start: boolean) =>
+    perform(start ? "Starting…" : "Stopping…", () => manageStacklab(start, target));
 
   return <>
     <header className="col-span-full flex items-center gap-3 border-b border-line bg-panel px-4">

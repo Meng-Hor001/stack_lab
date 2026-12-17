@@ -31,7 +31,10 @@ test("desktop always requests the selected engine and preserves empty results", 
     await assert.rejects(api.resourceInventory(), /Socket unavailable/);
     await api.create({name:"example"});
     await api.change({id:"id", name:"example"}, "stop");
-    for (const command of ["recent_logs","health","container_stats"]) await api.invokeEngine(command);
+    await api.recentLogs("id");
+    await api.health("id", "http://127.0.0.1:8080/health");
+    await api.containerStats("id");
+    assert.deepEqual(calls.slice(-3).map(([name]) => name), ["recent_logs","health","container_stats"]);
     assert.equal(calls.length, 7);
     assert(calls.every(([,args]) => args.engine === engine));
     if (engine === "stacklab" || engine === "native") {

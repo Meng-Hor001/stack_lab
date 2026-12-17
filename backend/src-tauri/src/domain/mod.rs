@@ -1,6 +1,13 @@
+pub mod engine;
+pub mod requests;
 pub mod workspace;
 use serde::{Deserialize, Serialize};
 pub type Result<T> = std::result::Result<T, String>;
+pub const BUSY: &str = "Docker is busy. Retry shortly.";
+pub const ENGINE_BUSY: &str = "Engine is busy.";
+pub const CANCELLED: &str = "Cancelled.";
+pub const UNCERTAIN: &str = "Docker timed out. Outcome uncertain. Refresh before retrying.";
+
 #[derive(Serialize, Debug, PartialEq)]
 pub struct Port {
     pub host: String,

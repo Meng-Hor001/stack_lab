@@ -1,12 +1,12 @@
+import { commandError } from "../ipc/errors";
+import { simulate } from "../demo/metrics";
 import { useState, useEffect } from "react";
 import {
   append,
   rate,
-  simulate,
-  type Sample,
   type Point,
-} from "../history";
-import { demo, invokeEngine, engineLabel, type Container } from "../inventory";
+} from "../domain/history";
+import { demo, containerStats, engineLabel, type Container } from "../inventory";
 import { Chart } from "./Chart";
 
 const mib = (v: number | null | undefined) =>
@@ -32,9 +32,7 @@ export function Monitor({ row, close }: { row: Container; close: () => void }) {
       try {
         const sample = demo
           ? simulate(Date.now())
-          : await invokeEngine<Sample>("container_stats", {
-              id: row.id,
-            });
+          : await containerStats(row.id);
         if (active && !document.hidden) {
           update((old) => append(old, sample));
           report("");
@@ -42,7 +40,7 @@ export function Monitor({ row, close }: { row: Container; close: () => void }) {
       } catch (e) {
         if (active) {
           update((old) => append(old, null));
-          report("Data gap · " + String(e));
+          report("Data gap · " + commandError(e).message);
         }
       } finally {
         busy = false;

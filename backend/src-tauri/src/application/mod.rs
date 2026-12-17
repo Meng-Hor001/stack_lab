@@ -1,61 +1,133 @@
+pub mod requests;
 pub mod workspace;
-use crate::adapters::engine::{self, Engine};
-use crate::{adapters::Docker, domain::*};
+use crate::domain::{engine::*, *};
 use std::{
     sync::Mutex,
     time::{Duration, Instant},
 };
-#[derive(Default)]
-pub struct Session([Mutex<Option<Docker>>; 5]);
-impl Session {
-    pub fn manage_stacklab(&self, target: Engine, start: bool) -> Result<()> {
-        let mut guard = self.0[target as usize]
-            .try_lock()
-            .map_err(|_| "Engine is busy.")?;
-        target.socket()?;
-        match (target, start) {
-            #[cfg(target_os = "linux")]
-            (Engine::Native, true) => {
-                stacklab_engine::Runtime::current()?.start()?;
-                *guard = Some(Docker::connect(target)?);
-            }
-            #[cfg(target_os = "linux")]
-            (Engine::Native, false) => {
-                stacklab_engine::Runtime::current()?.stop()?;
-                *guard = None;
-            }
-            (Engine::Stacklab, true) => *guard = Some(engine::start()?),
-            (Engine::Stacklab, false) => {
-                engine::stop()?;
-                *guard = None;
-            }
-            _ => return Err("External services cannot be managed.".into()),
-        }
-        Ok(())
-    }
-    pub fn access<T>(&self, engine: Engine, f: impl FnOnce(&Docker) -> Result<T>) -> Result<T> {
-        let mut guard = self.0[engine as usize]
-            .try_lock()
-            .map_err(|_| "Docker is busy. Retry shortly.")?;
-        if guard.is_none() {
-            *guard = Some(Docker::connect(engine)?)
-        }
-        let docker = guard.as_ref().unwrap();
-        docker.verify()?;
-        f(docker)
+
+pub struct Session<C>([Mutex<Option<C>>; 5]);
+impl<C> Default for Session<C> {
+    fn default() -> Self {
+        Self(Default::default())
     }
 }
-pub fn change(
-    docker: &Docker,
+impl<C: Provider> Session<C> {
+    pub fn manage_stacklab(&self, target: Engine, start: bool) -> Result<()> {
+        if !matches!(target, Engine::Native | Engine::Stacklab) {
+            return Err("External services cannot be managed.".into());
+        }
+        let mut guard = self.0[target as usize]
+            .try_lock()
+            .map_err(|_| ENGINE_BUSY)?;
+        *guard = C::manage(target, start)?;
+        Ok(())
+    }
+    fn access<T>(&self, engine: Engine, f: impl FnOnce(&C) -> Result<T>) -> Result<T> {
+        let mut guard = self.0[engine as usize].try_lock().map_err(|_| BUSY)?;
+        if guard.is_none() {
+            *guard = Some(C::connect(engine)?)
+        }
+        let client = guard.as_ref().ok_or("Engine unavailable.")?;
+        if client.profile() != engine {
+            return Err("Engine profile changed. Reconnect.".into());
+        }
+        client.verify()?;
+        f(client)
+    }
+    // Release the session lock before slow, read-only operations.
+    fn reader(&self, engine: Engine) -> Result<C> {
+        self.access(engine, |client| Ok(client.clone()))
+    }
+}
+#[derive(serde::Serialize)]
+pub struct Snapshot {
+    rows: Vec<Container>,
+    images: Vec<String>,
+    server: String,
+    connection: Connection,
+}
+impl<C: Provider + InventoryReader> Session<C> {
+    pub fn snapshot(&self, engine: Engine) -> Result<Snapshot> {
+        let client = self.reader(engine)?;
+        let snapshot = Snapshot {
+            rows: client.list()?,
+            images: client.images()?,
+            server: client.server().into(),
+            connection: client.connection(),
+        };
+        client.verify()?;
+        Ok(snapshot)
+    }
+}
+impl<C: Provider + Monitoring> Session<C> {
+    pub fn logs(&self, engine: Engine, id: &str) -> Result<Vec<String>> {
+        check_id(id)?;
+        self.reader(engine)?.logs(id)
+    }
+    pub fn stats(&self, engine: Engine, id: &str) -> Result<C::Sample> {
+        check_id(id)?;
+        self.reader(engine)?.stats(id)
+    }
+    pub fn resources(&self, engine: Engine) -> Result<C::Resources> {
+        self.reader(engine)?.resources()
+    }
+}
+fn check_id(id: &str) -> Result<()> {
+    if valid_id(id) {
+        Ok(())
+    } else {
+        Err("Invalid container ID.".into())
+    }
+}
+impl<C: Provider + Lifecycle> Session<C> {
+    pub fn create(&self, engine: Engine, draft: &Draft) -> Result<String> {
+        self.access(engine, |client| client.create(draft))
+    }
+    pub fn change(
+        &self,
+        engine: Engine,
+        id: &str,
+        name: &str,
+        action: Action,
+        confirm: impl FnOnce(String) -> bool,
+    ) -> Result<String> {
+        self.access(engine, |client| change(client, id, name, action, confirm))
+    }
+    pub fn health<T>(
+        &self,
+        engine: Engine,
+        id: &str,
+        url: &str,
+        probe: impl FnOnce(&str) -> Result<T>,
+    ) -> Result<T> {
+        check_id(id)?;
+        self.access(engine, |client| {
+            let row = client.inspect_one(id)?.ok_or("Container missing.")?;
+            if row.id != id
+                || row.state != "running"
+                || !row.ports.iter().any(|p| p.allows_health(url))
+            {
+                return Err(
+                    "Select a running container’s IPv4 published TCP port and use GET /health."
+                        .into(),
+                );
+            }
+            probe(url)
+        })
+    }
+}
+fn change(
+    client: &impl Lifecycle,
     id: &str,
     name: &str,
     action: Action,
     confirm: impl FnOnce(String) -> bool,
 ) -> Result<String> {
+    check_id(id)?;
     let inspect = || {
-        docker
-            .inspect(&[id])?
-            .pop()
+        client
+            .inspect_one(id)?
             .filter(|row| row.id == id && row.name == name)
             .ok_or_else(|| String::from("Target changed. Refresh."))
     };
@@ -69,8 +141,8 @@ pub fn change(
             "{action:?} {} ({}) on {} {}?\n{}",
             before.name,
             &id[..12],
-            docker.engine.label(),
-            docker.server,
+            client.profile().label(),
+            client.server(),
             if action == Action::Remove {
                 "The writable layer will be lost. Volumes are retained."
             } else {
@@ -78,20 +150,14 @@ pub fn change(
             }
         ))
     {
-        return Err("Cancelled.".into());
+        return Err(CANCELLED.into());
     }
     if inspect()? != before || time.elapsed() > Duration::from_secs(60) {
         return Err("Confirmation expired or container changed. Refresh.".into());
     }
-    docker.change(action, &before)
+    client.verify()?;
+    client.change(action, &before)
 }
 
-#[test]
-fn managed_service_controls_reject_external_engines() {
-    let session = Session::default();
-    for engine in [Engine::Local, Engine::Kiri, Engine::Rootless] {
-        for start in [true, false] {
-            assert!(session.manage_stacklab(engine, start).is_err());
-        }
-    }
-}
+#[cfg(test)]
+mod tests;

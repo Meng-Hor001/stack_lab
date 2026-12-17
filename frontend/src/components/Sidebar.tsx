@@ -1,4 +1,4 @@
-import type { Page } from "../resources";
+import type { Page } from "../domain/resources";
 const nav = [
   "Engine Center",
   "Overview",
@@ -12,7 +12,7 @@ const nav = [
 ];
 
 function enabled(n: string): n is Page {
-  return ["Overview", "Engine Center", "Containers", "Images", "Networks", "Volumes"].includes(n);
+  return ["API client", "Overview", "Engine Center", "Containers", "Images", "Networks", "Volumes"].includes(n);
 }
 
 export function Sidebar({ page, navigate }: { page: Page; navigate: (page: Page) => void }) {

@@ -1,13 +1,8 @@
+import { commandError } from "../ipc/errors";
+import { demoRequest, example, fixtureService } from "../demo/requests";
 import { ResponseBody } from "./ResponseBody";
 import { useEffect, useRef, useState } from "react";
-import { demo, invokeEngine, type Container } from "../inventory";
-const example = [
-  "10:41:08.311   INFO   Started server process [1]",
-  "10:41:08.312   INFO   Waiting for application startup.",
-  "10:41:08.314   INFO   Application startup complete.",
-  "10:41:08.316   INFO   Uvicorn running on 0.0.0.0:8000",
-  "10:42:17.443   INFO   GET /health HTTP/1.1 200 OK",
-];
+import { demo, recentLogs, health, type HealthResponse, type Container } from "../inventory";
 export function Dock({
   row,
   open,
@@ -25,7 +20,7 @@ export function Dock({
   const host = row?.ports.find((p) => p.target.endsWith("/tcp"))?.host;
   const urlFor = (h: string) => "http://127.0.0.1:" + h + "/health";
   const [url, edit] = useState(host ? urlFor(host) : "");
-  const fixture = demo && row?.id.startsWith("8f2c9a14d7b1");
+  const fixture = demo && fixtureService(row);
   const [result, respond] = useState(fixture && row?.state === "running" ? "200 OK" : ""),
     [expanded, expand] = useState(false);
   const [logs, line] = useState<string[]>(fixture ? example : []);
@@ -42,12 +37,7 @@ export function Dock({
     }
     if (open.logs) expand(true);
   }, [open]);
-  const [live, setLive] = useState<{
-    status: string;
-    ms: number;
-    bytes: number;
-    body: string;
-  }>();
+  const [live, setLive] = useState<HealthResponse>();
   const [pending, wait] = useState(false);
   const [logState, setLogState] = useState(
     "View logs to fetch the latest 200 lines.",
@@ -64,14 +54,12 @@ export function Dock({
     setLogState("Reading logs…");
     try {
       line(
-        await invokeEngine<string[]>("recent_logs", {
-          id: row.id,
-        }),
+        await recentLogs(row.id),
       );
       setLogState("No recent logs.");
     } catch (e) {
       line([]);
-      setLogState(String(e));
+      setLogState(commandError(e).message);
     } finally {
       logBusy.current = false;
     }
@@ -90,34 +78,19 @@ export function Dock({
       respond("");
       try {
         setLive(
-          await invokeEngine("health", { id: row.id, url }),
+          await health(row.id, url),
         );
         await loadLogs();
       } catch (e) {
-        respond(String(e));
+        respond(commandError(e).message);
       } finally {
         wait(false);
       }
       return;
     }
-    if (
-      !host ||
-      row.state !== "running" ||
-      !row.ports.some((p) => url.startsWith("http://127.0.0.1:" + p.host + "/"))
-    ) {
-      respond("No running fixture at this address");
-      return;
-    }
-    const ok = fixture && method === "GET" && url === urlFor("18080");
-    respond(ok ? "200 OK" : "404 Not Found");
-    line((old) => [
-      ...old.slice(-199),
-      new Date().toISOString().slice(11, 23) +
-        "   INFO   " +
-        method +
-        " request " +
-        (ok ? "200" : "404"),
-    ]);
+    const response = host ? demoRequest(row, method, url) : null;
+    respond(response?.status ?? "No running fixture at this address");
+    if (response) line(old => [...old.slice(-199), response.log]);
   }
   useEffect(() => {
     function shortcut(e: KeyboardEvent) {
