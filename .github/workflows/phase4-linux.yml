@@ -4,39 +4,17 @@ on:
     branches: [verify/phase4-overview-3a0d31d]
 permissions:
   contents: read
+  actions: read
 jobs:
-  package:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    steps:
-      - name: Build verified Main
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh api "repos/$GITHUB_REPOSITORY/tarball/3a0d31d939debdeae50a581ffda210f6fdb6f2c4198b154556bea9ae43f78fce" | tar xz --strip-components=1
-          sudo apt-get update -qq
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libsqlite3-dev patchelf libfuse2t64
-          npm install -g pnpm@10
-          pnpm install --frozen-lockfile
-          pnpm engine:package
-          pnpm bundle --bundles appimage
-          mkdir out
-          cp target/release/bundle/appimage/*.AppImage backend/engine/target/release/*.tar.gz out/
-          cd out
-          sha256sum * | tee SHA256SUMS
-      - uses: actions/upload-artifact@v4
-        with:
-          name: linux-preflight
-          path: out/
-          retention-days: 7
   smoke:
-    needs: package
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
       - uses: actions/download-artifact@v4
         with:
           name: linux-preflight
+          run-id: 49994271198
+          github-token: ${{ github.token }}
       - name: Test downloaded packages
         run: |
           sha256sum -c SHA256SUMS
@@ -56,7 +34,8 @@ jobs:
             sleep 7
           }
           capture() {
-            import -window root -resize 870 -quality 82 "$1.jpg"
+            import -window root "$1.png"
+            convert "$1.png" -resize 870 -quality 82 "$1.jpg"
             echo "PHOTO $1"
             base64 -w 1500 "$1.jpg"
             echo ENDIMAGE
@@ -82,7 +61,7 @@ jobs:
           sleep 7
           capture disconnected
           for shot in connected restart; do
-            tesseract "$shot.jpg" stdout --psm 11 | grep -i 'Docker connected'
+            convert "$shot.png" -crop 148x29+542+138 +repage -resize 400% -colorspace gray -negate -contrast-stretch 1%x1% png:- | tesseract stdin stdout --psm 7 | tee /dev/stderr | grep -i 'Docker *connected'
           done
           engine=stacklab-linux-x86_64/stacklab-engine
           "$engine" doctor
