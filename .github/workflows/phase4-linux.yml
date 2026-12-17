@@ -7,7 +7,11 @@ permissions:
   actions: read
 jobs:
   smoke:
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 12
     steps:
       - uses: actions/download-artifact@v4
@@ -22,16 +26,17 @@ jobs:
           tar xzf *.tar.gz
           chmod +x *.AppImage
           sudo apt-get update -qq
-          sudo apt-get install -y libwebkit2gtk-4.1-0 libayatana-appindicator3-1 xvfb xdotool imagemagick tesseract-ocr podman slirp4netns uidmap
+          sudo apt-get install -y libfuse2 sqlite3 libwebkit2gtk-4.1-0 libayatana-appindicator3-1 xvfb xdotool imagemagick tesseract-ocr podman slirp4netns uidmap
           export DISPLAY=:99 WEBKIT_DISABLE_DMABUF_RENDERER=1
           Xvfb :99 -screen 0 1440x900x24 &
           docker run -d --name stacklab-preview busybox:1.36 sleep 300
           launch() {
-            ./*.AppImage --appimage-extract-and-run &
+            ./*.AppImage &
             pid=$!
             win=$(timeout 45 xdotool search --sync --onlyvisible --name '^StackLab$' | head -1)
             xdotool windowfocus "$win"
             sleep 7
+            mount | grep -F .mount_
           }
           capture() {
             import -window root "$1.png"
@@ -46,6 +51,15 @@ jobs:
           xdotool mousemove 80 130 click 1
           sleep 5
           capture connected
+          xdotool mousemove 260 26 click 1 sleep 2
+          capture dialog
+          xdotool key Tab Return sleep 1
+          capture create
+          xdotool type PhaseFour
+          xdotool key Return sleep 3 Escape
+          sleep 2
+          capture saved
+          find ~/.local/share -iname '*.db*' -o -iname '*.sqlite*'
           xdotool windowunmap "$win"
           pkill -x stacklab || true
           wait "$pid" || true
@@ -54,6 +68,7 @@ jobs:
           xdotool mousemove 80 130 click 1
           sleep 5
           capture restart
+          convert restart.png -crop 190x40+210+5 +repage -resize 400% -colorspace gray -negate -contrast-stretch 1%x1% png:- | tesseract stdin stdout --psm 7 | tee /dev/stderr | grep -i 'Phase *Four'
           docker rm -f stacklab-preview
           sudo systemctl stop docker.socket docker.service
           sleep 3
