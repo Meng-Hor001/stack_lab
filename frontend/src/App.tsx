@@ -18,6 +18,8 @@ export function App() {
   const [apiOpened, openApi] = useState(false);
   function navigate(next: Page) {
     if (next === "API client") openApi(true);
+    // Mark inventory busy before Overview mounts and requests resource details.
+    if (next === "Overview" && page !== next && !busy) void refresh();
     setPage(next);
   }
   const state = useInventory(page);

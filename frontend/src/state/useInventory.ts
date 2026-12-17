@@ -57,9 +57,6 @@ export function useInventory(page: Page) {
     if (page === "Containers") void refresh();
   }, []);
   useEffect(() => {
-    if (page === "Overview" && !busy) void refresh();
-  }, [page]);
-  useEffect(() => {
     if (!desktop || !autoRefresh || !server || busy || modal || menu ||
         monitor || page !== "Containers" || error) return;
     const timer = window.setInterval(() => {
