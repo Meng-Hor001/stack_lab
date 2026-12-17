@@ -5,10 +5,45 @@ The three read-only screens share a snapshot. Use Refresh to reload it, or
 return to Containers and reopen a resource screen. The browser starts disconnected. Choose **Open demo** for simulated data.
 Desktop always uses the selected engine, even when the demo URL is opened.
 
+## HTTP API client · Phase 2 preview
+
+Open **API client**. Choose a published TCP service or type a manual HTTP or
+HTTPS address. The service selector fills a loopback URL from the last
+snapshot. Refresh and review the destination before sending. This editor
+sends from the desktop host independently of Docker. The smaller Containers
+panel still has its original GET /health restriction.
+
+The HTTP editor supports GET, POST, PUT, PATCH, DELETE, HEAD and OPTIONS,
+repeated parameters, custom headers, raw text and validated JSON. Native
+requests use the system curl executable with verified TLS, no redirects or
+automatic retries, a five-second connection timeout, a 20-second total timeout
+and a 1 MiB response preview. Cancel stops waiting for the response. A sent
+write can still take effect on the server.
+
+Basic, bearer and API-key header values are session-only. Use Auth for
+credentials. Auth requires HTTPS or loopback and a native confirmation for
+each authenticated request. Editing the origin clears auth and custom headers.
+The URL, response and draft can contain private data. History retains up to
+50 method, origin, time and status entries in memory. Switching workspace
+clears the editor and its history. No request data is added to SQLite.
+
+Browser demo mode simulates the sample service without network access.
+Use the first service and send GET /health to see a simulated 200 response.
+An unmatched path on that service returns a simulated 404.
+
 ## Workspaces and Overview
 
 Choose **Development** in the header to create, rename, switch or delete a workspace.
-At least one workspace must remain. Open **Overview**, choose **+ Add** on a
+At least one workspace must remain. In the desktop workspace picker, **Back up**
+saves a verified local copy. **Recover missing** adds missing workspaces and
+their references, skipping IDs and names already present.
+
+**Overview** combines Linux host metrics, Docker resource counts, network
+activity and the latest API result for the selected workspace and engine.
+Host metrics describe the desktop computer. **Open SSH** previews the profile
+form only. It does not establish a connection.
+
+Select the workspace subtitle under **Overview**, choose **+ Add** on a
 container and select **This workspace**. The running and stopped counts filter
 the table. Select the total to clear that filter, or select a row to inspect it.
 **All containers** always shows the selected engine independently of membership.
@@ -324,13 +359,11 @@ use it to authorize removal. A failed resource inspection rejects the request.
 
 ## Live lifecycle test
 
-Use a disposable test engine with a local `nginx:alpine` image. Set
-`STACKLAB_TEST_ENGINE` to `local`, `kiri` or `native`. From the repository
-root after building the frontend, run
-
-```sh
-STACKLAB_TEST_ENGINE=local cargo test --workspace adapters::live::container_lifecycle -- --ignored --exact
-```
+Use the **Desktop builds** GitHub Actions workflow on a fresh GitHub-hosted
+Linux runner. The workflow runs the loopback HTTP test, then calls
+`scripts/verify-disposable-docker.sh`. The script checks the same local socket
+StackLab uses and stops if any running or stopped containers exist. The runner
+is discarded after the job. Do not run the lifecycle test on a shared engine.
 
 The test creates a uniquely named container without published ports, starts
 and restarts it, reads inventory and logs, stops and removes it, then checks

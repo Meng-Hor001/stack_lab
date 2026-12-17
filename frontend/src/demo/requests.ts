@@ -1,3 +1,4 @@
+import type { Draft, Reply } from "../domain/requests";
 import type { Container } from "../domain/containers";
 
 export const example = [
@@ -22,7 +23,6 @@ export function demoRequest(row: Container, method: string, url: string) {
   };
 }
 
-import type { Draft, Reply } from "../domain/requests";
 
 export function simulateHttp(draft: Draft, rows: Container[]): Reply {
   const url = new URL(draft.url);

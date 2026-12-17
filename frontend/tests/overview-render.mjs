@@ -1,0 +1,43 @@
+import assert from "node:assert/strict";
+import { statSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import test from "node:test";
+import { createElement as h } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { createServer } from "vite";
+
+test("Overview renders demo, empty, refreshing, stale and cleared states", async t => {
+  const root = fileURLToPath(new URL("../", import.meta.url));
+  const vite = await createServer({
+    root, configFile: false, esbuild: { jsx: "automatic" },
+    server: { middlewareMode: true, ws: false, hmr: false, watch: null },
+    optimizeDeps: { noDiscovery: true },
+  });
+  t.after(() => vite.close());
+  globalThis.window = { location: { search: "?demo=1" }, sessionStorage: { getItem: () => null } };
+  t.after(() => { delete globalThis.window; });
+  const { WorkspaceContext } = await vite.ssrLoadModule("/src/state/Workspaces.tsx");
+  const { Overview } = await vite.ssrLoadModule("/src/screens/Overview.tsx");
+  const { inventory } = await vite.ssrLoadModule("/src/inventory.ts");
+  const { rows } = await inventory();
+  const current = { id: "development", name: "Development" };
+  const data = { items: [current], active: current.id, pins: [] };
+  const server = "Local Docker";
+  function show(overrides = {}) {
+    return renderToStaticMarkup(h(WorkspaceContext.Provider, { value: { current, data, pending: false, error: "" } },
+      h(Overview, { rows, header: { server, busy: false }, time: "10:42:18", snapshotServer: server, error: "", ...overrides })));
+  }
+
+  const normal = show();
+  for (const label of ["Local workstation", "CPU", "RAM", "Disk", "Host network", "Docker resources",
+    "Network activity", "API client activity", "SSH access", "18080/health"]) {
+    assert.ok(normal.includes(label), label);
+  }
+  assert.match(show({ rows: [] }), /No API test/);
+  assert.match(show({ header: { server, busy: true } }), /Refreshing overview/);
+  assert.match(show({ header: { server: "", busy: false } }), /Stale snapshot/);
+  assert.match(show({ latest: null }), /No API test/);
+  const icons = [...normal.matchAll(/src="(\/icons\/[^"]+)"/g)];
+  assert.ok(icons.length > 0);
+  for (const [, path] of icons) assert.ok(statSync(root + "public" + path).size > 0, path);
+});

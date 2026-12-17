@@ -54,10 +54,12 @@ jobs:
       - run: pnpm build:web
       - run: cargo test --workspace
       - name: Verify Docker lifecycle on the Linux runner
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
         if: runner.os == 'Linux'
         run: |
-          docker pull nginx:alpine
-          STACKLAB_TEST_ENGINE=local cargo test --workspace adapters::live::container_lifecycle -- --ignored --exact
+          cargo test --locked --workspace adapters::requests::tests::loopback_json_post -- --ignored --exact
+          sh scripts/verify-disposable-docker.sh
           pnpm engine:package
       - uses: actions/upload-artifact@v4
         if: runner.os == 'Linux'

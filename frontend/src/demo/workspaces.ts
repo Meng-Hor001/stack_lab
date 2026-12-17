@@ -7,6 +7,7 @@ export function previewStore() {
   const refs = new Map<string, Pin[]>();
   let counter = 0;
   return (action: Action): Snapshot => {
+    if (action.kind === "backup" || action.kind === "restore") throw Error("Workspace backups require the desktop app.");
     if ("id" in action && !items.some(w => w.id === action.id))
       throw Error("Workspace no longer exists.");
     if (action.kind === "create" || action.kind === "rename") {

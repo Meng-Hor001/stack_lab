@@ -57,3 +57,11 @@
   & button { @apply flex-auto px-2; }
   & button:first-child:enabled { @apply border-mint bg-[#183b3c] text-ink; }
 }
+
+@layer components {
+  .overview, .overview-card { @apply text-[13px] leading-5; }
+  .overview button, .overview-card button { @apply h-[34px] text-[13px] font-medium; }
+  .overview-card { @apply min-w-0 rounded-md border border-line bg-panel px-[15px] py-3; }
+  .overview-card h2 { @apply text-[15px] leading-[22px] font-semibold; }
+  .overview-card p { @apply mx-0 mt-1 mb-0 text-xs leading-[19px] text-muted; }
+}
