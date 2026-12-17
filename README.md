@@ -1,52 +1,27 @@
-# StackLab · Container desktop
+# StackLab
 
-Use the sidebar to switch between Overview, Containers, Images, Networks and Volumes.
-The three read-only screens share a snapshot. Use Refresh to reload it, or
-return to Containers and reopen a resource screen. The browser starts disconnected. Choose **Open demo** for simulated data.
-Desktop always uses the selected engine, even when the demo URL is opened.
+StackLab is a desktop application for managing local containers. It uses Rust,
+Tauri and React. The first release candidate focuses on Linux and local Docker.
 
-## HTTP API client · Phase 2 preview
+## Container management
 
-Open **API client**. Choose a published TCP service or type a manual HTTP or
-HTTPS address. The service selector fills a loopback URL from the last
-snapshot. Refresh and review the destination before sending. This editor
-sends from the desktop host independently of Docker. The smaller Containers
-panel still has its original GET /health restriction.
+- Find containers by name, image, port or status and inspect their configuration.
+- Create a stopped container from a local image, then start, stop, restart or remove it.
+- Follow recent logs, monitor resource use and check a published HTTP health endpoint.
 
-The HTTP editor supports GET, POST, PUT, PATCH, DELETE, HEAD and OPTIONS,
-repeated parameters, custom headers, raw text and validated JSON. Native
-requests use the system curl executable with verified TLS, no redirects or
-automatic retries, a five-second connection timeout, a 20-second total timeout
-and a 1 MiB response preview. Cancel stops waiting for the response. A sent
-write can still take effect on the server.
+Open **Engine Center** to select and verify a connection, then return to
+**Containers**. Confirm the engine and container name before changing state.
+The browser demo uses simulated data and cannot control Docker.
 
-Basic, bearer and API-key header values are session-only. Use Auth for
-credentials. Auth requires HTTPS or loopback and a native confirmation for
-each authenticated request. Editing the origin clears auth and custom headers.
-The URL, response and draft can contain private data. History retains up to
-50 method, origin, time and status entries in memory. Switching workspace
-clears the editor and its history. No request data is added to SQLite.
+The standalone API client, Overview, Images, Networks and Volumes remain
+in development. This build excludes those screens and blocks their native commands.
 
-Browser demo mode simulates the sample service without network access.
-Use the first service and send GET /health to see a simulated 200 response.
-An unmatched path on that service returns a simulated 404.
-
-## Workspaces and Overview
+## Workspaces
 
 Choose **Development** in the header to create, rename, switch or delete a workspace.
 At least one workspace must remain. In the desktop workspace picker, **Back up**
 saves a verified local copy. **Recover missing** adds missing workspaces and
 their references, skipping IDs and names already present.
-
-**Overview** combines Linux host metrics, Docker resource counts, network
-activity and the latest API result for the selected workspace and engine.
-Host metrics describe the desktop computer. **Open SSH** previews the profile
-form only. It does not establish a connection.
-
-Select the workspace subtitle under **Overview**, choose **+ Add** on a
-container and select **This workspace**. The running and stopped counts filter
-the table. Select the total to clear that filter, or select a row to inspect it.
-**All containers** always shows the selected engine independently of membership.
 
 Desktop stores workspace names, the last selection and container references in
 `workspaces.sqlite3` in the Tauri app data directory. References include the
@@ -147,7 +122,7 @@ On first launch, choose **StackLab Engine**, **Kiri**, or **Local Docker**.
 StackLab remembers the selection across launches. Change it in Engine Center. If the selected engine is unavailable, StackLab
 stays disconnected. It never switches to another engine or demo data automatically.
 The desktop selector chooses a local Unix socket explicitly. Changing engines
-reloads the UI and discards unsaved requests, selection and chart history.
+reloads the UI and discards selection and chart history.
 Docker CLI context settings are left untouched. On Containers, click the
 live connection indicator for the resolved socket path, version and engine ID.
 The desktop refreshes the visible container inventory every 15 seconds while
@@ -282,7 +257,7 @@ docker --host "$socket" image ls
 - Select a TCP mapping to fill in GET /health. Live requests use system
   curl, only for the selected running container's published IPv4 loopback
   or wildcard binding. No custom headers, credentials, redirects or arbitrary
-  URLs. The other request fields are preview drafts only.
+  URLs.
 - View logs fetches a snapshot of up to 200 lines. Common sensitive lines
   are hidden on a best-effort basis. Treat logs and responses as private.
 
@@ -293,7 +268,7 @@ docker --host "$socket" image ls
 - frontend/src/state owns inventory refresh, selection, engine and workspace state.
 - frontend/src/domain contains data types and display and filtering rules.
 - frontend/src/components/ContainerDialog.tsx handles lifecycle forms.
-- frontend/src/components/Dock.tsx owns the request and logs panels.
+- frontend/src/components/Dock.tsx owns the health check and logs panels.
 - frontend/src/style.css defines the Tailwind theme and shared utilities.
 - frontend/src/inventory.ts selects the session. Desktop commands go through
   frontend/src/ipc/client.ts. In-memory fixtures live under frontend/src/demo.
@@ -333,29 +308,6 @@ The Containers scope covers selected v0.1 and v0.2 requirements. Neither
 release is certified. Live Docker comparisons, restart and disconnect
 validation, interactive exec, credential storage and other roadmap modules
 remain outstanding. Use pnpm run test:web for the browser model tests.
-
-## Read-only resource inventory (desktop backend)
-
-Invoke `resource_inventory` without arguments. The command returns the pinned
-Docker server ID and four fields. The three resource screens call it when opened from Containers and on Refresh.
-
-- `images` contains one row per full image ID with size in bytes, OS,
-  architecture and all tags. Keep untagged rows visible. Container creation
-  still uses the separate tagged-image allowlist.
-- `networks` contains IDs, names, drivers, scope, internal and built-in flags
-  and IPAM pools. Endpoint membership does not measure traffic.
-- `volumes` contains names, drivers and scope. Usage bytes are unavailable
-  (null). Anonymous is true if Docker supplies its anonymous volume label,
-  otherwise null. Never infer origin from the length of a name.
-- `references` includes running and stopped containers. Join by image_id,
-  networks[name].network_id and mounts[].name for volume mounts only.
-  Bind mounts expose the container destination and writable flag, omitting
-  host paths. A null references field means unknown usage across the entire
-  snapshot. Show a warning and offer refresh.
-
-This is a point-in-time display assembled from multiple Docker calls. Never
-use it to authorize removal. A failed resource inspection rejects the request.
-
 
 ## Live lifecycle test
 

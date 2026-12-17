@@ -32,6 +32,16 @@ test("Overview renders demo, empty, refreshing, stale and cleared states", async
       h(Overview, { rows, header: { server, busy: false }, time: "10:42:18", snapshotServer: server, error: "", ...overrides })));
   }
 
+  const { App } = await vite.ssrLoadModule("/src/App.tsx");
+  const app = renderToStaticMarkup(h(WorkspaceContext.Provider,
+    { value: { current, data, pending: false, error: "" } }, h(App)));
+  const nav = app.match(/<nav[^>]*>.*?<\/nav>/s)?.[0] ?? "";
+  assert.match(nav, /Containers/);
+  assert.match(nav, /Engine Center/);
+  assert.doesNotMatch(nav, /Overview|Images|Networks|Volumes|API client|Settings/);
+  assert.match(app, /Container health/);
+  assert.doesNotMatch(app, /Preview only/);
+
   const normal = show();
   for (const label of ["Local workstation", "CPU", "RAM", "Disk", "Host network", "Docker resources",
     "Network activity", "API client activity", "SSH access", "18080/health"]) {

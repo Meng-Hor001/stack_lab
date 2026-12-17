@@ -76,7 +76,7 @@ export function Monitor({ row, close }: { row: Container; close: () => void }) {
         >
           {paused ? "Resume" : "Pause"}
         </button>
-        <button onClick={close}>Back to request</button>
+        <button onClick={close}>Back to health check</button>
       </div>
       <div className="grid h-[calc(100%-48px)] auto-rows-[minmax(168px,1fr)] grid-cols-[repeat(3,minmax(230px,1fr))] gap-px bg-line max-[1051px]:h-auto max-[1051px]:grid-cols-[repeat(2,minmax(240px,1fr))]">
         <Chart points={points} values={points.map((p) => p.sample?.cpu ?? null)}

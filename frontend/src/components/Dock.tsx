@@ -14,9 +14,6 @@ export function Dock({
   offline: boolean;
   open: { host: string; logs: boolean };
 }) {
-  const [collapsed, set] = useState(false),
-    [tab, pick] = useState("Body"),
-    [method, choose] = useState("GET");
   const host = row?.ports.find((p) => p.target.endsWith("/tcp"))?.host;
   const urlFor = (h: string) => "http://127.0.0.1:" + h + "/health";
   const [url, edit] = useState(host ? urlFor(host) : "");
@@ -26,8 +23,6 @@ export function Dock({
   const [logs, line] = useState<string[]>(fixture ? example : []);
   const [copied, copy] = useState(false);
   const address = useRef<HTMLInputElement>(null);
-  const [draft, write] = useState<Record<string, string>>({});
-  const [adding, add] = useState(false);
   const body = result === "200 OK" ? { status: "ok" } : { error: "Not found" };
   useEffect(() => {
     if (open.host) {
@@ -71,7 +66,7 @@ export function Dock({
     return () => clearInterval(timer);
   }, [visible, expanded, follow]);
   async function send() {
-    if (offline || !visible || !row || pending) return;
+    if (offline || !visible || !url || row?.state !== "running" || pending) return;
     if (!demo) {
       wait(true);
       setLive(undefined);
@@ -88,7 +83,7 @@ export function Dock({
       }
       return;
     }
-    const response = host ? demoRequest(row, method, url) : null;
+    const response = host ? demoRequest(row, "GET", url) : null;
     respond(response?.status ?? "No running fixture at this address");
     if (response) line(old => [...old.slice(-199), response.log]);
   }
@@ -108,31 +103,17 @@ export function Dock({
     <section className="flex min-w-0 min-h-0 flex-col overflow-auto border-t border-edge">
       <div className="panel-bar">
         <img src="/icons/request.svg" alt="" />
-        <h2>Request</h2>
+        <h2>Container health</h2>
         <code>{row?.name}</code>
-        <button className="ml-auto plain" onClick={() => set(!collapsed)}>
-          {collapsed ? "Expand" : "Collapse"} details{" "}
-          <img alt="" src="/icons/chevron.svg" />
-        </button>
       </div>
       <div className="flex items-center gap-2 px-5 flex-none h-14 *:h-9 max-[961px]:px-2">
-        <select className="pr-[24px] w-[94px] text-mint disabled:opacity-100 font-semibold"
-          disabled={!demo}
-          aria-label="Method"
-          value={method}
-          onChange={(e) => choose(e.target.value)}
-        >
-          {["GET", "POST", "PUT", "PATCH", "DELETE"].map((m) => (
-            <option key={m}>{m}</option>
-          ))}
-        </select>
         <div className="relative min-w-0 flex-1">
           <input className="peer h-full w-full font-mono"
             aria-label="Request URL"
             ref={address}
             value={url}
             placeholder="Select a published TCP port"
-            onChange={(e) => edit(e.target.value)}
+            readOnly
           />
           {host && url === urlFor(host) && (
             <code className="pointer-events-none absolute inset-px overflow-hidden rounded-md bg-field px-[11px] py-[7px] whitespace-nowrap text-ink peer-focus:hidden" aria-hidden="true">
@@ -140,62 +121,10 @@ export function Dock({
             </code>
           )}
         </div>
-        <button
-          onClick={() => {
-            pick("Auth");
-            set(false);
-          }}
-        >
-          Auth　None <img alt="" src="/icons/chevron.svg" />
-        </button>
-        <button disabled={pending || offline || !row} className="primary w-[208px] justify-between max-[1191px]:w-auto" onClick={send}>
-          {pending ? "Sending…" : "Send"} <kbd className="rounded border border-[#317b68] px-2 text-base max-[1191px]:hidden">Ctrl+Enter</kbd>
+        <button disabled={pending || offline || !url || row?.state !== "running"} className="primary w-[208px] justify-between max-[1191px]:w-auto" onClick={send}>
+          {pending ? "Sending…" : "Check health"} <kbd className="rounded border border-[#317b68] px-2 text-base max-[1191px]:hidden">Ctrl+Enter</kbd>
         </button>
       </div>
-      {!collapsed && (
-        <>
-          <div className="flex h-9 flex-none items-center gap-5 border-b border-edge px-5">
-            {["Params", "Headers", "Auth", "Body"].map((t) => (
-              <button className="h-9 rounded-none border-0 bg-transparent px-0.5 text-soft aria-pressed:border-b-2 aria-pressed:border-mint aria-pressed:text-ink" key={t} onClick={() => pick(t)} aria-pressed={tab === t}>
-                {t}
-              </button>
-            ))}
-          </div>
-          <div className="flex items-center gap-2 px-5 flex-none min-h-14 overflow-auto text-soft text-base">
-            {tab === "Body" && method === "GET" ? (
-              <>
-                {demo
-                  ? "No request body"
-                  : "GET /health only · No credentials or redirects"}{" "}
-                <code className="ml-auto">GET</code>
-              </>
-            ) : tab === "Auth" ? (
-              <>No authorization for this request<code className="ml-auto">Scope · This request</code></>
-            ) : tab === "Params" && !adding ? (
-              <>No query parameters · <button className="plain text-mint" onClick={() => add(true)}>Add parameter</button>
-                <code className="ml-auto max-[961px]:hidden">Preview only</code></>
-            ) : tab === "Params" ? (
-              <>
-                {["Key", "Value"].map(k => <input key={k} className="flex-1" aria-label={"Parameter " + k}
-                  placeholder={k} value={draft[k] ?? ""} onChange={e => write({...draft, [k]: e.target.value})} />)}
-                <code>Preview only</code>
-                <button className="plain" onClick={() => { add(false); write({...draft, Key: "", Value: ""}); }}>Remove</button>
-              </>
-            ) : tab === "Headers" ? (
-              <>Accept<input className="w-[240px] font-mono" aria-label="Accept header"
-                value={draft.Accept ?? "application/json"} onChange={e => write({...draft, Accept: e.target.value})} />
-                <code className="ml-auto">Request headers · Preview only</code></>
-            ) : (
-              <textarea className="h-12 w-full resize-none"
-                aria-label={tab}
-                placeholder={tab + " draft"}
-                value={draft[tab] || ""}
-                onChange={(e) => write({ ...draft, [tab]: e.target.value })}
-              />
-            )}
-          </div>
-        </>
-      )}
       <div className="flex min-h-[155px] border-t border-edge flex-1 bg-field">
         {!expanded && (
           <article className="flex min-w-0 min-h-0 flex-col flex-1 overflow-auto [&_footer]:mt-auto [&_footer]:pb-3.5 [&_footer]:font-mono">
@@ -256,7 +185,7 @@ export function Dock({
         )}
         <article className="flex min-w-0 min-h-0 flex-col flex-1 overflow-auto [&_footer]:mt-auto [&_footer]:pb-3.5 [&_footer]:font-mono border-l border-edge">
           <div className="panel-bar h-11! overflow-auto whitespace-nowrap max-[961px]:[&_code]:hidden">
-            <h2>Recent logs · time match</h2>
+            <h2>Recent logs</h2>
             <code>{row?.name}</code>
             <button
               className="plain ml-auto"

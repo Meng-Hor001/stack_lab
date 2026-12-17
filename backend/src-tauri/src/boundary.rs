@@ -131,12 +131,30 @@ fn valid_request(value: &Value) -> bool {
         && serde_json::from_value::<domain::requests::Draft>(value.clone()).is_ok()
 }
 
+// Keep preview commands unavailable even to direct WebView calls.
+fn released(command: &str) -> bool {
+    matches!(
+        command,
+        "list_containers"
+            | "engine_doctor"
+            | "engine_report"
+            | "install_runtime"
+            | "manage_stacklab"
+            | "workspace"
+            | "create_container"
+            | "change_container"
+            | "recent_logs"
+            | "container_stats"
+            | "health"
+    )
+}
+
 pub fn guard(dispatch: impl Fn(Invoke) -> bool) -> impl Fn(Invoke) -> bool {
     move |invoke| {
         let message = &invoke.message;
         if message.webview_ref().label() != "main"
             || invoke.acl.is_none()
-            || !matches!(message.payload(),InvokeBody::Json(value) if valid(message.command(),value))
+            || !matches!(message.payload(),InvokeBody::Json(value) if released(message.command()) && valid(message.command(),value))
         {
             invoke
                 .resolver
@@ -174,6 +192,15 @@ mod tests {
     }
     #[test]
     fn reject_extra_or_malformed_arguments() {
+        for command in [
+            "send_request",
+            "cancel_request",
+            "host_metrics",
+            "resource_inventory",
+        ] {
+            assert!(!released(command));
+        }
+        assert!(released("change_container"));
         assert!(valid("install_runtime", &json!({})));
         assert!(!valid("install_runtime", &json!({"packages":["extra"]})));
         assert!(valid("list_containers", &json!({"engine":"local"})));
