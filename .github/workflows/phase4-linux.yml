@@ -1,19 +1,125 @@
-name: Engine compatibility
+name: Linux final
 on:
   push:
     branches: [verify/phase4-overview-3a0d31d]
 permissions:
   contents: read
 jobs:
-  probe:
+  engine:
     runs-on: ubuntu-22.04
     steps:
-      - run: |
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/tarball/e0547abc737532beed37dba1fe146838d259617af90700d1f37a47bca270d417" | tar xz --strip-components=1
           sudo apt-get update -qq
-          sudo apt-get install -y podman uidmap slirp4netns
-          systemd-run --version
-          systemd-run --help | grep expand || true
-          podman --version
-          podman --help | grep -E 'network|remote|tmpdir'
-          systemd-run --user --expand-environment=no /usr/bin/true || true
-          podman --remote=false --network-config-dir="$HOME/testnet" system service --help | head
+          sudo apt-get install -y podman slirp4netns uidmap
+          sh backend/engine/linux/package.sh
+          backend/engine/target/release/stacklab-engine start || { journalctl --user -u stacklab-runtime.service; exit 1; }
+          backend/engine/target/release/stacklab-engine stop
+  package:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    steps:
+      - name: Build Phase 4 candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/tarball/e0547abc737532beed37dba1fe146838d259617af90700d1f37a47bca270d417" | tar xz --strip-components=1
+          sudo apt-get update -qq
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libsqlite3-dev patchelf libfuse2
+          npm install -g pnpm@10
+          pnpm install --frozen-lockfile
+          cargo test --locked --manifest-path backend/engine/Cargo.toml
+          pnpm engine:package
+          pnpm bundle --bundles appimage
+          cargo test --locked --workspace adapters::requests::tests::loopback_json_post -- --ignored --exact
+          RUNNER_ENVIRONMENT=${{ runner.environment }} sh scripts/verify-disposable-docker.sh
+          mkdir out
+          cp target/release/bundle/appimage/*.AppImage backend/engine/target/release/*.tar.gz out/
+          cd out
+          sha256sum * | tee SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-preflight
+          path: out/
+          retention-days: 7
+  smoke:
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-preflight
+      - name: Test downloaded packages
+        run: |
+          sha256sum -c SHA256SUMS
+          tar tzvf *.tar.gz
+          tar xzf *.tar.gz
+          chmod +x *.AppImage
+          sudo apt-get update -qq
+          sudo apt-get install -y libfuse2 sqlite3 libwebkit2gtk-4.1-0 libayatana-appindicator3-1 xvfb xdotool imagemagick tesseract-ocr podman slirp4netns uidmap
+          export DISPLAY=:99 WEBKIT_DISABLE_DMABUF_RENDERER=1
+          Xvfb :99 -screen 0 1440x900x24 &
+          docker run -d --name stacklab-preview busybox:1.36 sleep 300
+          launch() {
+            ./*.AppImage &
+            pid=$!
+            win=$(timeout 45 xdotool search --sync --onlyvisible --name '^StackLab$' | head -1)
+            xdotool windowfocus "$win"
+            sleep 7
+            mount | grep -F .mount_
+          }
+          capture() {
+            import -window root "$1.png"
+            convert "$1.png" -resize 870 -quality 82 "$1.jpg"
+            echo "PHOTO $1"
+            base64 -w 1500 "$1.jpg"
+            echo ENDIMAGE
+          }
+          launch
+          xdotool mousemove 480 570 click 1 sleep 1 mousemove 970 733 click 1
+          sleep 7
+          xdotool mousemove 80 130 click 1
+          sleep 5
+          capture connected
+          xdotool mousemove 260 26 click 1 sleep 2
+          capture dialog
+          xdotool key Tab Return sleep 1
+          capture create
+          xdotool type PhaseFour
+          xdotool key Return sleep 3 key Escape
+          sleep 2
+          capture saved
+          find ~/.local/share -iname '*.db*' -o -iname '*.sqlite*'
+          xdotool windowunmap "$win"
+          pkill -x stacklab || true
+          wait "$pid" || true
+          sleep 4
+          launch
+          xdotool mousemove 80 130 click 1
+          sleep 5
+          capture restart
+          db=$(find ~/.local/share -name workspaces.sqlite3 | head -1)
+          sqlite3 -readonly "$db" "pragma integrity_check;" | grep -x ok
+          sqlite3 -readonly "$db" .dump | grep -qi PhaseFour
+          convert restart.png -crop 190x40+210+5 +repage -resize 400% -colorspace gray -negate -contrast-stretch 1%x1% png:- | tesseract stdin stdout --psm 7 | tee /dev/stderr | grep -i 'Phase *Four'
+          docker rm -f stacklab-preview
+          sudo systemctl stop docker.socket docker.service
+          sleep 3
+          xdotool mousemove 1360 26 click 1
+          sleep 7
+          capture disconnected
+          for shot in connected restart; do
+            convert "$shot.png" -crop 148x29+542+138 +repage -resize 400% -colorspace gray -negate -contrast-stretch 1%x1% png:- | tesseract stdin stdout --psm 7 | tee /dev/stderr | grep -i 'Docker *connected'
+          done
+          engine=stacklab-linux-x86_64/stacklab-engine
+          "$engine" doctor
+          "$engine" start || { journalctl --user -u stacklab-runtime.service; exit 1; }
+          "$engine" status
+          "$engine" stop
