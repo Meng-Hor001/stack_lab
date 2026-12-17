@@ -1,7 +1,7 @@
 # StackLab
 
 StackLab is a desktop application for managing local containers. It uses Rust,
-Tauri and React. Version 0.1.4 opens with a dashboard for all connected local runtimes.
+Tauri and React. Version 0.1.5 opens with a dashboard for all connected local runtimes.
 
 ## Install or remove StackLab
 
@@ -11,8 +11,8 @@ on Linux, `shasum -a 256` on macOS or `Get-FileHash` in PowerShell.
 
 | Platform | Install | Remove |
 | --- | --- | --- |
-| Arch Linux x86-64 | `sudo pacman -U ./stacklab-0.1.4-1-x86_64.pkg.tar.zst` | `sudo pacman -R stacklab` |
-| Ubuntu x86-64 | `sudo apt install ./StackLab_0.1.4_amd64.deb` | `sudo apt remove stack-lab` |
+| Arch Linux x86-64 | `sudo pacman -U ./stacklab-0.1.5-1-x86_64.pkg.tar.zst` | `sudo pacman -R stacklab` |
+| Ubuntu x86-64 | `sudo apt install ./StackLab_0.1.5_amd64.deb` | `sudo apt remove stack-lab` |
 | Linux AppImage | Grant execute permission and open the file. FUSE 2 may be required. | Delete the AppImage |
 | Windows x64 | Run the unsigned setup executable | Settings → Apps → Installed apps → StackLab → Uninstall |
 | macOS | Drag StackLab from the DMG to Applications. This build is ad hoc signed and may be blocked by Gatekeeper. | Move StackLab from Applications to Trash |
@@ -200,7 +200,7 @@ use Docker Desktop. Profiles sharing a resolved socket appear once. Click the
 connection count for socket paths, engine IDs and unavailable profiles. Docker
 CLI contexts remain unchanged.
 
-The desktop refreshes the visible container inventory every 15 seconds while
+The desktop refreshes the visible container inventory every 5 seconds while
 idle. Click **Auto · 15s** to switch to manual refresh. After a failure, click
 **Refresh** to reconnect. A changed engine identity requires an app restart.
 

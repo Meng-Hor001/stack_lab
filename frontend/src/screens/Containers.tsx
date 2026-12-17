@@ -44,6 +44,7 @@ export function Containers({ page, navigate, state }: Props) {
     setOpen(previous => next.logs ? { ...next, host: previous.host } : next);
   }
   useEffect(() => {
+    setMonitor(false);
     toggle(false);
     setOpen({ host: "", logs: false });
   }, [id]);
@@ -139,11 +140,11 @@ export function Containers({ page, navigate, state }: Props) {
         void refresh();
       }} />
       <Sidebar page="Containers" navigate={navigate} />
-      <main className="grid min-w-0 min-h-0" style={{ gridTemplateRows: "min(" + height + "px, 62vh) 1fr" }}>
+      <main className="grid min-w-0 min-h-0" style={{ gridTemplateRows: row ? "min(" + height + "px, 62vh) 1fr" : "minmax(0,1fr)" }}>
         <div
           className="grid min-w-0 min-h-0 relative"
           style={{
-            gridTemplateColumns: "minmax(0,1fr) min(" + width + "px, 48%)",
+            gridTemplateColumns: row ? "minmax(0,1fr) min(" + width + "px, 48%)" : "minmax(0,1fr)",
           }}
         >
           <section className="flex min-w-0 min-h-0 flex-col">
@@ -152,16 +153,16 @@ export function Containers({ page, navigate, state }: Props) {
               {time && <code>{rows.length} total</code>}
               <code className="ml-auto max-[961px]:hidden">Snapshot　{time || "—"}</code>
               {desktop && <button className="plain shrink-0 text-soft aria-pressed:text-mint"
-                aria-pressed={autoRefresh} aria-label="Automatic refresh every 15 seconds"
+                aria-pressed={autoRefresh} aria-label="Automatic refresh every 5 seconds"
                 onClick={() => setAutoRefresh(v => !v)}>
-                {autoRefresh ? "Auto · 15s" : "Manual"}
+                {autoRefresh ? "Auto · 5s" : "Manual"}
               </button>}
               {demo && <button className="ml-auto min-[962px]:ml-0" disabled={busy} onClick={() => show("reset")}>Reset demo</button>}
             </div>
             <div className="flex items-center gap-2 px-5 flex-none h-12 overflow-auto max-[1191px]:px-2 max-[961px]:min-h-[76px] max-[961px]:flex-wrap">
               <input className="w-[min(312px,43%)] bg-[url(/icons/search.svg)] bg-position-[10px_center] bg-no-repeat pl-[30px] max-[961px]:w-[130px]"
                 type="search"
-                placeholder="Name, runtime, ID, image or port"
+                placeholder="Name, project, service, ID or port"
                 aria-label="Search containers"
                 value={q}
                 onChange={(e) => search(e.target.value)}
@@ -226,10 +227,12 @@ export function Containers({ page, navigate, state }: Props) {
               )}
             </footer>
           </section>
+          {row && <>
           <aside className="relative min-h-0 overflow-auto border-l border-edge bg-raised [&_button[aria-pressed=true]]:text-mint">
             <Splitter side size={width} onResize={adjust} />
             <div className="panel-bar border-b border-edge bg-transparent!">
               <h2>Container details</h2>
+              <button className="plain" aria-label="Close container details and health" disabled={busy} onClick={() => select("")}>×</button>
               <button
                 className="plain ml-auto"
                 aria-pressed={monitor}
@@ -276,6 +279,7 @@ export function Containers({ page, navigate, state }: Props) {
             )}
           </aside>
           <Splitter side={false} size={height} onResize={resize} />
+          </>}
         </div>
         {page === "Containers" && monitor && row ? (
           <Monitor
@@ -284,9 +288,9 @@ export function Containers({ page, navigate, state }: Props) {
             close={() => setMonitor(false)}
           />
         ) : null}
-        <div className="min-h-0 min-w-0 [&:not([hidden])]:grid" hidden={!!(monitor && row)}>
+        {row && <div className="min-h-0 min-w-0 [&:not([hidden])]:grid" hidden={!!(monitor && row)}>
           <Dock key={JSON.stringify([server, id, generation, row?.state, row?.started, row?.restarts, row?.ports, open.host])} row={row} offline={stale} open={open} visible={page === "Containers" && !monitor && !stale} />
-        </div>
+        </div>}
       </main>
       <ContainerDialog dialog={dialog} modal={modal} busy={busy} close={close}
         submit={submit} rows={rows} sources={sources} row={row} server={server} error={error} />

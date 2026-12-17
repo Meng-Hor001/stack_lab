@@ -9,8 +9,8 @@ import type { Page } from "../domain/resources";
 import { Sidebar } from "../components/Sidebar";
 
 const descriptions: Record<Engine, string> = {
-  native: "Rootless Podman",
-  local: dockerDesktop ? "Docker Desktop" : "System socket",
+  native: "Docker CLI · Rootless Podman",
+  local: dockerDesktop ? "Docker Desktop" : "System Docker",
   rootless: "User Docker socket",
   stacklab: "Rootless Docker service",
 };
@@ -30,7 +30,7 @@ function CommandLine({ command }: { command: string }) {
 }
 
 export function EngineCenter({ navigate }: { navigate: (page: Page) => void }) {
-  const [target, choose] = useState<Engine>(engine);
+  const [target, choose] = useState<Engine>(dockerDesktop ? "local" : "native");
   const [iteration, retry] = useState(0);
   const [report, setReport] = useState<EngineReport>();
   const [error, fail] = useState("");
@@ -159,6 +159,16 @@ export function EngineDetails({ report, target, busy, manage, install, connect }
       </button>}
       {!managed && <span className="text-soft">Managed outside StackLab</span>}
     </div>
+    {target === "native" && <section className="border-t border-line p-5">
+      <h2>Docker CLI and Compose</h2>
+      <p className="mx-0">Start StackLab Engine first. Create the context once if it is missing.</p>
+      <CommandLine command='docker context create stacklab --docker "host=unix://$XDG_RUNTIME_DIR/stacklab-runtime/docker.sock"' />
+      <p className="mx-0">Select it for your account, then run commands without sudo. Podman supports a subset of the Docker API.</p>
+      <CommandLine command="docker context use stacklab" />
+      <CommandLine command="docker ps -a" />
+      <p className="mx-0">From a project with a Compose file, run</p>
+      <CommandLine command="docker compose up -d" />
+    </section>}
     {managed && <section className="border-t border-line p-5">
       <h2 className="flex justify-between">Setup checks
         <span className="font-normal text-soft">{report.checks.length - missing.length} of {report.checks.length} passed</span>

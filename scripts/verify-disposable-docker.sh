@@ -17,3 +17,19 @@ fi
 
 docker --host "$socket" pull nginx:alpine
 STACKLAB_TEST_ENGINE=local cargo test --locked --workspace adapters::live::container_lifecycle -- --ignored --exact
+
+# Verify a container created by Compose appears in the same inventory as docker run.
+fixture=$(mktemp -d)
+cat > "$fixture/compose.yaml" <<'YAML'
+services:
+  web:
+    image: nginx:alpine
+YAML
+compose() {
+  docker --host "$socket" compose -p stacklab-ci -f "$fixture/compose.yaml" "$@"
+}
+trap 'compose down; rm -f "$fixture/compose.yaml"; rmdir "$fixture"' EXIT
+compose up -d
+export STACKLAB_COMPOSE_ID="$(compose ps -q web)"
+test -n "$STACKLAB_COMPOSE_ID"
+cargo test --locked --workspace adapters::live::compose_discovery -- --ignored --exact

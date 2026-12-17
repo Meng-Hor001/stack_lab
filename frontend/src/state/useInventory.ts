@@ -36,11 +36,10 @@ export function useInventory(page: Page) {
       if (request !== revision.current) return;
       setSnapshot(data);
       setConnected(true);
-      select(
-        data.rows.some((r) => rowKey(r) === prefer)
-          ? prefer
-          : (data.rows[0] && (!prefer || !data.failures.length) ? rowKey(data.rows[0]) : ""),
-      );
+      select(current => {
+        const key = current === id ? prefer : current;
+        return data.rows.some(r => rowKey(r) === key) ? key : "";
+      });
       stamp(new Date().toTimeString().slice(0, 8));
       if (!data.rows.some(r => rowKey(r) === prefer)) {
         setMonitor(false);
@@ -62,12 +61,17 @@ export function useInventory(page: Page) {
     if (page !== "Engine Center") void refresh();
   }, []);
   useEffect(() => {
-    if (!desktop || !autoRefresh || !server || busy || modal || menu ||
-        monitor || (page !== "Overview" && page !== "Containers") || error) return;
-    const timer = window.setInterval(() => {
+    if (!desktop || !autoRefresh || busy || modal || menu ||
+        monitor || (page !== "Overview" && page !== "Containers") || (server && error)) return;
+    const sync = () => {
       if (!document.hidden && !document.querySelector("dialog[open]")) void refresh(id);
-    }, 15000);
-    return () => window.clearInterval(timer);
+    };
+    const timer = window.setInterval(sync, 5000);
+    window.addEventListener("focus", sync);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", sync);
+    };
   }, [autoRefresh, server, busy, modal, menu, monitor, page, error, id]);
   return {
     rows, sources, server, failures, time, stale, busy, lock, error, fail, notice, tell,

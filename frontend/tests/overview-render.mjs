@@ -50,7 +50,15 @@ test("Overview renders demo, empty, refreshing, stale and cleared states", async
     const html = renderToStaticMarkup(h(WorkspaceContext.Provider, {value:{current,data}}, screen));
     assert.match(html, /<main[^>]*>.*Preview/s);
   }
-  assert.match(app, /Container health/);
+  const { Containers } = await vite.ssrLoadModule("/src/screens/Containers.tsx");
+  const { rowKey } = await vite.ssrLoadModule("/src/domain/runtimes.ts");
+  const list = id => renderToStaticMarkup(h(WorkspaceContext.Provider, {value:{current,data}},
+    h(Containers, {page:"Containers", state:{...header, failures:[], rows, id, q:"", status:""}})));
+  assert.doesNotMatch(list(""), /Container health|Container details/);
+  const selected = list(rowKey(rows[0]));
+  assert.match(selected, /Container health/);
+  assert.match(selected, /Container details/);
+  assert.match(selected, /Close container details and health/);
   assert.match(app, /About StackLab/);
   const { EnginePicker } = await vite.ssrLoadModule("/src/screens/EnginePicker.tsx");
   assert.match(renderToStaticMarkup(h(EnginePicker)), /Review connection/);

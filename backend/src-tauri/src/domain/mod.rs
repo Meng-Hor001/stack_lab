@@ -21,6 +21,8 @@ pub struct Container {
     pub id: String,
     pub name: String,
     pub image: String,
+    pub compose_project: Option<String>,
+    pub compose_service: Option<String>,
     pub state: String,
     pub created: String,
     pub health: String,

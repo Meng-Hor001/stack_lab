@@ -2,8 +2,8 @@ import { useEffect, useState } from "react";
 import { dockerDesktop, engines, engineState, inspectEngine, selectEngine, type EngineReport } from "../inventory";
 
 const profiles = [
-  ["native", "Keep containers and images separate with rootless Podman."],
-  ["local", "Connect through the system Docker socket."],
+  ["native", "Use Docker CLI and Compose with rootless Podman."],
+  ["local", dockerDesktop ? "Connect to Docker Desktop." : "Connect to the separate system Docker service."],
 ] as const;
 const options = dockerDesktop ? profiles.filter(([key]) => key === "local") : profiles;
 type Choice = typeof profiles[number][0];

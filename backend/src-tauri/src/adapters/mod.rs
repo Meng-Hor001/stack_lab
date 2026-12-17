@@ -317,6 +317,22 @@ mod live {
     use super::*;
 
     #[test]
+    #[ignore = "requires the disposable Compose service"]
+    fn compose_discovery() -> Result<()> {
+        let expected = std::env::var("STACKLAB_COMPOSE_ID").map_err(|_| "Missing Compose ID")?;
+        let docker = Docker::connect(Engine::Local)?;
+        let rows = docker.list()?;
+        let row = rows
+            .iter()
+            .find(|r| r.id == expected)
+            .ok_or("Compose container missing")?;
+        assert_eq!(row.compose_project.as_deref(), Some("stacklab-ci"));
+        assert_eq!(row.compose_service.as_deref(), Some("web"));
+        assert_eq!(row.state, "running");
+        docker.verify()
+    }
+
+    #[test]
     #[ignore = "requires a running engine and a local nginx:alpine image"]
     fn container_lifecycle() -> Result<()> {
         let engine = match std::env::var("STACKLAB_TEST_ENGINE").as_deref() {

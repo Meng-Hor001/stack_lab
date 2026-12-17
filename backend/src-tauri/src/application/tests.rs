@@ -7,6 +7,7 @@ struct Fake {
     restarted: Rc<Cell<bool>>,
     remapped: Rc<Cell<bool>>,
     renamed: Rc<Cell<bool>>,
+    images_failed: Rc<Cell<bool>>,
     disconnect_on_read: Rc<Cell<bool>>,
     changed: Rc<Cell<bool>>,
     disconnected: Rc<Cell<bool>>,
@@ -43,6 +44,8 @@ impl Lifecycle for Fake {
             id: id.into(),
             name: if self.renamed.get() { "another" } else { "web" }.into(),
             image: "web:local".into(),
+            compose_project: None,
+            compose_service: None,
             state: "running".into(),
             created: String::new(),
             health: String::new(),
@@ -141,6 +144,9 @@ impl InventoryReader for Fake {
         Ok(vec![])
     }
     fn images(&self) -> Result<Vec<String>> {
+        if self.images_failed.get() {
+            return Err("Images unavailable".into());
+        }
         Ok(vec![])
     }
 }
@@ -193,4 +199,15 @@ fn restart_requires_a_new_running_instance() {
     assert!(fake.changed.get());
     fake.restart_succeeds.set(true);
     assert!(restart().is_ok());
+}
+
+#[test]
+fn image_failure_does_not_disconnect_container_list() {
+    let session = Session::<Fake>::default();
+    let fake = session.reader(Engine::Local).unwrap();
+    fake.images_failed.set(true);
+    let snapshot = session.snapshot(Engine::Local).unwrap();
+    assert!(snapshot.images_unavailable);
+    assert!(snapshot.images.is_empty());
+    assert_eq!(snapshot.server, "test-engine");
 }

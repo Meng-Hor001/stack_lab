@@ -7,7 +7,10 @@ use std::{io::ErrorKind, path::Path, process::Command, time::Duration};
 
 #[derive(Deserialize)]
 struct Info {
-    #[serde(rename = "ID")]
+    #[cfg(target_os = "linux")]
+    #[serde(rename = "DockerRootDir", default)]
+    root: String,
+    #[serde(rename = "ID", alias = "Id")]
     id: String,
     #[serde(rename = "ServerVersion", default)]
     version: String,
@@ -57,6 +60,54 @@ fn info(socket: &str) -> Result<Info> {
     if data.id.trim().is_empty() {
         return Err("Missing Docker server identity.".into());
     }
+    Ok(data)
+}
+
+// Podman's Docker-compatible /info can generate a fresh UUID on every read.
+// Only our dedicated rootless runtime may use a verified local identity.
+#[cfg(target_os = "linux")]
+fn normalize_native(engine: Engine, path: &Path, mut data: Info) -> Result<Info> {
+    use std::os::unix::fs::MetadataExt;
+    if engine != Engine::Native {
+        return Ok(data);
+    }
+    let home = std::env::var_os("HOME").ok_or("Missing HOME.")?;
+    let expected = Path::new(&home).join(".local/share/stacklab-runtime/storage");
+    if Path::new(&data.root) != expected {
+        return Err("Unexpected StackLab storage directory. Check the runtime service.".into());
+    }
+    let uid = std::fs::metadata("/proc/self")
+        .map_err(|_| "Cannot verify user.")?
+        .uid();
+    let socket = path
+        .symlink_metadata()
+        .map_err(|_| "StackLab socket unavailable.")?;
+    let dir = path
+        .parent()
+        .and_then(|p| p.symlink_metadata().ok())
+        .ok_or("Missing runtime directory.")?;
+    let storage = expected
+        .symlink_metadata()
+        .map_err(|_| "Missing StackLab storage.")?;
+    if !socket.file_type().is_socket()
+        || !dir.is_dir()
+        || !storage.is_dir()
+        || dir.mode() & 0o077 != 0
+        || storage.uid() != uid
+        || socket.uid() != uid
+        || dir.uid() != uid
+    {
+        return Err("StackLab runtime ownership or permissions changed.".into());
+    }
+    data.id = format!(
+        "native-{}-{}-{}-{}-{}-{}",
+        storage.dev(),
+        storage.ino(),
+        socket.dev(),
+        socket.ino(),
+        socket.ctime(),
+        socket.ctime_nsec()
+    );
     Ok(data)
 }
 
@@ -136,7 +187,15 @@ fn inspect_row(id: &str, raw: &str) -> Result<Container> {
             }
         }
     }
+    let compose = |key: &str| {
+        v["Config"]["Labels"][key]
+            .as_str()
+            .filter(|s| !s.is_empty() && s.len() <= 255 && !s.chars().any(char::is_control))
+            .map(str::to_owned)
+    };
     Ok(Container {
+        compose_project: compose("com.docker.compose.project"),
+        compose_service: compose("com.docker.compose.service"),
         id: id.to_owned(),
         name,
         state,
@@ -210,6 +269,8 @@ impl Docker {
         }
         let socket = format!("unix://{}", resolved.display());
         let data = info(&socket)?;
+        #[cfg(target_os = "linux")]
+        let data = normalize_native(engine, &resolved, data)?;
         Ok(Self {
             socket,
             server: data.id,
@@ -230,7 +291,10 @@ impl Docker {
                 return Err("The selected engine socket moved or disappeared. Check the engine and restart StackLab if the path changed.".into());
             }
         }
-        if info(&self.socket)?.id != self.server {
+        let data = info(&self.socket)?;
+        #[cfg(target_os = "linux")]
+        let data = normalize_native(self.engine, Path::new(&self.connection.socket), data)?;
+        if data.id != self.server {
             return Err("Docker identity changed. Restart StackLab.".into());
         }
         Ok(())

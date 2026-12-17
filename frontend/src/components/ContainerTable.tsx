@@ -40,7 +40,7 @@ export function ContainerTable({ visible, row, busy, select, workspace }: Props)
             />
             <span className="min-w-0 block!">
               <b className="block truncate">{r.name}</b>
-              {r.runtime && <small className="block text-mint">{r.runtime.label}</small>}
+              {r.runtime && <small className="block text-mint">{r.runtime.label}{r.compose_project && " · " + r.compose_project}</small>}
             </span>
           </span>
           <code title={r.image}>{r.image}</code>

@@ -4,7 +4,7 @@ import { About } from "./components/About";
 import { useState } from "react";
 import { desktop, engine } from "./inventory";
 import type { Page } from "./domain/resources";
-import { rowKey } from "./domain/runtimes";
+
 import { useInventory } from "./state/useInventory";
 import { Containers } from "./screens/Containers";
 import { EngineCenter } from "./screens/EngineCenter";
@@ -25,8 +25,7 @@ export function App() {
   function openList(status: string, key?: string) {
     state.filter(status);
     state.search("");
-    const first = state.rows.find(r => !status || (status === "unhealthy" ? r.health === status : r.state === status));
-    state.select(key ?? (first ? rowKey(first) : ""));
+    state.select(key ?? "");
     navigate("Containers");
   }
   const header = { sources: state.sources, failures: state.failures, server: state.server, busy: state.busy,

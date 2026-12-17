@@ -81,7 +81,7 @@ export function ContainerDialog({ dialog, modal, busy, close, submit, sources, r
             </select>
           </label>
           {target && <CreateFields key={target.engine} rows={desktop ? rows.filter(r => r.runtime === target) : rows} images={target.images} />}
-          {target && !target.images.length && <p>No tagged images on this runtime. Pull an image first, then refresh.</p>}
+          {target && !target.images.length && <p>{target.images_unavailable ? "Cannot read the local image list. Refresh before creating a container." : "No tagged images on this runtime. Pull an image first, then refresh."}</p>}
         </> :
           modal === "reset" ? <p className="mx-0">Only the demo workspace will be reset.</p> :
           <dl className="grid grid-cols-[120px_1fr] gap-y-4 rounded-md border border-edge bg-panel p-5 text-soft [&_dd]:text-ink">

@@ -18,6 +18,14 @@ export function ResourceView({ page, navigate, header }: {
   const [groups, setGroups] = useState<Group[]>();
   const [failed, fail] = useState<string[]>([]);
   const sources = header.sources;
+  const [revision, renew] = useState(0);
+  useEffect(() => {
+    const sync = () => {
+      if (!document.hidden && !document.querySelector("dialog[open]")) renew(old => old + 1);
+    };
+    window.addEventListener("focus", sync);
+    return () => window.removeEventListener("focus", sync);
+  }, []);
   useEffect(() => {
     let current = true;
     setGroups(undefined);
@@ -33,7 +41,7 @@ export function ResourceView({ page, navigate, header }: {
       fail(results.flatMap((result,i) => result.status === "rejected" ? [sources[i].label] : []));
     });
     return () => { current = false; };
-  }, [sources, header.busy]);
+  }, [sources, header.busy, revision]);
   const busy = header.busy || (!!sources?.length && !groups);
   return <>
     <Header {...header} busy={busy} />

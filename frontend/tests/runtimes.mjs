@@ -23,7 +23,7 @@ test("Private Docker and a shared Docker socket produce one row, other sockets s
   assert.deepEqual(fleet.failures, ["Rootless Docker"]);
   const changed = await collect(["stacklab"], engines, async () => snapshot("/run/shared/docker.sock","new"));
   assert.notEqual(rowKey(fleet.rows[0]), rowKey(changed.rows[0]));
-  await assert.rejects(collect(["local"], engines, async () => { throw Error("down"); }), /Engine Center/);
+  await assert.rejects(collect(["local"], engines, async () => { throw Error("down"); }), /Local Docker · down/);
 });
 
 test("same ID on two runtimes routes commands to the owning profile with an unmodified ID", async () => {

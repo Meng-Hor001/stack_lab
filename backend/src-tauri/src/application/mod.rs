@@ -44,15 +44,19 @@ impl<C: Provider> Session<C> {
 pub struct Snapshot {
     rows: Vec<Container>,
     images: Vec<String>,
+    images_unavailable: bool,
     server: String,
     connection: Connection,
 }
 impl<C: Provider + InventoryReader> Session<C> {
     pub fn snapshot(&self, engine: Engine) -> Result<Snapshot> {
         let client = self.reader(engine)?;
+        let rows = client.list()?;
+        let images = client.images();
         let snapshot = Snapshot {
-            rows: client.list()?,
-            images: client.images()?,
+            rows,
+            images_unavailable: images.is_err(),
+            images: images.unwrap_or_default(),
             server: client.server().into(),
             connection: client.connection(),
         };

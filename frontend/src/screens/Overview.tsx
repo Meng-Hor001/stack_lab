@@ -50,7 +50,7 @@ export function Overview({ snapshotServer, rows, time, error, header, navigate, 
         {header.busy && <span role="status" className="text-soft">Refreshing overview…</span>}
         <button className="primary" onClick={() => containers("")}>View containers →</button>
       </div>
-      {(stale || error || (!connected && !header.busy)) && <div className="mb-4 rounded-md border border-edge bg-raised p-3" role="alert">
+      {(stale || error || (!connected && !header.busy)) && <div className="mb-4 rounded-md border border-edge bg-raised p-3" role="alert" style={{whiteSpace:"pre-line"}}>
         {stale && <b className="text-danger">Stale snapshot · </b>}
         {error || "No runtime connected."} <button className="plain inline-flex text-mint" onClick={() => navigate("Engine Center")}>Check connections</button>
       </div>}
@@ -79,7 +79,7 @@ export function Overview({ snapshotServer, rows, time, error, header, navigate, 
                   <p className="truncate" title={source.connection?.socket}>{source.connection?.socket ?? "Simulated runtime"}</p>
                 </div>
                 <div className="text-right tabular-nums">{group.length} total
-                  <p>{group.filter(r => r.state === "running").length} running · {source.images.length} image tags</p>
+                  <p>{group.filter(r => r.state === "running").length} running · {source.images_unavailable ? "Images unavailable" : source.images.length + " image tags"}</p>
                 </div>
               </div>;
             })}
@@ -92,7 +92,7 @@ export function Overview({ snapshotServer, rows, time, error, header, navigate, 
               onClick={() => inspect(rowKey(row))}
               className="grid h-auto! w-full grid-cols-[minmax(0,1fr)_minmax(105px,28%)_112px] rounded-none border-0 border-t border-line bg-transparent px-0 py-3 text-left">
               <div className="min-w-0"><span className="block! truncate font-semibold">{row.name}</span>
-                <div className="truncate text-xs text-muted">{row.image}</div>
+                <div className="truncate text-xs text-muted">{row.compose_project ? [row.compose_project,row.compose_service].filter(Boolean).join(" / ") : row.image}</div>
               </div>
               <div className="truncate text-soft">{row.runtime?.label ?? "Demo"}</div>
               {row.health === "unhealthy" ? <span className="text-danger">Unhealthy</span> : <Status state={row.state} />}

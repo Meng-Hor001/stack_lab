@@ -11,6 +11,8 @@ export interface Container {
   image: string;
   state: string;
   created: string;
+  compose_project?: string | null;
+  compose_service?: string | null;
   started?: string;
   restarts?: number;
   health: string;
@@ -26,7 +28,7 @@ export type Draft = {
 };
 export type Action = "start" | "stop" | "restart" | "remove";
 export type Connection = { version: string; socket: string };
-export type Snapshot = { rows: Container[]; images: string[]; server: string; connection?: Connection };
+export type Snapshot = { images_unavailable?: boolean; rows: Container[]; images: string[]; server: string; connection?: Connection };
 export type EngineReport = {
   packages: string[];
   socket: string;
@@ -53,6 +55,8 @@ export function matches(
     [
       row.id,
       row.name,
+      row.compose_project ?? "",
+      row.compose_service ?? "",
       row.image,
       ...row.networks,
       ...row.ports.flatMap((p) => [p.host, p.target, p.ip]),
