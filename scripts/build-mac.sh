@@ -19,7 +19,7 @@ export CARGO_TARGET_DIR="$PWD/target"
 pnpm bundle --target universal-apple-darwin --bundles app,dmg
 bundle="$CARGO_TARGET_DIR/universal-apple-darwin/release/bundle"
 app="$bundle/macos/StackLab.app"
-lipo -verify_arch arm64 x86_64 "$app/Contents/MacOS/stacklab"
+lipo "$app/Contents/MacOS/stacklab" -verify_arch arm64 x86_64
 codesign --verify --deep --strict "$app"
 shopt -s nullglob
 images=("$bundle"/dmg/StackLab_*.dmg)
