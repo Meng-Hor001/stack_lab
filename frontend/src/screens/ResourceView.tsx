@@ -1,5 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
-import { demo, label, resourceInventory, runtimeClient } from "../inventory";
+import { useMemo, useState } from "react";
+import type { ResourceSnapshot } from "../state/useOverview";
+import { EmptyInventory } from "../components/EmptyInventory";
+import { label } from "../inventory";
 import { entries, type Page, type ResourcePage, type Resources } from "../domain/resources";
 import { Header } from "../components/Header";
 import { Sidebar } from "../components/Sidebar";
@@ -12,53 +14,34 @@ const columns = {
 const grid = "grid grid-cols-[33%_24%_21%_22%] items-center px-5 min-w-[570px] w-full border-b border-line *:truncate *:pr-2";
 
 type Group = { runtime: string; data: Resources };
-export function ResourceView({ page, navigate, header }: {
+export function ResourceView({ page, navigate, header, inventory }: {
   page: ResourcePage; navigate: (next: Page) => void; header: React.ComponentProps<typeof Header>;
+  inventory?: ResourceSnapshot;
 }) {
-  const [groups, setGroups] = useState<Group[]>();
-  const [failed, fail] = useState<string[]>([]);
-  const sources = header.sources;
-  const [revision, renew] = useState(0);
-  useEffect(() => {
-    const sync = () => {
-      if (!document.hidden && !document.querySelector("dialog[open]")) renew(old => old + 1);
-    };
-    window.addEventListener("focus", sync);
-    return () => window.removeEventListener("focus", sync);
-  }, []);
-  useEffect(() => {
-    let current = true;
-    setGroups(undefined);
-    fail([]);
-    if (header.busy || !sources?.length) return;
-    void Promise.allSettled(sources.map(async source => {
-      const data = await (demo ? resourceInventory() : runtimeClient(source.engine).resourceInventory());
-      if (data.server !== source.server) throw Error("Engine changed");
-      return { runtime: source.label, data };
-    })).then(results => {
-      if (!current) return;
-      setGroups(results.flatMap(result => result.status === "fulfilled" ? [result.value] : []));
-      fail(results.flatMap((result,i) => result.status === "rejected" ? [sources[i].label] : []));
-    });
-    return () => { current = false; };
-  }, [sources, header.busy, revision]);
-  const busy = header.busy || (!!sources?.length && !groups);
+  const groups = inventory?.groups ?? [];
+  const failed = inventory?.failed ?? [];
+  const busy = header.busy || (!!header.sources?.length && !inventory);
+  const hasRows = groups.some(({data}) => page === "Networks" ? data.networks.length :
+    page === "Images" ? data.images.length : data.volumes.length || data.references?.some(r => r.mounts.some(m => m.kind === "bind")));
+  const reason = failed.length ? "Inventory unavailable for " + failed.join(", ") :
+    !header.sources?.length ? "No connected runtimes" : "No " + page.toLowerCase();
   return <>
     <Header {...header} busy={busy} />
     <Sidebar page={page} navigate={navigate} />
     <main className="min-w-0 min-h-0 flex flex-col">
-      <div className="panel-bar border-b border-line">
-        <h1>{page}</h1>
-        <b className="rounded-md border border-edge px-3 py-1 text-mint">Preview</b>
-        <code>Read-only inventory</code>
-      </div>
-      {!busy && !sources?.length && <p role="alert">No connected runtimes. Open Engine Center or refresh.</p>}
-      {!!failed.length && <p role="alert">Inventory unavailable for {failed.join(", ")}. Refresh to retry.</p>}
-      {busy && <p role="status">Loading inventory…</p>}
-      {groups?.some(g => g.data.references === null) && <p role="alert" className="text-danger">
-        Attachment scan incomplete. Unknown usage does not mean unused.
-      </p>}
-      {!busy && !!groups?.length && <InventoryTable key={page} page={page} groups={groups} />}
+      {hasRows ? <>
+        <div className="panel-bar border-b border-line">
+          <h1>{page}</h1>
+          <b className="rounded-md border border-edge px-3 py-1 text-mint">Preview</b>
+          <code>Read-only inventory</code>
+        </div>
+        {!!failed.length && <p role="alert">{reason}. Refresh to retry.</p>}
+        {groups.some(g => g.data.references === null) && <p role="alert" className="text-danger">
+          Attachment scan incomplete. Unknown usage does not mean unused.
+        </p>}
+        <InventoryTable key={page} page={page} groups={groups} />
+      </> : busy ? <p role="status">Loading inventory…</p> :
+        <EmptyInventory reason={reason} retry={header.onRefresh}/>}
     </main>
   </>;
 }

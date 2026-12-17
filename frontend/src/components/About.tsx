@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { checkUpdate, desktop } from "../inventory";
 import { commandError } from "../ipc/errors";
 
-export const version = "0.1.6";
+export const version = "0.1.8";
 const preference = "stacklab.checkUpdates";
 const releases = "https://github.com/Meng-Hor001/stack_lab/releases/latest";
 

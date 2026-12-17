@@ -3,6 +3,8 @@ pub mod requests;
 pub mod workspace;
 use serde::{Deserialize, Serialize};
 pub type Result<T> = std::result::Result<T, String>;
+pub const CONTAINER_GONE: &str =
+    "This container was removed or replaced. Select the current container before retrying.";
 pub const BUSY: &str = "Docker is busy. Retry shortly.";
 pub const ENGINE_BUSY: &str = "Engine is busy.";
 pub const CANCELLED: &str = "Cancelled.";
@@ -21,6 +23,7 @@ pub struct Container {
     pub id: String,
     pub name: String,
     pub image: String,
+    pub startup_issue: Option<String>,
     pub compose_project: Option<String>,
     pub compose_service: Option<String>,
     pub state: String,
@@ -33,13 +36,24 @@ pub struct Container {
     pub finished: String,
     pub restarts: u64,
 }
-#[derive(Deserialize, Debug)]
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Mount {
+    pub name: String,
+    pub destination: String,
+    pub readonly: bool,
+}
+#[derive(Deserialize, Default)]
 #[serde(deny_unknown_fields)]
 pub struct Draft {
     pub name: String,
     pub image: String,
     pub host: Option<u16>,
     pub target: Option<u16>,
+    #[serde(default)]
+    pub environment: Vec<String>,
+    #[serde(default)]
+    pub volumes: Vec<Mount>,
 }
 #[derive(Deserialize, Debug, Clone, Copy, PartialEq)]
 #[serde(rename_all = "lowercase")]
@@ -113,6 +127,68 @@ impl Draft {
             }
             _ => return Err("Supply both TCP ports in the range 1–65535.".into()),
         }
+        if self.environment.len() > 64
+            || self.environment.iter().map(|s| s.len() + 1).sum::<usize>() > 4096
+            || self.volumes.len() > 16
+        {
+            return Err("Use up to 64 variables (4 KiB) and 16 named volumes.".into());
+        }
+        let mut keys = std::collections::HashSet::new();
+        for line in &self.environment {
+            let (key, _) = line
+                .split_once('=')
+                .ok_or("Use NAME=value for each variable.")?;
+            if key.is_empty()
+                || key.as_bytes()[0].is_ascii_digit()
+                || !key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                || line.chars().any(char::is_control)
+                || !keys.insert(key)
+            {
+                return Err(
+                    "Use unique environment names with letters, digits and underscores.".into(),
+                );
+            }
+        }
+        if !self.environment.is_empty() {
+            #[cfg(windows)]
+            return Err("Environment files require a Unix desktop.".into());
+            #[cfg(not(windows))]
+            args.extend(["--env-file".into(), "/dev/stdin".into()]);
+        }
+        let mut destinations = std::collections::HashSet::new();
+        for mount in &self.volumes {
+            let dest = &mount.destination;
+            if !(2..=128).contains(&mount.name.len())
+                || !mount.name.as_bytes()[0].is_ascii_alphanumeric()
+                || !mount
+                    .name
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b))
+                || !dest.starts_with('/')
+                || dest.len() > 512
+                || dest[1..]
+                    .split('/')
+                    .any(|part| matches!(part, "" | "." | ".."))
+                || !dest
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"/_.-".contains(&b))
+                || !destinations.insert(dest)
+            {
+                return Err(
+                    "Enter a named volume and a unique absolute container path such as /data."
+                        .into(),
+                );
+            }
+            args.extend([
+                "--mount".into(),
+                format!(
+                    "type=volume,source={},target={}{}",
+                    mount.name,
+                    dest,
+                    if mount.readonly { ",readonly" } else { "" }
+                ),
+            ]);
+        }
         args.push(self.image.clone());
         Ok(args)
     }
@@ -124,6 +200,7 @@ fn creation_policy() {
         image: "fixture:local".into(),
         host: Some(18080),
         target: Some(8000),
+        ..Default::default()
     };
     let a = d.arguments().unwrap();
     assert!(a.contains(&"--pull=never".into()));
@@ -193,4 +270,28 @@ fn health_ports_require_canonical_tcp_bindings() {
         };
         assert!(!port.allows_health(&format!("http://127.0.0.1:{host}/health")));
     }
+}
+
+#[test]
+#[cfg(unix)]
+fn advanced_creation() {
+    let mut draft = Draft {
+        name: "test".into(),
+        image: "test:latest".into(),
+        environment: vec!["APP_MODE=hello world".into()],
+        volumes: vec![Mount {
+            name: "example".into(),
+            destination: "/app/data".into(),
+            readonly: true,
+        }],
+        ..Default::default()
+    };
+    let args = draft.arguments().unwrap();
+    assert!(args.contains(&"type=volume,source=example,target=/app/data,readonly".into()));
+    assert!(!args.join(" ").contains("hello world"));
+    draft.volumes[0].name = "/tmp".into();
+    assert!(draft.arguments().is_err());
+    draft.volumes.clear();
+    draft.environment.push("APP_MODE=second".into());
+    assert!(draft.arguments().is_err());
 }

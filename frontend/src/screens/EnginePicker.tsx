@@ -26,7 +26,7 @@ export function EnginePicker() {
   const report = reports[selected];
   const ready = report && engineState(report).reachable;
   const setup = selected === "native" && !ready;
-  return <main className="col-span-full row-span-full grid h-screen place-items-center overflow-auto bg-canvas p-8 text-ink">
+  return <main className="col-span-full row-span-full grid h-full place-items-center overflow-auto bg-canvas p-8 text-ink">
     <section className="w-full max-w-2xl">
       <div className="mb-3 font-semibold tracking-widest text-mint">STACKLAB · STEP {review ? 2 : 1} OF 2</div>
       <h1 className="text-3xl">{review ? "Review your connection" : "Set up local runtimes"}</h1>

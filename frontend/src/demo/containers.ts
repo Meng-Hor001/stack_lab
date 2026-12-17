@@ -47,7 +47,7 @@ export function demoInventory() {
         state: "created",
         health: "No health check",
         networks: ["bridge"],
-        mounts: [],
+        mounts: draft.volumes?.map(v => v.name + " → " + v.destination + (v.readonly ? " (read-only)" : "")) ?? [],
         ports: host && target ? [binding(host, target)] : [],
         created: new Date().toISOString(),
       },

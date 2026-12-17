@@ -36,22 +36,34 @@ import { resourceInventory, runtimeClient } from "../inventory";
 import type { Runtime } from "../domain/runtimes";
 import type { Resources } from "../domain/resources";
 
+export type ResourceSnapshot = {
+  groups: {runtime: string; data: Resources}[];
+  failed: string[];
+};
+
 export function useResourceSummary(sources?: Runtime[]) {
-  const [summary, set] = useState<{key: string; data?: Resources[]; issue?: string}>();
-  const key = JSON.stringify(sources?.map(s => [s.engine, s.server]));
+  const [summary, set] = useState<ResourceSnapshot & {sources: Runtime[]}>();
   useEffect(() => {
     if (!sources?.length) return;
     let active = true;
-    Promise.all(sources.map(async source => {
+    void Promise.allSettled(sources.map(async source => {
       const data = await (demo ? resourceInventory() : runtimeClient(source.engine).resourceInventory());
       if (data.server !== source.server) throw Error("Runtime changed");
-      return data;
-    })).then(data => {
-      if (active) set({key, data});
-    }, () => {
-      if (active) set({key, issue: "Open the resource pages to check individual runtimes."});
+      return {runtime: source.label, data};
+    })).then(results => {
+      if (!active) return;
+      set({
+        sources,
+        groups: results.flatMap(r => r.status === "fulfilled" ? [r.value] : []),
+        failed: results.flatMap((r,i) => r.status === "rejected" ? [sources[i].label] : []),
+      });
     });
     return () => { active = false; };
-  }, [sources, key]);
-  return summary?.key === key ? summary : undefined;
+  }, [sources]);
+  if (!summary || summary.sources !== sources) return;
+  return {
+    ...summary,
+    data: summary.groups.length ? summary.groups.map(g => g.data) : undefined,
+    issue: summary.failed.length ? "Unavailable · " + summary.failed.join(", ") : undefined,
+  };
 }

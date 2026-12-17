@@ -36,7 +36,7 @@ impl<C: Provider> Session<C> {
         f(client)
     }
     // Release the session lock before slow, read-only operations.
-    fn reader(&self, engine: Engine) -> Result<C> {
+    pub(crate) fn reader(&self, engine: Engine) -> Result<C> {
         self.access(engine, |client| Ok(client.clone()))
     }
 }
@@ -45,6 +45,7 @@ pub struct Snapshot {
     rows: Vec<Container>,
     images: Vec<String>,
     images_unavailable: bool,
+    network_names: Option<Vec<String>>,
     server: String,
     connection: Connection,
 }
@@ -54,6 +55,11 @@ impl<C: Provider + InventoryReader> Session<C> {
         let rows = client.list()?;
         let images = client.images();
         let snapshot = Snapshot {
+            network_names: if rows.is_empty() {
+                client.network_names().ok()
+            } else {
+                None
+            },
             rows,
             images_unavailable: images.is_err(),
             images: images.unwrap_or_default(),

@@ -1,3 +1,4 @@
+import { Select } from "./Select";
 import { useState, type RefObject } from "react";
 import { demo, engine, type Container } from "../inventory";
 import { pinnedIds } from "../domain/workspaces";
@@ -28,10 +29,10 @@ export function WorkspaceReferences({dialog, rows, snapshotServer, time, header,
     className="m-auto w-[1120px] max-w-[95vw] rounded-lg border border-edge bg-panel text-ink backdrop:bg-black/60">
     <div className="flex items-center gap-3 border-b border-line p-4">
       <h2 className="truncate">{current?.name} workspace</h2>
-      <select className="ml-auto" aria-label="Container scope" value={filtered ? "workspace" : "all"}
+      <Select className="ml-auto" aria-label="Container scope" value={filtered ? "workspace" : "all"}
         disabled={!current} onChange={e => filter(e.target.value === "workspace")}>
         <option value="all">All containers</option><option value="workspace">This workspace</option>
-      </select>
+      </Select>
       <button onClick={() => dialog.current?.close()}>Close</button>
     </div>
     {storeError && <p role="alert" className="text-danger">{storeError}</p>}

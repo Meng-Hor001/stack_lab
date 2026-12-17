@@ -1,70 +1,151 @@
+import { useState } from "react";
 import { rowKey } from "../domain/runtimes";
-import { demo, type Container } from "../inventory";
+import { label, type Action, type Container } from "../inventory";
+import { batchTargets, removable } from "../domain/containers";
 import { Status } from "./Status";
 
 type Props = {
   visible: Container[];
   row: Container | undefined;
   busy: boolean;
+  batch?: (action: "stop" | "remove", targets: Container[]) => void;
+  reload?: () => void;
+  checked?: Set<string>;
+  check?: (keys: string[], enabled: boolean) => void;
   workspace?: { pins: Set<string>; pending: boolean; toggle: (id: string) => void };
   select: (id: string) => void;
+  action?: (id: string, verb: Action) => void;
 };
 
-export function ContainerTable({ visible, row, busy, select, workspace }: Props) {
-  return (
-    <div className={workspace ? "min-w-[944px]" : "min-w-[820px]"}>
-      <div className="sticky top-0 z-1 flex bg-panel">
-      <div className="grid w-full grid-cols-[minmax(0,211fr)_minmax(0,226fr)_minmax(0,126fr)_minmax(0,151fr)_minmax(120px,120fr)] items-center border-b border-line px-5 *:truncate *:pr-1.5 h-8 bg-panel text-soft text-base">
-        {["Name", "Image", "State", "Published port", "ID"].map(
-          (s) => (
-            <b key={s}>{s}</b>
-          ),
-        )}
-      </div>
-      {workspace && <b className="w-32 shrink-0 border-b border-line text-center text-soft leading-8">Workspace</b>}
-      </div>
-      {visible.map((r) => (
-        <div key={rowKey(r)} className="flex even:bg-panel">
-        <button
-          className="grid w-full grid-cols-[minmax(0,211fr)_minmax(0,226fr)_minmax(0,126fr)_minmax(0,151fr)_minmax(120px,120fr)] items-center border-b border-line px-5 *:truncate *:pr-1.5 h-14 gap-0 rounded-none border-x-0 border-t-0 bg-transparent text-left aria-pressed:bg-[#183b3c]! aria-pressed:shadow-[inset_2px_0_var(--color-mint)] [&_code:not(:last-child)]:text-soft [&_code:last-child]:pr-0 aria-pressed:[&>code:nth-child(4)]:text-mint!"
-          aria-pressed={r === row}
-          disabled={busy}
-          onClick={() => select(rowKey(r))}
-        >
-          <span title={r.name}>
-            <img
-              alt=""
-              src={
-                r === row ? "/icons/selected.svg" : "/icons/cube.svg"
-              }
-            />
-            <span className="min-w-0 block!">
-              <b className="block truncate">{r.name}</b>
-              {r.runtime && <small className="block text-mint">{r.runtime.label}{r.compose_project && " · " + r.compose_project}</small>}
-            </span>
-          </span>
-          <code title={r.image}>{r.image}</code>
-          <Status state={r.state} />
-          <code>
-            {r.ports
-              .map((p) => p.host + " → " + p.target.split("/")[0])
-              .join(", ") ||
-              (demo && ["orders-db", "redis-cache"].includes(r.name)
-                ? "Internal only"
-                : "None")}
-          </code>
-          <code>{r.id.slice(0, 12)}</code>
+const icons: Record<Action, string> = {
+  start: "M5 3L16 10L5 17Z",
+  stop: "M4 4H16V16H4Z",
+  restart: "M3 9a7 7 0 1 1 2 6M3 3v6h6",
+  remove: "M3 5h14M8 5V3h4v2M5 5l1 12h8l1-12M9 8v6m2-6v6",
+};
+
+function groupRows(rows: Container[]) {
+  const groups = new Map<string, Container[]>();
+  for (const row of rows) {
+    const key = row.compose_project
+      ? JSON.stringify(["project", row.runtime?.engine, row.runtime?.server, row.compose_project])
+      : JSON.stringify(["container", rowKey(row)]);
+    const members = groups.get(key);
+    if (members) members.push(row);
+    else groups.set(key, [row]);
+  }
+  return Array.from(groups);
+}
+
+const grid = "container-columns grid grid-cols-[minmax(0,1.5fr)_112px_minmax(0,1.1fr)_minmax(0,1fr)_108px] items-center text-left px-4 gap-3";
+export function ContainerTable({ visible, row, busy, select, workspace, action, checked, check, batch, reload }: Props) {
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const [sort, setSort] = useState<"asc" | "desc" | null>(null);
+  const sorted = sort ? [...visible].sort((a,b) => {
+    const order = (a.compose_project || a.name).localeCompare(b.compose_project || b.name) || a.name.localeCompare(b.name);
+    return sort === "asc" ? order : -order;
+  }) : visible;
+  const eligible = visible.map(rowKey);
+  const count = eligible.filter(id => checked?.has(id)).length;
+  return <div className="container-list text-sm">
+    <div className="sticky top-0 z-1 flex items-center border-y border-line bg-panel text-soft">
+      {check && <input className="ml-3 size-4 shrink-0 accent-mint" type="checkbox"
+        aria-label="Select all containers matching filters" disabled={busy || !eligible.length}
+        checked={!!count && count === eligible.length}
+        ref={node => { if (node) node.indeterminate = count > 0 && count < eligible.length; }}
+        onChange={e => check(eligible, e.target.checked)}/>}
+      <div className={grid + " flex-1 h-10"}>
+        <button className="plain justify-start! px-0!" onClick={() => setSort(sort === "asc" ? "desc" : "asc")}>
+          Name {sort === "asc" ? "↑" : sort === "desc" ? "↓" : "↕"}
         </button>
-        {workspace && <div className="flex w-32 shrink-0 items-center justify-center border-b border-line">
-          <button className="h-7 w-24 text-sm aria-pressed:text-mint"
-            disabled={busy || workspace.pending}
-            aria-label={(workspace.pins.has(r.id) ? "Remove " : "Add ") + r.name + " workspace reference"}
-            aria-pressed={workspace.pins.has(r.id)} onClick={() => workspace.toggle(r.id)}>
-            {workspace.pins.has(r.id) ? "Remove" : "+ Add"}
-          </button>
-        </div>}
-        </div>
-      ))}
+        <b>Status</b><b>Image</b><b>Ports</b><b>Container ID</b>
+      </div>
+      <b className="w-32 text-center">{workspace ? "Workspace" : "Actions"}</b>
     </div>
-  );
+    {groupRows(sorted).map(([key, members]) => {
+      const first = members[0];
+      const project = first.compose_project;
+      const open = !collapsed.has(key);
+      const marked = members.filter(item => checked?.has(rowKey(item)));
+      const scope = marked.length ? marked : members;
+      const stop = batchTargets(scope, "stop");
+      const remove = batchTargets(scope, "remove");
+      return <div key={key}>
+        {project && <div className="compose-row flex flex-wrap items-center gap-2 border-b border-line bg-raised py-1.5 pr-3">
+          {check && <input type="checkbox" className="ml-3 size-4 shrink-0 accent-mint"
+            aria-label={"Select project " + project} disabled={busy}
+            checked={marked.length === members.length}
+            ref={node => { if (node) node.indeterminate = marked.length > 0 && marked.length < members.length; }}
+            onChange={e => check(members.map(rowKey), e.target.checked)}/>}
+          <button className="plain flex h-10 min-w-0 flex-1 justify-start!"
+          aria-expanded={open} onClick={() => setCollapsed(old => {
+            const next = new Set(old);
+            if (open) next.add(key); else next.delete(key);
+            return next;
+          })}>
+          <img alt="" className={open ? "" : "-rotate-90"} src="/icons/chevron.svg" />
+          <img alt="" src="/icons/containers.svg" />
+          <strong className="truncate text-lg font-semibold" title={project}>{project}</strong>
+          <small className="rounded-md border border-edge px-2 py-0.5 text-[15px] text-soft">Compose</small>
+          <small className="truncate text-[15px] text-soft">{first.runtime?.label ?? "Demo"}</small>
+          <span className="ml-auto shrink-0 text-[15px] text-soft">{members.filter(r => r.state === "running").length} of {members.length} running</span>
+          </button>
+          {batch && <div className="compose-actions ml-auto flex gap-2 text-[15px]">
+            <button className="bg-panel text-amber-200" disabled={busy || !stop.length}
+              aria-label={"Stop running containers in " + project} onClick={() => batch("stop",stop)}>Stop ({stop.length})</button>
+            <button className="border-danger/25 bg-danger/10 text-danger" disabled={busy || !remove.length}
+              aria-label={"Delete stopped containers in " + project} onClick={() => batch("remove",remove)}>Delete ({remove.length})</button>
+            <button className="bg-panel" disabled={busy} aria-label={"Refresh " + project} onClick={reload}>
+              <img src="/icons/refresh.svg" alt=""/>Refresh
+            </button>
+          </div>}
+        </div>}
+        {open && members.map(r => {
+          const id = rowKey(r);
+          const ports = r.ports.map(p => p.host + ":" + p.target.split("/")[0]).join(", ");
+          const active = r.state === "running";
+          const actions: Action[] = [active ? "stop" : "start", "restart", "remove"];
+          return <div key={id} className="flex items-center border-b border-line hover:bg-panel">
+            {check && <input type="checkbox" className="ml-3 size-4 shrink-0 accent-mint"
+              aria-label={"Select " + r.name}
+              disabled={busy} checked={!!checked?.has(id)}
+              onChange={e => check([id], e.target.checked)}/>}
+            <button className={grid + " h-16 flex-1 rounded-none border-0 bg-transparent aria-pressed:bg-[#183b3c]! aria-pressed:shadow-[inset_2px_0_var(--color-mint)]"}
+              aria-pressed={r === row} disabled={busy} onClick={() => select(id)}>
+              <span className={project ? "min-w-0 pl-5" : "min-w-0"}>
+                <img alt="" src={r === row ? "/icons/selected.svg" : "/icons/cube.svg"} />
+                <span className="block! min-w-0">
+                  <b className="block truncate" title={r.name}>{r.name}</b>
+                  <small className="block truncate text-muted">{r.compose_service || r.runtime?.label || "Demo"}</small>
+                </span>
+              </span>
+              <span className="block!"><Status state={r.state} />
+                {r.startup_issue ? <small className="text-danger">Port conflict</small> :
+                  r.health === "unhealthy" && <small className="text-danger">Unhealthy</small>}
+              </span>
+              <code className="truncate" title={r.image}>{r.image}</code>
+              <code className="truncate" title={ports}>{ports || "—"}</code>
+              <code title={r.id}>{r.id.slice(0,12)}</code>
+            </button>
+            <div className="flex w-32 justify-center gap-1">
+              {workspace ? <button disabled={busy || workspace.pending}
+                aria-pressed={workspace.pins.has(r.id)} onClick={() => workspace.toggle(r.id)}>
+                {workspace.pins.has(r.id) ? "Remove" : "+ Add"}
+              </button> : actions.map(verb => {
+                const enabled = verb === "remove" ? removable(r)
+                  : verb === "start" ? ["created","exited"].includes(r.state) : active;
+                const title = label(verb) + " " + r.name;
+                return <button key={verb} className={"plain w-8 px-0! " + (verb === "remove" ? "text-danger" : "text-mint")}
+                  title={title} aria-label={title} disabled={!enabled || busy || !action} onClick={() => action?.(id,verb)}>
+                  <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" strokeLinecap="round" aria-hidden="true">
+                    <path d={icons[verb]} />
+                  </svg>
+                </button>;
+              })}
+            </div>
+          </div>;
+        })}
+      </div>;
+    })}
+  </div>;
 }

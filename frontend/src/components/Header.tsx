@@ -14,12 +14,25 @@ type Props = {
 };
 
 export function Header({ server, busy, onRefresh, openCenter, sources = [], failures = [] }: Props) {
+  const settings = useRef<HTMLDialogElement>(null);
   const details = useRef<HTMLDialogElement>(null);
   return (
-    <header className="col-span-full flex items-center gap-3 overflow-x-auto whitespace-nowrap border-b border-line bg-panel px-4">
-      <img src="/icons/mark.svg" alt="" />
-      <strong className="mr-[88px] text-lg max-[1191px]:mr-0">StackLab</strong>
+    <div className="stack-brand">
+      <button className="plain min-w-0 flex-1" aria-label="StackLab menu" title="Workspace and runtime settings"
+        onClick={() => settings.current?.showModal()}>
+        <img src="/icons/mark.svg" alt="" />
+        <strong className="text-base max-[1191px]:hidden">Workspace</strong>
+        <img className="max-[1191px]:hidden" src="/icons/chevron.svg" alt="" />
+      </button>
+      <dialog ref={settings} aria-label="StackLab menu"
+        className="m-auto w-[390px] rounded-2xl border border-edge bg-raised p-5 text-ink shadow-xl backdrop:bg-black/60">
+        <div className="mb-4 flex items-center justify-between">
+          <h2>StackLab</h2>
+          <button className="plain" aria-label="Close menu" onClick={() => settings.current?.close()}>×</button>
+        </div>
+        <p className="mx-0 mb-1 text-sm">Workspace</p>
       <WorkspacePicker />
+      <p className="mx-0 mb-1 text-sm">Runtime</p>
       {desktop ? <>
         <button className="plain text-mint" onClick={() => details.current?.showModal()}>
           <img src="/icons/server.svg" alt="" />
@@ -36,16 +49,19 @@ export function Header({ server, busy, onRefresh, openCenter, sources = [], fail
             <p className="mx-0">Engine ID · {source.server}</p>
           </section>)}
           {!!failures.length && <p>Unavailable · {failures.join(", ")}</p>}
-          <form method="dialog"><button className="ml-auto primary">Close</button></form>
+          <form method="dialog" className="flex items-center justify-between">
+            <button type="button" className="plain text-mint" onClick={() => { details.current?.close(); settings.current?.close(); openCenter(); }}>Engine Center</button>
+            <button className="primary">Close</button>
+          </form>
         </dialog>
       </> : <a className="text-mint underline" href={demo ? "?" : "?demo=1"}>
         {demo ? "Exit demo" : "Open demo"}
       </a>}
-      <button className="plain text-mint" onClick={openCenter}>Engine Center</button>
-      <button className="ml-auto shrink-0" disabled={busy} onClick={onRefresh}>
-        <img src="/icons/refresh.svg" alt="" />
-        {busy ? "Working…" : "Refresh"}
+      </dialog>
+      <button className="plain shrink-0" disabled={busy} onClick={onRefresh}
+        aria-label="Refresh" title={busy ? "Refreshing…" : "Refresh"}>
+        <img className={busy ? "size-4 animate-spin" : "size-4"} src="/icons/refresh.svg" alt="" />
       </button>
-    </header>
+    </div>
   );
 }

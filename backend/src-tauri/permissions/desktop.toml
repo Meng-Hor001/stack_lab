@@ -2,7 +2,7 @@
 identifier = "desktop-commands"
 description = "Local StackLab desktop operations"
 commands.allow = [
-  "check_update", "host_metrics", "list_containers", "resource_inventory", "recent_logs", "container_stats", "health",
+  "check_update", "host_metrics", "list_containers", "resource_inventory", "recent_logs", "container_tool", "container_stats", "health",
   "create_container", "change_container", "manage_stacklab", "engine_report",
   "engine_doctor", "install_runtime", "workspace", "send_request", "cancel_request"
 ]

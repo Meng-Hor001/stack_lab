@@ -1,7 +1,7 @@
 import type { Container, Snapshot } from "./containers.ts";
 
 export type Profile = "native" | "local" | "stacklab" | "rootless";
-export type Runtime = Pick<Snapshot, "server" | "connection" | "images" | "images_unavailable"> & {
+export type Runtime = Pick<Snapshot, "server" | "connection" | "images" | "images_unavailable" | "network_names"> & {
   engine: Profile;
   label: string;
 };
@@ -36,7 +36,7 @@ export async function collect(
     const socket = connection?.socket;
     if (socket && sockets.has(socket)) return;
     if (socket) sockets.add(socket);
-    const runtime = { engine, server, connection, images, images_unavailable: result.value.images_unavailable,
+    const runtime = { engine, server, connection, images, network_names: result.value.network_names, images_unavailable: result.value.images_unavailable,
       label: labels[engine] };
     fleet.sources.push(runtime);
     fleet.rows.push(...rows.map(row => ({ ...row, runtime })));

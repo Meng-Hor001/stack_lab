@@ -64,7 +64,7 @@ export function Monitor({ row, close }: { row: Container; close: () => void }) {
         <span role="status">
           {row.state !== "running"
             ? "Unavailable while stopped"
-            : error ||
+            : paused ? "Paused" : error ||
               (last
                 ? new Date(last.read).toLocaleTimeString()
                 : "Waiting for sample…")}
@@ -76,9 +76,9 @@ export function Monitor({ row, close }: { row: Container; close: () => void }) {
         >
           {paused ? "Resume" : "Pause"}
         </button>
-        <button onClick={close}>Back to health check</button>
+        <button onClick={close}>Back to logs</button>
       </div>
-      <div className="grid h-[calc(100%-48px)] auto-rows-[minmax(168px,1fr)] grid-cols-[repeat(3,minmax(230px,1fr))] gap-px bg-line max-[1051px]:h-auto max-[1051px]:grid-cols-[repeat(2,minmax(240px,1fr))]">
+      <div className="grid h-[calc(100%-48px)] auto-rows-[minmax(180px,1fr)] grid-cols-[repeat(auto-fit,minmax(300px,1fr))] gap-px bg-line max-[1051px]:h-auto max-[1051px]:grid-cols-[repeat(2,minmax(240px,1fr))]">
         <Chart points={points} values={points.map((p) => p.sample?.cpu ?? null)}
           name="CPU" unit="%" detail="100% = one CPU core" />
         <Chart points={points}

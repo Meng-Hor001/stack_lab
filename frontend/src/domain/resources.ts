@@ -1,5 +1,5 @@
 export type ResourcePage = "Images" | "Networks" | "Volumes";
-export type Page = "API client" | "Overview" | "Containers" | "Engine Center" | ResourcePage;
+export type Page = "SSH" | "API client" | "Overview" | "Containers" | "Engine Center" | ResourcePage;
 type Endpoint = { network_id: string; aliases: string[] | null; ipv4: string; ipv6: string };
 type Mount = { kind: string; name: string | null; destination: string; writable: boolean };
 export type Resources = {

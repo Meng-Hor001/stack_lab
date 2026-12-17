@@ -36,7 +36,8 @@ fn get(socket: &str, path: &str) -> Result<String> {
     command.env_clear().args([
         "-q",
         "--silent",
-        "--fail",
+        "--write-out",
+        "\n%{http_code}",
         "--globoff",
         "--proto",
         "=http",
@@ -50,8 +51,31 @@ fn get(socket: &str, path: &str) -> Result<String> {
         &LIMIT.to_string(),
         &format!("http://localhost{path}"),
     ]);
-    execute(command, false, Duration::from_secs(6))
-        .map_err(|_| format!("Docker API request failed on {file}. Check engine availability, socket permissions and curl."))
+    let response = execute(command, false, Duration::from_secs(6))
+        .map_err(|_| format!("GET {path} failed on {file} before a complete response arrived. Check the engine in Engine Center."))?;
+    api_response(path, &response)
+}
+
+#[cfg(unix)]
+fn api_response(path: &str, raw: &str) -> Result<String> {
+    let (body, status) = raw.rsplit_once('\n').ok_or("Incomplete engine response.")?;
+    let status = status.parse::<u16>().map_err(|_| "Invalid HTTP status.")?;
+    match status {
+        200 => Ok(body.to_owned()),
+        404 if path.starts_with("/containers/") && path.ends_with("/json") => {
+            Err(crate::domain::CONTAINER_GONE.into())
+        }
+        _ => Err(format!(
+            "GET {path} returned HTTP {status}. Check Engine Center."
+        )),
+    }
+}
+
+fn read_inventory(mut read: impl FnMut() -> Result<Vec<Container>>) -> Result<Vec<Container>> {
+    match read() {
+        Err(error) if error == crate::domain::CONTAINER_GONE => read(),
+        result => result,
+    }
 }
 
 fn info(socket: &str) -> Result<Info> {
@@ -130,6 +154,22 @@ fn ids(raw: &str) -> Result<Vec<String>> {
         .collect()
 }
 
+fn parse_network_names(raw: &str) -> Result<Vec<String>> {
+    #[derive(Deserialize)]
+    struct Network {
+        #[serde(rename = "Name")]
+        name: String,
+    }
+    let networks: Vec<Network> = serde_json::from_str(raw).map_err(|_| "Invalid network list.")?;
+    let mut names: Vec<_> = networks.into_iter().map(|n| n.name).collect();
+    if names.iter().any(|name| name.trim().is_empty()) {
+        return Err("Missing network name.".into());
+    }
+    names.sort_unstable();
+    names.dedup();
+    Ok(names)
+}
+
 fn tags(raw: &str) -> Result<Vec<String>> {
     #[derive(Deserialize)]
     struct Image {
@@ -194,6 +234,11 @@ fn inspect_row(id: &str, raw: &str) -> Result<Container> {
             .map(str::to_owned)
     };
     Ok(Container {
+        startup_issue: if state == "running" {
+            None
+        } else {
+            super::port_conflict(&text("/State/Error"))
+        },
         compose_project: compose("com.docker.compose.project"),
         compose_service: compose("com.docker.compose.service"),
         id: id.to_owned(),
@@ -312,8 +357,14 @@ impl Docker {
     }
 
     pub fn list(&self) -> Result<Vec<Container>> {
-        let all = ids(&get(&self.socket, "/containers/json?all=1")?)?;
-        self.inspect(&all.iter().map(String::as_str).collect::<Vec<_>>())
+        read_inventory(|| {
+            let all = ids(&get(&self.socket, "/containers/json?all=1")?)?;
+            self.inspect(&all.iter().map(String::as_str).collect::<Vec<_>>())
+        })
+    }
+
+    pub fn network_names(&self) -> Result<Vec<String>> {
+        parse_network_names(&get(&self.socket, "/networks")?)
     }
 
     pub fn images(&self) -> Result<Vec<String>> {
@@ -335,6 +386,26 @@ impl Docker {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    #[cfg(unix)]
+    fn missing_inspection_retries_only_inventory_once() {
+        assert_eq!(
+            api_response("/containers/old/json", "secret\n404").unwrap_err(),
+            crate::domain::CONTAINER_GONE
+        );
+        assert_eq!(api_response("/info", "{}\n200").unwrap(), "{}");
+        assert!(!api_response("/info", "secret\n500")
+            .unwrap_err()
+            .contains("secret"));
+        let mut attempts = 0;
+        assert!(read_inventory(|| {
+            attempts += 1;
+            Err(crate::domain::CONTAINER_GONE.into())
+        })
+        .is_err());
+        assert_eq!(attempts, 2);
+    }
 
     #[test]
     fn inventory_includes_stopped_and_rejects_partial_data() {
@@ -364,12 +435,36 @@ mod tests {
         assert!(!serde_json::to_string(&row).unwrap().contains("secret"));
         raw["NetworkSettings"]["Ports"] = Value::Null;
         assert!(inspect_row(&id, &raw.to_string()).unwrap().ports.is_empty());
+        raw["State"]["Error"] =
+            json!("rootlessport listen tcp :9543: bind: address already in use");
+        assert!(inspect_row(&id, &raw.to_string())
+            .unwrap()
+            .startup_issue
+            .is_none());
         raw["State"]["Status"] = json!("exited");
+        assert!(inspect_row(&id, &raw.to_string())
+            .unwrap()
+            .startup_issue
+            .unwrap()
+            .contains("9543"));
         assert_eq!(
             inspect_row(&id, &raw.to_string()).unwrap().ports[0].host,
             "9090"
         );
         assert!(inspect_row(&"b".repeat(64), &raw.to_string()).is_err());
+    }
+
+    #[test]
+    fn network_names_are_exact_and_incomplete_scans_are_unknown() {
+        assert_eq!(
+            parse_network_names(
+                r#"[{"Name":"dev-net","Labels":{"secret":"hidden"}},{"Name":"bridge"}]"#
+            )
+            .unwrap(),
+            ["bridge", "dev-net"]
+        );
+        assert!(parse_network_names(r#"[{"Name":"dev-net"},{}]"#).is_err());
+        assert!(parse_network_names("[]").unwrap().is_empty());
     }
 
     #[test]

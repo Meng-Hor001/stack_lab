@@ -32,6 +32,9 @@ export function desktopClient(bridge: ReturnType<typeof desktopBridge>, engine: 
   }
 
   return {
+    windowAction: (action: "minimize" | "toggle_maximize" | "close" | "start_dragging") => call<void>("plugin:window|" + action, { label: "main" }),
+    isMaximized: () => call<boolean>("plugin:window|is_maximized", { label: "main" }),
+    resizeWindow: (direction: string) => call<void>("plugin:window|start_resize_dragging", {label: "main", value: direction}),
     checkUpdate: () => call<string | null>("check_update"),
     hostMetrics: () => call<HostMetrics>("host_metrics"),
     sendRequest: (draft: HttpDraft) => call<HttpReply>("send_request", { draft }),
@@ -41,6 +44,8 @@ export function desktopClient(bridge: ReturnType<typeof desktopBridge>, engine: 
     create: (draft: Draft) => call<string>("create_container", { engine, draft }),
     change: ({ id, name }: Container, action: Action) =>
       call<string>("change_container", { engine, id, name, action }),
+    containerTool: (id: string, server: string, operation: "terminal" | "list" | "preview", path = "/") =>
+      call<{ entries?: { name: string; kind: string }[]; text?: string; truncated?: boolean }>("container_tool", { engine, id, server, operation, path }),
     recentLogs: (id: string) => call<string[]>("recent_logs", { engine, id }),
     health: (id: string, url: string) => call<HealthResponse>("health", { engine, id, url }),
     containerStats: (id: string) => call<Sample>("container_stats", { engine, id }),

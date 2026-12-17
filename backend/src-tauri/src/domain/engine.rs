@@ -38,6 +38,7 @@ pub trait InventoryReader: Identity {
     fn connection(&self) -> Connection;
     fn list(&self) -> Result<Vec<Container>>;
     fn images(&self) -> Result<Vec<String>>;
+    fn network_names(&self) -> Result<Vec<String>>;
 }
 pub trait Lifecycle: Identity {
     fn inspect_one(&self, id: &str) -> Result<Option<Container>>;

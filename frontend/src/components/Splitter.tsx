@@ -21,7 +21,7 @@ export function Splitter({ side, size, onResize }: {
       onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
       onPointerMove={(e) => {
         if (e.currentTarget.hasPointerCapture(e.pointerId))
-          move(side ? window.innerWidth - e.clientX : e.clientY - 52);
+          move(side ? window.innerWidth - e.clientX : e.clientY - (e.currentTarget.parentElement?.getBoundingClientRect().top ?? 0));
       }}
       onKeyDown={(e) => {
         const delta = side

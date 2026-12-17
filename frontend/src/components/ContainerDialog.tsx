@@ -1,3 +1,4 @@
+import { Select } from "./Select";
 import type { Runtime } from "../domain/runtimes";
 import { useState, type FormEvent, type RefObject } from "react";
 import { desktop, engineLabel, checkConflicts, label, type Container, type Action } from "../inventory";
@@ -30,10 +31,10 @@ function CreateFields({ rows, images }: { rows: Container[]; images: string[] })
     <fieldset className="grid gap-3 [&_label]:grid [&_label]:gap-1 [&_input]:h-9 [&_input]:font-mono"
       onChange={() => setCheck("")}>
       <label>Local image
-        <select required name="image" className="h-9 font-mono">
+        <Select required name="image" className="h-9 font-mono">
           <option value="">Select a local tag</option>
           {images.map(i => <option key={i}>{i}</option>)}
-        </select>
+        </Select>
       </label>
       <label>Container name
         <input required name="name" pattern="[A-Za-z0-9][A-Za-z0-9_.\-]{1,127}" placeholder="fixture-check" />
@@ -56,6 +57,17 @@ function CreateFields({ rows, images }: { rows: Container[]; images: string[] })
             checkConflicts(rows, String(values.get("name")), port) || "No conflicts in this snapshot.");
         }}>Check conflicts</button>
       </div>
+      <details className="rounded-xl border border-edge p-3">
+        <summary className="cursor-pointer text-mint">Environment variables and named volumes</summary>
+        <label className="mt-4">Environment variables
+          <textarea className="h-24 py-2 font-mono" name="environment" spellCheck={false} placeholder="APP_MODE=production" />
+        </label>
+        <p className="mx-0 text-sm">One NAME=value per line. Values are visible in container configuration. Avoid secrets.</p>
+        <label>Named volumes
+          <textarea className="h-24 py-2 font-mono" name="volumes" spellCheck={false} placeholder={"app-data:/data\napp-config:/config:ro"} />
+        </label>
+        <p className="mx-0 text-sm">One name:/path per line. Missing volumes are created. Append :ro for read-only access.</p>
+      </details>
       {check && <div role="status" className={check.startsWith("No conflicts") ? "text-mint" : "text-danger"}>{check}</div>}
     </fieldset>
   );
@@ -75,10 +87,10 @@ export function ContainerDialog({ dialog, modal, busy, close, submit, sources, r
         </div>
         {modal === "create" ? <>
           <label className="grid gap-1">Runtime
-            <select name="runtime" required value={target?.engine ?? ""} onChange={e => choose(e.target.value)}>
+            <Select name="runtime" required value={target?.engine ?? ""} onChange={e => choose(e.target.value)}>
               <option value="" disabled>Choose a runtime</option>
               {sources.map(s => <option key={s.engine} value={s.engine}>{s.label}</option>)}
-            </select>
+            </Select>
           </label>
           {target && <CreateFields key={target.engine} rows={desktop ? rows.filter(r => r.runtime === target) : rows} images={target.images} />}
           {target && !target.images.length && <p>{target.images_unavailable ? "Cannot read the local image list. Refresh before creating a container." : "No tagged images on this runtime. Pull an image first, then refresh."}</p>}
@@ -92,7 +104,7 @@ export function ContainerDialog({ dialog, modal, busy, close, submit, sources, r
         {error && <div role="alert" className="text-danger wrap-anywhere">{error}</div>}
         <div className="flex justify-end gap-2 border-t border-edge pt-3 [&_button]:h-9">
           <button type="button" className="w-[88px]" disabled={busy} onClick={close}>Cancel</button>
-          <button disabled={busy || (modal === "create" && !target?.images.length)} className="primary w-[114px]">
+          <button disabled={busy || (modal === "create" && !target?.images.length)} className={modal === "remove" ? "w-28 bg-danger font-semibold text-canvas" : "primary w-28"}>
             {busy ? "Working…" : modal === "reset" ? "Reset demo" : label(modal)}
           </button>
         </div>

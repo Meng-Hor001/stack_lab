@@ -45,6 +45,9 @@ impl InventoryReader for Docker {
     fn list(&self) -> Result<Vec<Container>> {
         Docker::list(self)
     }
+    fn network_names(&self) -> Result<Vec<String>> {
+        Docker::network_names(self)
+    }
     fn images(&self) -> Result<Vec<String>> {
         Docker::images(self)
     }

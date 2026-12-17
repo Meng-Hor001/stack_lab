@@ -4,6 +4,7 @@ pub mod host;
 mod ports;
 pub mod requests;
 pub mod sqlite;
+pub mod tools;
 pub mod updates;
 use engine::Engine;
 pub mod inventory;
@@ -53,6 +54,9 @@ fn desktop_cli(socket: &str) -> Command {
     cmd
 }
 fn run(socket: &str, args: &[&str]) -> Result<String> {
+    run_input(socket, args, None)
+}
+fn run_input(socket: &str, args: &[&str], input: Option<String>) -> Result<String> {
     #[cfg(not(target_os = "linux"))]
     let mut command = desktop_cli(socket);
     #[cfg(not(target_os = "linux"))]
@@ -65,12 +69,52 @@ fn run(socket: &str, args: &[&str]) -> Result<String> {
         .env("PATH", "/usr/bin:/bin")
         .args(["--host", socket])
         .args(args);
-    execute(
+    execute_input(
         command,
         args.first() == Some(&"logs"),
         Duration::from_secs(20),
+        input,
     )
 }
+// Translate known failures without forwarding arbitrary engine output to the UI.
+fn port_conflict(message: &str) -> Option<String> {
+    let lower = message.to_ascii_lowercase();
+    if ![
+        "address already in use",
+        "port is already allocated",
+        "port is already in use",
+    ]
+    .iter()
+    .any(|m| lower.contains(m))
+    {
+        return None;
+    }
+    let port = lower.split(':').skip(1).find_map(|part| {
+        part.split(|c: char| !c.is_ascii_digit())
+            .next()?
+            .parse::<u16>()
+            .ok()
+            .filter(|n| *n != 0)
+    });
+    let label = port.map_or_else(|| "A host port".to_string(), |n| format!("Host port {n}"));
+    Some(format!("{label} was already in use. Free the port or change the host mapping in Compose and run docker compose up -d again."))
+}
+
+#[test]
+fn bind_errors_expose_only_the_port() {
+    let error =
+        port_conflict("secret: rootlessport listen tcp :9543: bind: address already in use")
+            .unwrap();
+    assert!(error.contains("9543"));
+    assert!(!error.contains("secret"));
+    assert!(
+        port_conflict("Bind for 0.0.0.0:9543 failed: port is already allocated")
+            .unwrap()
+            .contains("9543")
+    );
+    assert!(port_conflict("unknown error").is_none());
+}
+
 fn execute(command: Command, logs: bool, timeout: Duration) -> Result<String> {
     execute_input(command, logs, timeout, None)
 }
@@ -92,7 +136,7 @@ fn execute_input(
             Stdio::null()
         })
         .stdout(Stdio::piped())
-        .stderr(if logs { Stdio::piped() } else { Stdio::null() })
+        .stderr(Stdio::piped())
         .spawn()
         .map_err(|_| "Required local command unavailable.")?;
     if let Some(request) = input {
@@ -144,25 +188,32 @@ fn execute_input(
         if buf.len().saturating_add(other.len()) > LIMIT as usize {
             return Err("Docker output exceeded 4 MiB.".into());
         }
-        let stdout = String::from_utf8_lossy(&buf);
-        let stderr = String::from_utf8_lossy(&other);
-        let mut lines: Vec<_> = stdout
-            .lines()
-            .rev()
-            .take(200)
-            .map(|l| format!("{l} [stdout]"))
-            .chain(
-                stderr
-                    .lines()
-                    .rev()
-                    .take(200)
-                    .map(|l| format!("{l} [stderr]")),
-            )
-            .collect();
-        lines.sort();
-        buf = lines[lines.len().saturating_sub(200)..]
-            .join("\n")
-            .into_bytes();
+        if !status.success() {
+            if let Some(reason) = port_conflict(&String::from_utf8_lossy(&other)) {
+                return Err(reason);
+            }
+        }
+        if logs {
+            let stdout = String::from_utf8_lossy(&buf);
+            let stderr = String::from_utf8_lossy(&other);
+            let mut lines: Vec<_> = stdout
+                .lines()
+                .rev()
+                .take(200)
+                .map(|l| format!("{l} [stdout]"))
+                .chain(
+                    stderr
+                        .lines()
+                        .rev()
+                        .take(200)
+                        .map(|l| format!("{l} [stderr]")),
+                )
+                .collect();
+            lines.sort();
+            buf = lines[lines.len().saturating_sub(200)..]
+                .join("\n")
+                .into_bytes();
+        }
     }
     if buf.len() > LIMIT as usize {
         return Err("Docker output exceeded 4 MiB.".into());
@@ -196,9 +247,10 @@ impl Docker {
             }
         }
         self.verify()?;
-        run(
+        run_input(
             &self.socket,
             &args.iter().map(String::as_str).collect::<Vec<_>>(),
+            (!d.environment.is_empty()).then(|| d.environment.join("\n") + "\n"),
         )
     }
 }
@@ -347,6 +399,7 @@ mod live {
             image: "nginx:alpine".into(),
             host: None,
             target: None,
+            ..Default::default()
         };
         let id = docker.create(&draft)?;
         if !valid_id(&id) {

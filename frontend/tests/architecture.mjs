@@ -21,7 +21,7 @@ test("only the typed client talks to Tauri and domain modules stay independent",
 });
 
 test("versioned failures preserve cancellation and unknown outcome without replay", async () => {
-  for (const code of ["cancelled", "outcome_unknown", "busy", "interrupted", "storage", "failure"]) {
+  for (const code of ["cancelled", "container_gone", "outcome_unknown", "busy", "interrupted", "storage", "failure"]) {
     let attempts = 0;
     const client = desktopClient({ invoke: async () => {
       attempts++;
@@ -52,4 +52,14 @@ test("each demo owns its fixtures and only simulates matching ports", async () =
   assert.equal((await b.inventory()).rows[0].state, "running");
   await assert.rejects(a.create({ name: "unknown", image: "missing:local" }));
   assert.equal((await a.resourceInventory()).references.length, 6);
+});
+
+test("window controls target the main desktop window", async () => {
+  const calls = [];
+  const client = desktopClient({invoke: async (cmd,args) => calls.push([cmd,args])},"native",false);
+  for (const action of ["minimize","toggle_maximize","close","start_dragging"]) await client.windowAction(action);
+  await client.resizeWindow("SouthEast");
+  assert.equal(calls.at(-1)[1].value,"SouthEast");
+  assert.deepEqual(calls.map(([cmd])=>cmd),["minimize","toggle_maximize","close","start_dragging","start_resize_dragging"].map(name=>"plugin:window|"+name));
+  assert.ok(calls.every(([,args])=>args.label==="main"));
 });

@@ -1,3 +1,4 @@
+import { Select } from "./Select";
 import { useRef, useState } from "react";
 import { desktop } from "../inventory";
 import { useWorkspaces } from "../state/Workspaces";
@@ -27,12 +28,12 @@ export function WorkspacePicker() {
       {mode === "manage" ? <>
         {current && data ? <>
           <label className="mt-5 block text-soft">Active workspace
-            <select className="mt-2 block w-full text-ink" value={current.id} disabled={pending}
+            <Select className="mt-2 block w-full text-ink" value={current.id} disabled={pending}
               onChange={e => void run({ kind: "select", id: e.target.value })}>
               {data.items.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
-            </select>
+            </Select>
           </label>
-          <p className="mx-0">Use Overview to group containers. Switching workspaces keeps the same engine connected.</p>
+          <p className="mx-0">Switching workspaces keeps the same engine connected.</p>
           <div className="actions">
             <button disabled={pending} onClick={() => setMode("create")}>New workspace</button>
             <button disabled={pending} onClick={() => setMode("rename")}>Rename</button>

@@ -1,3 +1,4 @@
+import { Select } from "../components/Select";
 import { activity, type Activity } from "../domain/overview";
 import { rowKey } from "../domain/runtimes";
 import { healthPort } from "../domain/containers";
@@ -98,18 +99,18 @@ function Editor({ header, rows, selected, navigate, onResult }: Props) {
       <section className="min-h-[330px] rounded-lg border border-edge bg-panel p-4">
         <div className="flex flex-wrap items-center gap-3 text-soft">
           Service association
-          <select aria-label="Service association" value={service?.origin ?? ""} disabled={pending}
+          <Select aria-label="Service association" value={service?.origin ?? ""} disabled={pending}
             onChange={e => edit(e.target.value ? e.target.value + "/health" : "")}>
             <option value="">Manual URL</option>
             {services.map(s => <option key={s.id + s.origin} value={s.origin}>{s.runtime} · {s.name} · {new URL(s.origin).port || "80"}</option>)}
-          </select>
+          </Select>
           <code className="truncate">{service?.runtime ?? "Manual URL"}</code>
         </div>
         <div className="my-3 flex gap-2">
-          <select className="h-10 text-mint" aria-label="HTTP method" disabled={pending} value={method}
+          <Select className="h-10 text-mint" aria-label="HTTP method" disabled={pending} value={method}
             onChange={e => { choose(e.target.value as Method); if (e.target.value === "HEAD") setFormat("none"); }}>
             {methods.map(m => <option key={m}>{m}</option>)}
-          </select>
+          </Select>
           <input className="h-10 flex-1 font-mono" value={url} disabled={pending} placeholder="http://127.0.0.1:18080/health"
             aria-label="Request URL" autoComplete="off" spellCheck={false} onChange={e => edit(e.target.value)}
             onKeyDown={e => { if (e.key === "Enter") void send(); }} />
@@ -128,13 +129,13 @@ function Editor({ header, rows, selected, navigate, onResult }: Props) {
           {tab === "Auth" && <>
             <h2 className="mb-2">Session authentication</h2>
             <div className="flex flex-wrap gap-2">
-              <select aria-label="Authentication mode" value={auth?.kind ?? "none"} disabled={!origin || demo}
+              <Select aria-label="Authentication mode" value={auth?.kind ?? "none"} disabled={!origin || demo}
                 onChange={e => setAuth(e.target.value === "none" ? null : {
                   kind: e.target.value as Auth["kind"], origin, name: e.target.value === "key" ? "X-API-Key" : "", secret: "",
                 })}>
                 <option value="none">No auth</option><option value="basic">Basic</option>
                 <option value="bearer">Bearer</option><option value="key">API key</option>
-              </select>
+              </Select>
               {auth && auth.kind !== "bearer" && <input aria-label="Username or API key header" autoComplete="off"
                 value={auth.name} placeholder={auth.kind === "basic" ? "Username" : "Header name"}
                 onChange={e => setAuth({ ...auth, name: e.target.value })} />}
@@ -145,10 +146,10 @@ function Editor({ header, rows, selected, navigate, onResult }: Props) {
               "Confirm " + origin + " before sending credentials. Changing origin clears credentials and headers."}</p>
           </>}
           {tab === "Body" && <>
-            <select aria-label="Body format" value={format} disabled={method === "HEAD"}
+            <Select aria-label="Body format" value={format} disabled={method === "HEAD"}
               onChange={e => setFormat(e.target.value as Draft["format"])}>
               <option value="none">No body</option><option value="json">JSON</option><option value="raw">Raw text</option>
-            </select>
+            </Select>
             {format !== "none" && <textarea aria-label="Request body" spellCheck={false} className="mt-2 block h-24 w-full py-2 font-mono"
               value={body} onChange={e => write(e.target.value)} />}
           </>}

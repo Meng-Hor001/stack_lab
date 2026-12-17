@@ -1,11 +1,11 @@
+import { ContainerTools } from "./ContainerTools";
 import type { Action, Container } from "../inventory";
-import { healthPort } from "../domain/containers";
 import { Status } from "./Status";
 
 type Props = {
   row: Container;
   busy: boolean;
-  focus: (next: { host: string; logs: boolean }) => void;
+  focus: () => void;
   show: (action: Action) => void;
   tell: (message: string) => void;
   fail: (message: string) => void;
@@ -20,6 +20,8 @@ export function ContainerDetails({ row, busy, focus, show, tell, fail }: Props) 
         <Status state={row.state} />
         {row.health}
       </div>
+      <ContainerTools key={JSON.stringify([row.runtime?.server, row.runtime?.engine, row.id, row.state, row.started])} row={row} busy={busy}/>
+      {row.startup_issue && <p role="alert" className="text-danger">{row.startup_issue}</p>}
       <dl className="mb-3 grid grid-cols-[112px_minmax(0,1fr)] gap-y-2 border-b border-edge pt-1.5 pb-2.5">
         {row.runtime && <><dt>Runtime</dt><dd>{row.runtime.label}</dd></>}
         {row.compose_project && <><dt>Project</dt><dd>{row.compose_project}</dd></>}
@@ -42,6 +44,9 @@ export function ContainerDetails({ row, busy, focus, show, tell, fail }: Props) 
             <img alt="" src="/icons/copy.svg" />
           </button>
         </dd>
+        <dt>Created</dt><dd>{row.created}</dd>
+        {row.started && !row.started.startsWith("0001") && <><dt>Last start</dt><dd>{row.started}</dd></>}
+        {row.restarts != null && <><dt>Restarts</dt><dd>{row.restarts}</dd></>}
         <dt>Network</dt>
         <dd>{row.networks.join(", ") || "None"}</dd>
         <dt>Mounts</dt>
@@ -50,34 +55,19 @@ export function ContainerDetails({ row, busy, focus, show, tell, fail }: Props) 
       Published port
       {row.ports.map((p, i) => (
         <div key={i}>
-          <button
-            className="mt-1 mb-2 h-[38px] w-full justify-start gap-1 px-2 bg-field [&_code]:text-ink [&_u]:font-mono"
-            disabled={busy || !active || !healthPort(p)}
-            onClick={() => focus({ host: p.host, logs: false })}
+          <div
+            className="mt-1 mb-2 h-[38px] flex items-center w-full justify-start gap-1 px-2 bg-field [&_code]:text-ink [&_u]:font-mono"
           >
             Host <u>{p.host}</u>
             <img alt="" src="/icons/arrow.svg" />
             Container <code>{p.target}</code>
-            <img alt="" src="/icons/external.svg" />
-          </button>
+          </div>
           <code>Bound to {p.ip || "all interfaces"}</code>
         </div>
       ))}
       {!row.ports.length && <p>No published ports</p>}
       <div className="actions flex-wrap [&_button:not(.text-danger)]:text-ink">
-        <button
-          disabled={busy || !active || !row.ports.some(healthPort)}
-          onClick={() =>
-            focus({
-              host: row.ports.find(healthPort)!
-                .host,
-              logs: false,
-            })
-          }
-        >
-          Health check
-        </button>
-        <button disabled={busy} onClick={() => focus({ host: "", logs: true })}>
+        <button disabled={busy} onClick={focus}>
           View logs
         </button>
         {active && (

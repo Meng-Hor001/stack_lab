@@ -44,6 +44,7 @@ impl Lifecycle for Fake {
             id: id.into(),
             name: if self.renamed.get() { "another" } else { "web" }.into(),
             image: "web:local".into(),
+            startup_issue: None,
             compose_project: None,
             compose_service: None,
             state: "running".into(),
@@ -143,6 +144,12 @@ impl InventoryReader for Fake {
         }
         Ok(vec![])
     }
+    fn network_names(&self) -> Result<Vec<String>> {
+        if self.images_failed.get() {
+            return Err("Unavailable".into());
+        }
+        Ok(vec!["dev-net".into()])
+    }
     fn images(&self) -> Result<Vec<String>> {
         if self.images_failed.get() {
             return Err("Images unavailable".into());
@@ -154,6 +161,14 @@ impl InventoryReader for Fake {
 #[test]
 fn empty_inventory_is_valid_but_a_disconnected_read_is_discarded() {
     let session = Session::<Fake>::default();
+    assert_eq!(
+        session
+            .snapshot(Engine::Local)
+            .unwrap()
+            .network_names
+            .unwrap(),
+        ["dev-net"]
+    );
     assert!(session.snapshot(Engine::Local).unwrap().rows.is_empty());
     let client = session.reader(Engine::Local).unwrap();
     client.disconnect_on_read.set(true);
@@ -208,6 +223,7 @@ fn image_failure_does_not_disconnect_container_list() {
     fake.images_failed.set(true);
     let snapshot = session.snapshot(Engine::Local).unwrap();
     assert!(snapshot.images_unavailable);
+    assert!(snapshot.network_names.is_none());
     assert!(snapshot.images.is_empty());
     assert_eq!(snapshot.server, "test-engine");
 }

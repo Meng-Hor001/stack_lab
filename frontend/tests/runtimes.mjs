@@ -43,12 +43,13 @@ test("same ID on two runtimes routes commands to the owning profile with an unmo
     const client = api.runtimeClient(row.runtime.engine);
     await client.change(row,"stop");
     await client.recentLogs(row.id);
+    await client.containerTool(row.id,row.runtime.server,"list","/");
     await client.health(row.id,"http://127.0.0.1:80/health");
     await client.containerStats(row.id);
     await client.create({name:"new",image:"example:1"});
   }
   assert.deepEqual(calls, ["native","local"].flatMap(engine =>
-    ["change_container","recent_logs","health","container_stats","create_container"].map(cmd =>
+    ["change_container","recent_logs","container_tool","health","container_stats","create_container"].map(cmd =>
       [cmd,engine,cmd === "create_container" ? undefined : id])));
 });
 
@@ -78,4 +79,13 @@ test("retired runtime preferences trigger setup without a silent connection", ()
   const win = { navigator:{userAgent:"Linux"}, localStorage:{getItem:()=>"kiri"} };
   assert.equal(engineSession(win,true).firstLaunch,true);
   assert.equal(Object.hasOwn(engines,"kiri"),false);
+});
+
+test("empty runtimes keep network names and unknown scans separate", async () => {
+  const result = await collect(["native","local"], engines, async engine => ({
+    ...snapshot("/run/" + engine), rows: [],
+    network_names: engine === "native" ? ["dev-net"] : null,
+  }));
+  assert.deepEqual(result.sources.map(source => source.network_names), [["dev-net"],null]);
+  assert.deepEqual(result.rows, []);
 });

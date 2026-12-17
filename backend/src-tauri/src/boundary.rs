@@ -26,6 +26,7 @@ fn valid(command: &str, payload: &Value) -> bool {
         "change_container" => &["engine", "id", "name", "action"],
         "manage_stacklab" => &["engine", "start"],
         "recent_logs" | "container_stats" => &["engine", "id"],
+        "container_tool" => &["engine", "id", "server", "operation", "path"],
         "health" => &["engine", "id", "url"],
         "workspace" => &["action"],
         "send_request" => &["draft"],
@@ -76,13 +77,21 @@ fn valid(command: &str, payload: &Value) -> bool {
             }) && serde_json::from_value::<domain::workspace::Action>(args["action"].clone())
                 .is_ok()
         }
+        "container_tool" => {
+            args["server"]
+                .as_str()
+                .is_some_and(|s| !s.is_empty() && s.len() <= 1024)
+                && matches!(
+                    args["operation"].as_str(),
+                    Some("terminal" | "list" | "preview")
+                )
+                && args["path"]
+                    .as_str()
+                    .is_some_and(crate::adapters::tools::valid_path)
+        }
         "create_container" => {
-            args["draft"].as_object().is_some_and(|a| {
-                a.len() <= 4
-                    && a.values().all(|v| {
-                        v.is_null() || v.is_number() || v.as_str().is_some_and(|s| s.len() <= 512)
-                    })
-            }) && serde_json::from_value::<domain::Draft>(args["draft"].clone()).is_ok()
+            args["draft"].to_string().len() <= 32768
+                && serde_json::from_value::<domain::Draft>(args["draft"].clone()).is_ok()
         }
         "send_request" => valid_request(&args["draft"]),
         _ => true,
@@ -148,6 +157,7 @@ fn released(command: &str) -> bool {
             | "workspace"
             | "create_container"
             | "change_container"
+            | "container_tool"
             | "recent_logs"
             | "container_stats"
             | "health"

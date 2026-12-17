@@ -33,6 +33,7 @@ fn main() {
             commands::create_container,
             commands::change_container,
             commands::recent_logs,
+            commands::container_tool,
             commands::health,
             commands::container_stats
         ]))

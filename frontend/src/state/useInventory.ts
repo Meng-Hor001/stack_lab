@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { desktop, allContainers, type Action } from "../inventory";
+import { allContainers, type Action } from "../inventory";
 import { rowKey, type Fleet } from "../domain/runtimes";
 import { commandError } from "../ipc/errors";
 import type { Page } from "../domain/resources";
@@ -12,7 +12,6 @@ export function useInventory(page: Page) {
   const snapshotServer = snapshot?.sources[0]?.server ?? "";
   const server = connected ? snapshotServer : "";
   const failures = snapshot?.failures ?? [];
-  const [autoRefresh, setAutoRefresh] = useState(true);
   const [id, select] = useState(""),
     [q, search] = useState(""),
     [status, filter] = useState("");
@@ -58,24 +57,13 @@ export function useInventory(page: Page) {
   }
   useEffect(() => {
     window.sessionStorage.removeItem("stacklab.setup");
-    if (page !== "Engine Center") void refresh();
   }, []);
   useEffect(() => {
-    if (!desktop || !autoRefresh || busy || modal || menu ||
-        monitor || (page !== "Overview" && page !== "Containers") || (server && error)) return;
-    const sync = () => {
-      if (!document.hidden && !document.querySelector("dialog[open]")) void refresh(id);
-    };
-    const timer = window.setInterval(sync, 5000);
-    window.addEventListener("focus", sync);
-    return () => {
-      window.clearInterval(timer);
-      window.removeEventListener("focus", sync);
-    };
-  }, [autoRefresh, server, busy, modal, menu, monitor, page, error, id]);
+    if (page === "Containers") void refresh();
+  }, [page]);
   return {
     rows, sources, server, failures, time, stale, busy, lock, error, fail, notice, tell,
-    id, select, q, search, status, filter, autoRefresh, setAutoRefresh, refresh,
+    id, select, q, search, status, filter, refresh,
     monitor, setMonitor, menu, toggle, modal, show,
     snapshotServer,
   };

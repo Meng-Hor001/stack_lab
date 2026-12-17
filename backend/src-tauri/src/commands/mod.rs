@@ -132,3 +132,19 @@ pub async fn host_metrics() -> Reply<crate::adapters::host::Metrics> {
 pub async fn check_update() -> Reply<Option<String>> {
     work(crate::adapters::updates::latest).await
 }
+
+#[tauri::command]
+pub async fn container_tool(
+    app: AppHandle,
+    engine: Engine,
+    id: String,
+    server: String,
+    operation: String,
+    path: String,
+) -> Reply<serde_json::Value> {
+    work(move || {
+        let client = app.state::<Session>().reader(engine)?;
+        client.tool(&id, &server, &operation, &path)
+    })
+    .await
+}

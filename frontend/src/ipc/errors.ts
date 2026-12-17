@@ -1,4 +1,4 @@
-const codes = ["cancelled", "outcome_unknown", "busy", "interrupted", "storage", "failure"] as const;
+const codes = ["cancelled", "container_gone", "outcome_unknown", "busy", "interrupted", "storage", "failure"] as const;
 type Code = typeof codes[number];
 
 export class CommandError extends Error {

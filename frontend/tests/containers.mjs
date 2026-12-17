@@ -74,3 +74,27 @@ test("Overview health filter is independent of lifecycle state", async () => {
   assert(!matches({ ...row, health:"healthy" }, "", "unhealthy", "demo"));
   assert(!matches({ ...row, health:"No health check" }, "", "unhealthy", "demo"));
 });
+
+test("named volumes and environment settings reject ambiguous input", async () => {
+  const { advancedOptions, removable } = await import("../src/domain/containers.ts");
+  const config = advancedOptions("NAME=a=b\nMODE=dev","app-data:/data\nsettings:/config:ro");
+  assert.deepEqual(config.environment,["NAME=a=b","MODE=dev"]);
+  assert.equal(config.volumes[1].readonly,true);
+  for (const bad of ["/tmp:/data","cache:/../root","cache:/data:bad","one:/data\ntwo:/data"])
+    assert.throws(() => advancedOptions("",bad));
+  assert.throws(() => advancedOptions("NAME=x\nNAME=y",""));
+  for (const state of ["running","paused","restarting"]) assert(!removable({state}));
+  for (const state of ["created","exited","dead"]) assert(removable({state}));
+  const id = await create({name:"volume-check", image:"postgres:16", host:null, target:null, ...config});
+  const row = (await inventory()).rows.find(r=>r.id===id);
+  assert.match(row.mounts[1], /read-only/);
+  await change(row,"remove");
+});
+
+test("Compose actions separate running and removable members", async () => {
+  const { batchTargets } = await import("../src/domain/containers.ts");
+  const rows = ["running","exited","created","running","exited","exited","exited"].map((state,id)=>({state,id}));
+  assert.deepEqual(batchTargets(rows,"stop").map(r=>r.id), [0,3]);
+  assert.deepEqual(batchTargets(rows,"remove").map(r=>r.id), [1,2,4,5,6]);
+  assert.deepEqual(batchTargets([rows[0]],"remove"), []);
+});
