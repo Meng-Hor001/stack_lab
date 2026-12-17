@@ -1,3 +1,4 @@
+import type { HostMetrics } from "../domain/overview";
 import type { Draft as HttpDraft, Reply as HttpReply } from "../domain/requests";
 import type { Engine } from "../state/engine";
 import type { Action, Container, Draft, EngineReport, HealthResponse, Snapshot } from "../domain/containers";
@@ -31,6 +32,7 @@ export function desktopClient(bridge: ReturnType<typeof desktopBridge>, engine: 
   }
 
   return {
+    hostMetrics: () => call<HostMetrics>("host_metrics"),
     sendRequest: (draft: HttpDraft) => call<HttpReply>("send_request", { draft }),
     cancelRequest: (id: string) => call<boolean>("cancel_request", { id }),
     inventory: () => call<Snapshot>("list_containers", { engine }),

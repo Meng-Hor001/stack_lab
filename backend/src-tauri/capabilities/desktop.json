@@ -1,1 +1,6 @@
-{"identifier":"desktop","windows":["main"],"permissions":[]}
+{
+  "identifier": "desktop",
+  "local": true,
+  "windows": ["main"],
+  "permissions": ["desktop-commands"]
+}

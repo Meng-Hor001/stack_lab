@@ -1,5 +1,6 @@
 mod db;
 mod migrations;
+mod recovery;
 use crate::domain::workspace::{Item, Snapshot, Store};
 use db::Db;
 use std::path::Path;

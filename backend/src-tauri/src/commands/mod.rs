@@ -16,11 +16,13 @@ async fn work<T: Send + 'static>(job: impl FnOnce() -> Result<T> + Send + 'stati
         .map_err(Failure::from)
 }
 fn confirm(app: &AppHandle, title: &str, message: impl Into<String>) -> bool {
+    let started = std::time::Instant::now();
     app.dialog()
         .message(message.into())
         .title(title)
         .buttons(MessageDialogButtons::OkCancel)
         .blocking_show()
+        && started.elapsed() <= std::time::Duration::from_secs(60)
 }
 
 #[tauri::command]
@@ -119,4 +121,9 @@ pub async fn install_runtime(app: AppHandle) -> Reply<()> {
         );
         confirm(&app, "Install StackLab prerequisites", message)
     })).await
+}
+
+#[tauri::command]
+pub async fn host_metrics() -> Reply<crate::adapters::host::Metrics> {
+    work(|| Ok(crate::adapters::host::sample())).await
 }

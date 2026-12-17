@@ -2,7 +2,7 @@ export type Item = { id: string; name: string };
 export type Pin = [string, string];
 export type Snapshot = { active: string; items: Item[]; pins: Pin[] };
 export type Action =
-  | { kind: "list" }
+  | { kind: "list" | "backup" | "restore" }
   | { kind: "create"; name: string }
   | { kind: "rename"; id: string; name: string }
   | { kind: "select" | "delete"; id: string }

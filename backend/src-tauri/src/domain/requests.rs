@@ -31,6 +31,7 @@ pub struct Request {
     pub headers: Vec<(String, String)>,
     pub body: Option<String>,
     pub approval: Option<String>,
+    pub sensitive: Vec<String>,
 }
 #[derive(Serialize)]
 pub struct Response {
@@ -123,9 +124,13 @@ impl Draft {
         }
         let mut headers = self.headers;
         if headers.len() > 64
-            || headers
-                .iter()
-                .any(|(k, v)| !valid_header(k, v) || k.eq_ignore_ascii_case("x-api-key"))
+            || headers.iter().any(|(k, v)| {
+                !valid_header(k, v)
+                    || matches!(
+                        k.to_ascii_lowercase().replace('_', "-").as_str(),
+                        "x-api-key" | "api-key" | "apikey" | "x-auth-token" | "x-access-token"
+                    )
+            })
         {
             return Err("Invalid or reserved header. Use Auth for credentials.".into());
         }
@@ -162,6 +167,7 @@ impl Draft {
         };
         let origin = url.origin().ascii_serialization();
         let mut approval = None;
+        let mut sensitive = Vec::new();
         if let Some(auth) = self.auth {
             let local = match url.host() {
                 Some(Host::Ipv4(ip)) => ip.is_loopback(),
@@ -186,6 +192,7 @@ impl Draft {
             {
                 return Err("Enter valid session credentials.".into());
             }
+            sensitive.push(auth.secret.clone());
             let (key, value) = match auth.kind.as_str() {
                 "basic" if !auth.name.contains(':') => (
                     "Authorization".to_owned(),
@@ -204,6 +211,9 @@ impl Draft {
             if headers.iter().any(|(k, _)| k.eq_ignore_ascii_case(&key)) {
                 return Err("Remove the duplicate authentication header.".into());
             }
+            if let Some(encoded) = value.strip_prefix("Basic ") {
+                sensitive.push(encoded.to_owned());
+            }
             headers.push((key, value));
             approval = Some(origin);
         }
@@ -221,6 +231,92 @@ impl Draft {
             headers,
             body,
             approval,
+            sensitive,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn draft() -> Draft {
+        Draft {
+            id: uuid::Uuid::new_v4().to_string(),
+            method: "POST".into(),
+            url: "http://127.0.0.1:18080/orders?tag=old%20value".into(),
+            params: vec![("tag".into(), "a b".into()), ("tag".into(), "a&b".into())],
+            headers: vec![],
+            format: "json".into(),
+            body: r#"{"count":3}"#.into(),
+            auth: None,
+        }
+    }
+    #[test]
+    fn preserves_query_order_and_validates_json() {
+        let req = draft().validate().unwrap();
+        assert!(req.url.ends_with("?tag=old%20value&tag=a+b&tag=a%26b"));
+        assert_eq!(req.headers[0].1, "application/json");
+        let mut bad = draft();
+        bad.body = "{".into();
+        assert!(bad.validate().is_err());
+    }
+    #[test]
+    fn rejects_unsafe_targets_and_transport_overrides() {
+        for url in [
+            "file:///tmp/test",
+            "http://user:pass@localhost",
+            "http://127.0.0.1:80/#foo",
+            "ftp://localhost",
+            "https://localhost\n",
+        ] {
+            let mut d = draft();
+            d.url = url.into();
+            assert!(d.validate().is_err());
+        }
+        for name in [
+            "Content-Length",
+            "HOST",
+            "transfer-Encoding",
+            "cookie",
+            "Authorization",
+            "proxy-authORIZATION",
+            "@file",
+            "connection",
+        ] {
+            let mut d = draft();
+            d.headers.push((name.into(), "1".into()));
+            assert!(d.validate().is_err());
+        }
+        let mut d = draft();
+        d.headers.push(("Test".into(), "ok\r\nOther: value".into()));
+        assert!(d.validate().is_err());
+    }
+    #[test]
+    fn authentication_bound_to_origin() {
+        for (kind, name, expected) in [
+            ("basic", "user", "Basic dXNlcjpwYXNz"),
+            ("key", "X-API-Key", "pass"),
+            ("bearer", "", "Bearer pass"),
+        ] {
+            for (url, allowed) in [
+                ("http://127.0.0.1:18080/health", true),
+                ("http://127.0.0.1:18081/health", false),
+                ("https://127.0.0.1:18080/health", false),
+            ] {
+                let mut d = draft();
+                d.url = url.into();
+                d.auth = Some(Auth {
+                    kind: kind.into(),
+                    origin: "http://127.0.0.1:18080".into(),
+                    name: name.into(),
+                    secret: "pass".into(),
+                });
+                let req = d.validate();
+                assert_eq!(req.is_ok(), allowed);
+                if let Ok(req) = req {
+                    assert_eq!(req.headers.last().unwrap().1, expected);
+                }
+            }
+        }
     }
 }

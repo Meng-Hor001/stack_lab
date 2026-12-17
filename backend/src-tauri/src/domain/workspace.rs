@@ -2,6 +2,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
 pub enum Action {
+    Backup,
+    Restore,
     List,
     Create {
         name: String,

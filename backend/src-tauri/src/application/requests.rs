@@ -56,11 +56,53 @@ impl Ticket {
         transport: impl FnOnce(Request, &AtomicBool) -> Result<Response>,
     ) -> Result<Response> {
         let req = draft.validate()?;
-        if req.approval.as_ref().is_some_and(|origin| !confirm(origin))
+        let started = std::time::Instant::now();
+        if self.flag.load(Ordering::Acquire)
+            || req.approval.as_ref().is_some_and(|origin| !confirm(origin))
+            || started.elapsed() > std::time::Duration::from_secs(60)
             || self.flag.load(Ordering::Acquire)
         {
             return Err(CANCELLED.into());
         }
         transport(req, &self.flag)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn cancellation_is_scoped_and_releases_slot() {
+        let pending = Arc::new(Pending::default());
+        let id = uuid::Uuid::new_v4().to_string();
+        let ticket = pending.start(&id).unwrap();
+        assert!(pending.start(&id).is_err());
+        assert!(!pending.cancel("other"));
+        assert!(pending.cancel(&id));
+        let draft=serde_json::from_value(serde_json::json!({"id":id,"url":"http://localhost","method":"GET","params":[],"headers":[],"body":"","format":"none"})).unwrap();
+        let result = ticket.send(
+            draft,
+            |_| panic!(),
+            |_, _| panic!("cancelled request reached transport"),
+        );
+        assert_eq!(result.err().as_deref(), Some(CANCELLED));
+        drop(ticket);
+        assert!(pending.start(&id).is_ok());
+    }
+    #[test]
+    fn declined_origin_never_invokes_transport() {
+        let pending = Arc::new(Pending::default());
+        let id = uuid::Uuid::new_v4().to_string();
+        let ticket = pending.start(&id).unwrap();
+        let draft=serde_json::from_value(serde_json::json!({"id":id,"url":"https://example.test","method":"GET","params":[],"headers":[],"body":"","format":"none","auth":{"kind":"bearer","name":"","secret":"dummy","origin":"https://example.test"}})).unwrap();
+        let result = ticket.send(
+            draft,
+            |origin| {
+                assert_eq!(origin, "https://example.test");
+                false
+            },
+            |_, _| panic!("unapproved request reached transport"),
+        );
+        assert_eq!(result.err().as_deref(), Some(CANCELLED));
     }
 }

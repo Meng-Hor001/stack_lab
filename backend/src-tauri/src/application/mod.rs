@@ -63,11 +63,17 @@ impl<C: Provider + InventoryReader> Session<C> {
 impl<C: Provider + Monitoring> Session<C> {
     pub fn logs(&self, engine: Engine, id: &str) -> Result<Vec<String>> {
         check_id(id)?;
-        self.reader(engine)?.logs(id)
+        let client = self.reader(engine)?;
+        let result = client.logs(id)?;
+        client.verify()?;
+        Ok(result)
     }
     pub fn stats(&self, engine: Engine, id: &str) -> Result<C::Sample> {
         check_id(id)?;
-        self.reader(engine)?.stats(id)
+        let client = self.reader(engine)?;
+        let result = client.stats(id)?;
+        client.verify()?;
+        Ok(result)
     }
     pub fn resources(&self, engine: Engine) -> Result<C::Resources> {
         self.reader(engine)?.resources()

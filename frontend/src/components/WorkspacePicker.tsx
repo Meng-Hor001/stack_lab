@@ -4,12 +4,18 @@ import { useWorkspaces } from "../state/Workspaces";
 
 export function WorkspacePicker() {
   const { current, data, run, pending, error, clear } = useWorkspaces();
+  const [notice, notify] = useState("");
+  async function maintain(kind: "restore" | "backup") {
+    notify("");
+    if (await run({ kind })) notify(kind === "restore" ?
+      "Recovery finished. Existing IDs and names were kept." : "Local backup verified.");
+  }
   const dialog = useRef<HTMLDialogElement>(null);
   const [mode, setMode] = useState<"manage" | "create" | "rename" | "delete">("manage");
   const title = { manage: "Workspaces", create: "Create workspace", rename: "Rename workspace", delete: "Delete workspace" }[mode];
   return <>
     <button className="plain shrink-0 max-w-44" aria-label="Manage workspaces" title={current?.name}
-      onClick={() => { setMode("manage"); if (current) clear(); dialog.current?.showModal(); }}>
+      onClick={() => { setMode("manage"); notify(""); if (current) clear(); dialog.current?.showModal(); }}>
       <b className="truncate">{current?.name ?? "Workspaces"}</b>
       <img src="/icons/chevron.svg" alt="" />
     </button>
@@ -33,6 +39,15 @@ export function WorkspacePicker() {
             <button className="text-danger" disabled={pending || data.items.length === 1}
               onClick={() => setMode("delete")}>Delete</button>
           </div>
+          {desktop && <div className="mt-5 border-t border-edge pt-3">
+            <h2>Local backup</h2>
+            <p className="mx-0 text-sm">Save workspace names and references on this computer. Recovery adds missing workspaces only.</p>
+            <div className="flex gap-2">
+              <button disabled={pending} onClick={() => void maintain("backup")}>Back up</button>
+              <button disabled={pending} onClick={() => void maintain("restore")}>Recover missing</button>
+            </div>
+            {notice && !error && <p role="status" className="mx-0 text-mint">{notice}</p>}
+          </div>}
         </> : <button disabled={pending} onClick={() => void run({ kind: "list" })}>{pending ? "Loading…" : "Retry"}</button>}
         <button disabled={pending} className="primary mt-6 ml-auto" onClick={() => dialog.current?.close()}>Done</button>
       </> : current && <form key={mode} onSubmit={async e => {

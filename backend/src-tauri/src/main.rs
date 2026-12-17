@@ -1,5 +1,6 @@
 mod adapters;
 mod application;
+mod boundary;
 mod commands;
 mod domain;
 
@@ -10,8 +11,16 @@ fn main() {
         ))
         .manage(application::Session::<adapters::Docker>::default())
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![
+        .plugin(
+            tauri::plugin::Builder::<tauri::Wry>::new("navigation")
+                .on_navigation(|view, url| {
+                    view.label() == "main" && boundary::local(url, tauri::is_dev())
+                })
+                .build(),
+        )
+        .invoke_handler(boundary::guard(tauri::generate_handler![
             commands::list_containers,
+            commands::host_metrics,
             commands::requests::send_request,
             commands::requests::cancel_request,
             commands::workspace::workspace,
@@ -25,7 +34,7 @@ fn main() {
             commands::recent_logs,
             commands::health,
             commands::container_stats
-        ])
+        ]))
         .run(tauri::generate_context!())
         .expect("StackLab failed to start");
 }
