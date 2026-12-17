@@ -88,8 +88,8 @@ the two Rust targets, runs tests, builds a universal app, checks both
 architectures and verifies the signature and disk image. Find the result
 in `dist/StackLab-mac-universal.dmg` alongside its SHA-256 checksum.
 
-Alternatively, push the complete source including Cargo.lock to the
-`macos-build` branch. Under GitHub Actions → Desktop builds → macos,
+For a hosted build, push to `Main` or run **Desktop builds** manually.
+Under GitHub Actions → Desktop builds → macos,
 download the StackLab-mac-universal artifact. The workflow can also run
 manually when it is present on the default branch.
 
@@ -107,7 +107,7 @@ leaves the CLI context unchanged.
 
 Run `pnpm bundle --bundles appimage` on Linux, `pnpm build:mac`
 on macOS or `pnpm bundle --bundles nsis` on Windows. The Desktop builds
-workflow runs these jobs on pull requests and manual dispatch. Successful
+workflow runs on pushes to `Main`, pull requests and manual dispatch. Successful
 jobs upload test builds from `target/release/bundle`. Test each on its
 target OS before distributing it. Only the Linux app includes the Arch
 package setup flow. The AppImage does not embed Podman.

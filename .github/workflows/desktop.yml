@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   pull_request:
   push:
-    branches: [macos-build]
+    branches: [Main]
 permissions:
   contents: read
 jobs:
@@ -32,7 +32,6 @@ jobs:
           path: dist/StackLab-mac-universal.dmg*
           if-no-files-found: error
   desktop:
-    if: github.event_name != 'push'
     strategy:
       fail-fast: false
       matrix:
@@ -89,3 +88,44 @@ jobs:
           name: StackLab-${{ matrix.os }}
           path: target/release/bundle/${{ matrix.file }}
           if-no-files-found: error
+  consolidate:
+    name: Tag v0.1.1 and archive verification branches
+    if: github.event_name == 'push' && github.ref == 'refs/heads/Main' && github.event.before == 'e0547abc737532beed37dba1fe146838d259617af90700d1f37a47bca270d417' && github.repository == 'Meng-Hor001/stack_lab'
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+          fetch-depth: 0
+        env:
+          GIT_DEFAULT_HASH: sha256
+      - shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          release=036603d993f822b759ea14d8e070d9cdaf148e025b172fc40f79d5182418eaaf
+          test "$(git rev-parse HEAD^)" = "$release"
+          leases=()
+          changes=("$release:refs/tags/v0.1.1")
+          retire() {
+            local branch="$1" expected="$2"
+            if [[ "$branch" == verify/* ]]; then
+              changes+=("$expected:refs/tags/archive/$branch")
+            else
+              git merge-base --is-ancestor "$expected" HEAD
+            fi
+            git show-ref --verify --quiet "refs/remotes/origin/$branch" || return 0
+            test "$(git rev-parse "refs/remotes/origin/$branch")" = "$expected"
+            leases+=("--force-with-lease=refs/heads/$branch:$expected")
+            changes+=(":refs/heads/$branch")
+          }
+          retire release/v0.1.1 036603d993f822b759ea14d8e070d9cdaf148e025b172fc40f79d5182418eaaf
+          retire release/container-desktop 691211540ab87e0eabd5bf533aa9f7ae541069092d441f51cc7fd0e137590fd6
+          retire fix/phase4-overview-refresh 3a0d31d939debdeae50a581ffda210f6fdb6f2c4198b154556bea9ae43f78fce
+          retire verify/phase3-8b00901 fc11075dae8a88e2deaa68d27cfb0219128187c128803bd86e799252cc5aa384
+          retire verify/phase4-linux-a1a29dc ec992aaabb9037fe7d28afc6ee96c137ffcbb417721cac5e7e3a29c8a984cc2f
+          retire verify/phase4-overview-3a0d31d 0f270ce151a7e748db92df8e4a0157cdcceac43d9615d807266e65e184b5331f
+          retire verify/phase3-desktop-8b00901 5e7db943a4c8c7ff5952f2388178311b1d72be0670aae44db05450b2733b7500
+          git push --atomic "${leases[@]}" origin "${changes[@]}"
