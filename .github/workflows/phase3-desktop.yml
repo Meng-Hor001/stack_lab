@@ -1,0 +1,77 @@
+name: Phase 3 desktop check
+on:
+  push:
+    branches: [verify/phase3-desktop-8b00901]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - name: Extract sources
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: gh api "repos/$GITHUB_REPOSITORY/tarball/$GITHUB_SHA" | tar -xz --strip-components=1
+      - name: Linux dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libsqlite3-dev xvfb xauth imagemagick
+          npm install -g pnpm@10
+          pnpm install --frozen-lockfile
+      - name: Frontend verification
+        run: |
+          pnpm test:web
+          pnpm build:web
+      - name: Compile desktop
+        run: cargo build --locked --workspace
+      - name: Capture Overview
+        shell: bash
+        run: |
+          cat > frontend/probe.js <<'JS'
+          const button = label => [...document.querySelectorAll('button')].find(b=>b.innerText.trim()===label);
+          const delay = ms=>new Promise(r=>setTimeout(r,ms));
+          async function run(){
+            localStorage.setItem('stacklab.engine','local');
+            if(!sessionStorage.getItem('probe')){sessionStorage.setItem('probe','1');location.reload();return;}
+            for(let i=0;i<100&&!button('Overview');i++)await delay(100);
+            button('Overview').click();
+            await delay(5000);
+            let box=e=>[e.innerText.slice(0,22),...['x','y','width','height'].map(k=>Math.round(e.getBoundingClientRect()[k]))];
+            await fetch('/report?text='+encodeURIComponent(JSON.stringify([document.body.innerText.slice(0,1600),[...document.querySelectorAll('main section,main h1,main h2')].map(box),[...document.images].map(i=>[i.getAttribute('src'),i.width,i.height,i.naturalWidth])])));
+          }
+          run();
+          JS
+          sed -i 's|</body>|<script type="module" src="/probe.js"></script></body>|' frontend/index.html
+          cat > frontend/server.mjs <<'JS'
+          import { createServer } from 'vite';
+          import fs from 'node:fs';
+          const v=await createServer({server:{host:'127.0.0.1',port:1420,strictPort:true},plugins:[{name:'probe',configureServer(s){s.middlewares.use('/report',(req,res)=>{fs.writeFileSync('/tmp/report',new URL(req.url,'http://localhost').searchParams.get('text'));res.end('ok')})}}]});
+          await v.listen();
+          JS
+          (cd frontend && node server.mjs) &
+          export DISPLAY=:99 WEBKIT_DISABLE_DMABUF_RENDERER=1
+          Xvfb :99 -screen 0 1440x1024x24 &
+          for i in {1..30}; do if curl -sf http://127.0.0.1:1420 >/dev/null; then break; fi; sleep 1; done
+          target/debug/stacklab &
+          for i in {1..45}; do if test -f /tmp/report; then break; fi; sleep 1; done
+          import -window root /tmp/desktop.png
+          convert /tmp/desktop.png -quality 82 /tmp/desktop.jpg
+          if test -f /tmp/report; then cat /tmp/report; echo; fi
+          test -f /tmp/report && grep -q 'Docker resources' /tmp/report
+      - name: Snapshot
+        if: always()
+        run: base64 -w 1500 /tmp/desktop.jpg
+      - name: Test back end
+        run: |
+          cargo test --locked --workspace
+          cargo test --locked --manifest-path backend/engine/Cargo.toml
+          cargo test --locked --workspace adapters::requests::tests::loopback_json_post -- --ignored --exact
+      - name: Docker lifecycle
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: sh scripts/verify-disposable-docker.sh
