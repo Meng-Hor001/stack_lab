@@ -4,39 +4,17 @@ on:
     branches: [verify/phase4-linux-a1a29dc]
 permissions:
   contents: read
+  actions: read
 jobs:
-  package:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    steps:
-      - name: Build verified Main
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh api "repos/$GITHUB_REPOSITORY/tarball/a1a29dcfdc3386d7aac59da06047b4909e8f02716c7b0ec9f895c53dfc32906c" | tar xz --strip-components=1
-          sudo apt-get update -qq
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libsqlite3-dev patchelf libfuse2t64
-          npm install -g pnpm@10
-          pnpm install --frozen-lockfile
-          pnpm engine:package
-          pnpm bundle --bundles appimage
-          mkdir out
-          cp target/release/bundle/appimage/*.AppImage backend/engine/target/release/*.tar.gz out/
-          cd out
-          sha256sum * | tee SHA256SUMS
-      - uses: actions/upload-artifact@v4
-        with:
-          name: linux-preflight
-          path: out/
-          retention-days: 7
   smoke:
-    needs: package
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
       - uses: actions/download-artifact@v4
         with:
           name: linux-preflight
+          run-id: 49991893335
+          github-token: ${{ github.token }}
       - name: Test downloaded packages
         run: |
           sha256sum -c SHA256SUMS
@@ -56,25 +34,31 @@ jobs:
             sleep 7
           }
           capture() {
-            import -window root -quality 80 "$1.jpg"
+            import -window root -resize 870 -quality 82 "$1.jpg"
             echo "PHOTO $1"
             base64 -w 1500 "$1.jpg"
             echo ENDIMAGE
           }
           launch
-          xdotool mousemove 480 26 click 1 sleep 1 key Home Down Return
+          xdotool mousemove 480 570 click 1 sleep 1 mousemove 970 733 click 1
           sleep 7
           xdotool mousemove 80 130 click 1
           sleep 5
           capture connected
           xdotool windowunmap "$win"
-          kill "$pid" || true
+          pkill -x stacklab || true
+          wait "$pid" || true
           sleep 4
           launch
           xdotool mousemove 80 130 click 1
           sleep 5
           capture restart
           docker rm -f stacklab-preview
+          sudo systemctl stop docker.socket docker.service
+          sleep 3
+          xdotool mousemove 1360 26 click 1
+          sleep 7
+          capture disconnected
           engine=stacklab-linux-x86_64/stacklab-engine
           "$engine" doctor
           "$engine" start
