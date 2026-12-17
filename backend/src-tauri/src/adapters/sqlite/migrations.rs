@@ -11,7 +11,7 @@ fn version(db: &Db) -> Result<usize, String> {
         .and_then(|v| v.parse().ok())
         .ok_or_else(|| "Invalid workspace schema version.".into())
 }
-fn validate(db: &Db, expected: usize) -> Result<(), String> {
+pub(super) fn validate(db: &Db, expected: usize) -> Result<(), String> {
     let selected = db.run(
         "SELECT w.id, w.name FROM selection s JOIN workspaces w ON w.id=s.workspace_id WHERE s.slot=1",
         &[],

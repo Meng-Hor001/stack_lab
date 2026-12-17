@@ -1,0 +1,37 @@
+name: Phase 3 integration
+on:
+  push:
+    branches: [verify/phase3-8b00901]
+permissions:
+  contents: read
+jobs:
+  integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      RUNNER_ENVIRONMENT: ${{ runner.environment }}
+    steps:
+      - name: Extract exact source revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api "repos/$GITHUB_REPOSITORY/tarball/$GITHUB_SHA" | tar -xz --strip-components=1
+        shell: bash
+      - name: Install Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libsqlite3-dev
+      - name: Compile tests
+        id: build
+        run: cargo test --workspace --locked --no-run
+      - name: HTTP loopback
+        shell: bash
+        run: |
+          cargo test --locked --workspace adapters::requests::tests::loopback_json_post -- --ignored --exact | tee "$RUNNER_TEMP/http.log"
+          grep -F 'test adapters::requests::tests::loopback_json_post ... ok' "$RUNNER_TEMP/http.log"
+      - name: Docker lifecycle
+        if: always() && steps.build.outcome == 'success' && !cancelled()
+        shell: bash
+        run: |
+          sh scripts/verify-disposable-docker.sh | tee "$RUNNER_TEMP/docker.log"
+          grep -F 'test adapters::live::container_lifecycle ... ok' "$RUNNER_TEMP/docker.log"

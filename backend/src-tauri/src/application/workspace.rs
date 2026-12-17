@@ -24,6 +24,9 @@ pub fn apply(store: impl Store, action: Action) -> Result<Snapshot, String> {
         Ok(())
     };
     match action {
+        Action::Backup | Action::Restore => {
+            return Err("Workspace maintenance requires native confirmation.".into())
+        }
         Action::List => {}
         Action::Create { name } => {
             validate(name.trim(), "")?;

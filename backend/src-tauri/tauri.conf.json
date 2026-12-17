@@ -13,7 +13,7 @@
       { "title": "StackLab", "width": 1440, "height": 900, "minWidth": 720 }
     ],
     "security": {
-      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'"
+      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'"
     }
   },
   "bundle": { "active": true, "icon": ["icons/icon.png"] }

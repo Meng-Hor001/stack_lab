@@ -88,9 +88,12 @@ pub fn send(req: Request, cancel: &AtomicBool) -> Result<Response> {
     let mut stdin = child.stdin.take().ok_or("HTTP input unavailable.")?;
     let stdout = child.stdout.take().ok_or("HTTP output unavailable.")?;
     let writer = thread::spawn(move || stdin.write_all(input.as_bytes()));
+    let overflow = std::sync::Arc::new(AtomicBool::new(false));
+    let signal = overflow.clone();
     let reader = thread::spawn(move || {
         let mut bytes = Vec::new();
         stdout.take(MAX as u64).read_to_end(&mut bytes)?;
+        signal.store(bytes.len() == MAX, Ordering::Release);
         Ok::<_, std::io::Error>(bytes)
     });
     let status = loop {
@@ -99,11 +102,8 @@ pub fn send(req: Request, cancel: &AtomicBool) -> Result<Response> {
         }
         match child.try_wait() {
             Ok(Some(status)) => break Some(status),
-            Ok(None) if !reader.is_finished() => thread::sleep(Duration::from_millis(15)),
-            Ok(None) => {
-                thread::sleep(Duration::from_millis(10));
-                break child.try_wait().ok().flatten();
-            }
+            Ok(None) if overflow.load(Ordering::Acquire) => break None,
+            Ok(None) => thread::sleep(Duration::from_millis(15)),
             Err(_) => break None,
         }
     };
@@ -134,7 +134,29 @@ pub fn send(req: Request, cancel: &AtomicBool) -> Result<Response> {
             _ => return Err("HTTP request failed. Check the address and service.".into()),
         }
     }
-    parse(req.url, &output, start.elapsed().as_millis())
+    let mut response = parse(req.url, &output, start.elapsed().as_millis())?;
+    mask_echoes(&mut response, &req.sensitive);
+    Ok(response)
+}
+
+fn mask_echoes(response: &mut Response, secrets: &[String]) {
+    for secret in secrets.iter().filter(|s| !s.is_empty()) {
+        if response.body.contains(secret) {
+            response.body = "[response contains session credentials]".into();
+            response.bytes = response.body.len();
+        }
+        if response.url.contains(secret) {
+            response.url = "[redacted]".into();
+        }
+        for (name, value) in &mut response.headers {
+            if name.contains(secret) {
+                *name = "[redacted]".into();
+            }
+            if value.contains(secret) {
+                *value = "[redacted]".into();
+            }
+        }
+    }
 }
 
 fn parse(url: String, bytes: &[u8], ms: u128) -> Result<Response> {
@@ -161,9 +183,19 @@ fn parse(url: String, bytes: &[u8], ms: u128) -> Result<Response> {
             .iter()
             .map(|h| {
                 let key = h.name.to_ascii_lowercase();
-                let value = if ["cookie", "authorization", "api-key", "secret", "token"]
-                    .iter()
-                    .any(|s| key.contains(s))
+                let value = if [
+                    "cookie",
+                    "authorization",
+                    "api-key",
+                    "api_key",
+                    "apikey",
+                    "secret",
+                    "token",
+                    "password",
+                    "session",
+                ]
+                .iter()
+                .any(|s| key.contains(s))
                 {
                     "[redacted]".into()
                 } else {
@@ -193,5 +225,92 @@ fn parse(url: String, bytes: &[u8], ms: u128) -> Result<Response> {
             binary: text.is_none(),
             truncated,
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn response_does_not_echo_session_auth() {
+        let mut response = parse(
+            "http://localhost/?test=fixture-key".into(),
+            b"HTTP/1.1 200 OK\r\nCustom: fixture-key\r\n\r\nfixture-key",
+            1,
+        )
+        .unwrap();
+        mask_echoes(&mut response, &["fixture-key".into()]);
+        assert!(!serde_json::to_string(&response)
+            .unwrap()
+            .contains("fixture-key"));
+    }
+    #[test]
+    fn configuration_quotes_multiline_text() {
+        let mut cfg = String::new();
+        option(&mut cfg, "data-raw", "@example\"\nurl = \"other\\path");
+        assert_eq!(cfg.lines().count(), 1);
+        assert_eq!(
+            cfg,
+            "data-raw = \"@example\\\"\\nurl = \\\"other\\\\path\"\n"
+        );
+    }
+    #[test]
+    fn response_preserves_http_errors_and_masks_cookies() {
+        let response=parse("http://localhost/".into(),b"HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 404 Not Found\r\nSet-Cookie: dummy\r\n\r\nmissing",2).unwrap();
+        assert_eq!(response.status, 404);
+        assert_eq!(response.body, "missing");
+        assert_eq!(response.headers[0].1, "[redacted]");
+    }
+    #[test]
+    fn bounded_response_with_split_character_and_binary() {
+        let mut raw = b"HTTP/1.1 200 OK\r\n\r\n".to_vec();
+        raw.extend(vec![b'a'; LIMIT - 1]);
+        raw.extend("界".as_bytes());
+        let response = parse("test".into(), &raw, 1).unwrap();
+        assert!(response.truncated);
+        assert_eq!(response.bytes, LIMIT - 1);
+        let binary = parse("test".into(), b"HTTP/1.1 200 OK\r\n\r\n\xff\x00", 1).unwrap();
+        assert!(binary.binary);
+        assert_eq!(binary.bytes, 0);
+    }
+    #[test]
+    #[ignore = "requires permission to bind a disposable loopback socket"]
+    fn loopback_json_post() {
+        use std::net::TcpListener;
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/echo?t=1&t=2", listener.local_addr().unwrap());
+        let fixture = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(3)))
+                .unwrap();
+            let mut data = Vec::new();
+            let mut buf = [0; 2048];
+            while !data.ends_with(b"{\"ok\":true}") {
+                let count = stream.read(&mut buf).unwrap();
+                assert!(count > 0);
+                data.extend_from_slice(&buf[..count]);
+            }
+            stream
+                .write_all(
+                    b"HTTP/1.1 404 Not Found\r\nContent-Length: 4\r\nConnection: close\r\n\r\ntest",
+                )
+                .unwrap();
+            String::from_utf8(data).unwrap()
+        });
+        let req = Request {
+            url,
+            method: "POST".into(),
+            headers: vec![("Content-Type".into(), "application/json".into())],
+            body: Some("{\"ok\":true}".into()),
+            approval: None,
+            sensitive: vec![],
+        };
+        let result = send(req, &AtomicBool::new(false)).unwrap();
+        assert_eq!(result.status, 404);
+        assert_eq!(result.body, "test");
+        let wire = fixture.join().unwrap();
+        assert!(wire.starts_with("POST /echo?t=1&t=2 HTTP/1.1"));
+        assert!(wire.contains("Content-Type: application/json"));
     }
 }

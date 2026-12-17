@@ -1,5 +1,6 @@
 pub mod api;
 pub mod engine;
+pub mod host;
 mod ports;
 pub mod requests;
 pub mod sqlite;
@@ -139,15 +140,28 @@ fn execute_input(
             .join()
             .map_err(|_| "Log reader failed.")?
             .map_err(|_| "Cannot read log stream.")?;
+        if buf.len().saturating_add(other.len()) > LIMIT as usize {
+            return Err("Docker output exceeded 4 MiB.".into());
+        }
         let stdout = String::from_utf8_lossy(&buf);
         let stderr = String::from_utf8_lossy(&other);
         let mut lines: Vec<_> = stdout
             .lines()
+            .rev()
+            .take(200)
             .map(|l| format!("{l} [stdout]"))
-            .chain(stderr.lines().map(|l| format!("{l} [stderr]")))
+            .chain(
+                stderr
+                    .lines()
+                    .rev()
+                    .take(200)
+                    .map(|l| format!("{l} [stderr]")),
+            )
             .collect();
         lines.sort();
-        buf = lines.join("\n").into_bytes();
+        buf = lines[lines.len().saturating_sub(200)..]
+            .join("\n")
+            .into_bytes();
     }
     if buf.len() > LIMIT as usize {
         return Err("Docker output exceeded 4 MiB.".into());
@@ -198,7 +212,11 @@ impl Docker {
 }
 
 fn clean(line: &str) -> String {
-    let lower = line.to_ascii_lowercase();
+    let lower = line
+        .chars()
+        .filter(|c| !c.is_control())
+        .collect::<String>()
+        .to_ascii_lowercase();
     if [
         "authorization",
         "token",
@@ -206,6 +224,16 @@ fn clean(line: &str) -> String {
         "password",
         "secret",
         "api_key",
+        "apikey",
+        "api key",
+        "passwd",
+        "passphrase",
+        "access_key",
+        "x-auth",
+        "sessionid",
+        "session_id",
+        "basic ",
+        "credential",
         "api-key",
         "bearer ",
         "private key",
@@ -269,7 +297,17 @@ pub fn probe(url: &str) -> Result<Response> {
 }
 #[test]
 fn redact() {
-    assert!(!clean("Authorization: Bearer xyz").contains("xyz"));
+    for key in [
+        "Authorization: Bearer",
+        "Access_Key",
+        "APIKey",
+        "passphrase",
+        "Pass\tword",
+        "Cookie",
+        "GET /?token=",
+    ] {
+        assert!(!clean(&format!("{key} DUMMY_339")).contains("DUMMY_339"));
+    }
     assert!(clean(&"a".repeat(3000)).ends_with("[truncated]"));
 }
 
@@ -329,4 +367,15 @@ mod live {
         }
         Ok(())
     }
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn timed_out_command_reports_uncertain_result() {
+    let mut command = Command::new("/bin/sleep");
+    command.arg("1");
+    assert_eq!(
+        execute(command, false, Duration::from_millis(10)).unwrap_err(),
+        UNCERTAIN
+    );
 }
