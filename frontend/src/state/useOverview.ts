@@ -1,29 +1,14 @@
 import { useEffect, useState } from "react";
-import { demo, desktop, hostMetrics, resourceInventory } from "../inventory";
+import { demo, desktop, dockerDesktop, hostMetrics } from "../inventory";
 import { sample } from "../demo/overview";
 import type { HostMetrics } from "../domain/overview";
-import type { Resources } from "../domain/resources";
-import { commandError } from "../ipc/errors";
 
-export function useOverview(server: string, busy: boolean, revision: string) {
+export function useOverview() {
   const [metrics, setMetrics] = useState<HostMetrics | undefined>(demo ? sample : undefined);
-  const [resources, setResources] = useState<Resources>();
-  const [issue, report] = useState("");
+  const [history, update] = useState<HostMetrics[]>([]);
   const [sampled, stamp] = useState("");
   useEffect(() => {
-    if (!server || busy) return;
-    let active = true;
-    report("");
-    resourceInventory().then(data => {
-      if (!active) return;
-      if (data.server !== server) { report("Engine identity changed. Refresh inventory."); return; }
-      setResources(data);
-    }, error => { if (active) report(commandError(error).message); });
-    return () => { active = false; };
-  }, [server, busy, revision]);
-
-  useEffect(() => {
-    if (!desktop) return;
+    if (!desktop || dockerDesktop) return;
     let active = true;
     let timer: number;
     async function poll() {
@@ -32,15 +17,20 @@ export function useOverview(server: string, busy: boolean, revision: string) {
           const data = await hostMetrics();
           if (!active) return;
           setMetrics(data);
-          stamp(new Date().toISOString().slice(11, 19) + " UTC");
+          update(old => [...old.slice(-19), data]);
+          stamp(new Date().toLocaleTimeString());
         } catch {
-          if (active) { setMetrics(undefined); stamp(""); }
+          if (active) { setMetrics(undefined); update([]); stamp(""); }
         }
+      } else if (active) {
+        update([]);
+        setMetrics(undefined);
+        stamp("");
       }
       if (active) timer = window.setTimeout(poll, 3000);
     }
     void poll();
     return () => { active = false; window.clearTimeout(timer); };
-  }, [revision]);
-  return { metrics, resources: resources?.server === server && !issue ? resources : undefined, issue, sampled };
+  }, []);
+  return { metrics, history, sampled };
 }

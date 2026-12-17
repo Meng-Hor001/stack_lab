@@ -36,6 +36,6 @@ export async function allContainers(): Promise<Fleet> {
     const snapshot = await inventory();
     return { rows: snapshot.rows, failures: [], sources: [{ ...snapshot, label: engineLabel, engine }] };
   }
-  return collect(dockerDesktop ? ["local"] : ["kiri", "native", "local", "rootless", "stacklab"],
+  return collect(dockerDesktop ? ["local"] : ["native", "local", "rootless", "stacklab"],
     engines, target => runtimeClient(target).inventory());
 }

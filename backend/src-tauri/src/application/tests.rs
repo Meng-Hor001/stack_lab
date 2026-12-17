@@ -74,7 +74,7 @@ impl Lifecycle for Fake {
 #[test]
 fn managed_service_controls_reject_external_engines() {
     let session = Session::<Fake>::default();
-    for engine in [Engine::Local, Engine::Kiri, Engine::Rootless] {
+    for engine in [Engine::Local, Engine::Rootless] {
         for start in [true, false] {
             assert!(session.manage_stacklab(engine, start).is_err());
         }

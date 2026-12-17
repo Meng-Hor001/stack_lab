@@ -192,6 +192,11 @@ impl Docker {
             ErrorKind::PermissionDenied => format!("Access denied to {}.", file.display()),
             _ => format!("Cannot resolve {}.", file.display()),
         })?;
+        if !super::engine::supported_socket(&resolved) {
+            return Err(
+                "Unsupported socket redirect. Connect a Docker or StackLab runtime.".into(),
+            );
+        }
         if engine == Engine::Native && resolved != file {
             return Err(
                 "StackLab Engine requires its own socket. Refusing a redirected endpoint.".into(),

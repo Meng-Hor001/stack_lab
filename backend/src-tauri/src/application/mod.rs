@@ -6,7 +6,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub struct Session<C>([Mutex<Option<C>>; 5]);
+pub struct Session<C>([Mutex<Option<C>>; 4]);
 impl<C> Default for Session<C> {
     fn default() -> Self {
         Self(Default::default())

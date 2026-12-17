@@ -322,8 +322,7 @@ mod live {
         let engine = match std::env::var("STACKLAB_TEST_ENGINE").as_deref() {
             Ok("local") => Engine::Local,
             Ok("native") => Engine::Native,
-            Ok("kiri") => Engine::Kiri,
-            _ => return Err("Select local, native or kiri with STACKLAB_TEST_ENGINE.".into()),
+            _ => return Err("Select local or native with STACKLAB_TEST_ENGINE.".into()),
         };
         let docker = Docker::connect(engine)?;
         docker.verify()?;

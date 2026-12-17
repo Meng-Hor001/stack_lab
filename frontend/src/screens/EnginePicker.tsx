@@ -3,7 +3,6 @@ import { dockerDesktop, engines, engineState, inspectEngine, selectEngine, type 
 
 const profiles = [
   ["native", "Keep containers and images separate with rootless Podman."],
-  ["kiri", "Use the containers and images in your existing Kiri engine."],
   ["local", "Connect through the system Docker socket."],
 ] as const;
 const options = dockerDesktop ? profiles.filter(([key]) => key === "local") : profiles;
@@ -24,8 +23,6 @@ export function EnginePicker() {
     }
     return () => { current = false; };
   }, [attempt]);
-  const { kiri, local } = reports;
-  const shared = kiri?.resolved && kiri.resolved === local?.resolved;
   const report = reports[selected];
   const ready = report && engineState(report).reachable;
   const setup = selected === "native" && !ready;
@@ -63,7 +60,6 @@ export function EnginePicker() {
         })}
       </fieldset>}
       <div className="my-4 min-h-12 text-soft" aria-live="polite">
-        {shared && <div>Kiri and Local Docker share {kiri.resolved}. Both show the same containers.</div>}
         {report !== undefined && !report?.server && <div>{selected === "native"
           ? "Continue to Engine Center to review setup and start the engine."
           : "You can continue offline or start the engine and check again."}</div>}

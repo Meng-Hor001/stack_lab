@@ -4,7 +4,6 @@ use super::{Action, Container, Draft, Result};
 pub enum Engine {
     Local,
     Rootless,
-    Kiri,
     Stacklab,
     Native,
 }
@@ -14,7 +13,6 @@ impl Engine {
         match self {
             Self::Local => "Local Docker",
             Self::Rootless => "Rootless Docker",
-            Self::Kiri => "Kiri",
             Self::Stacklab => "Private Docker",
             Self::Native => "StackLab Engine",
         }

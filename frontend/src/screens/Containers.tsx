@@ -172,7 +172,7 @@ export function Containers({ page, navigate, state }: Props) {
                 onChange={(e) => filter(e.target.value)}
               >
                 <option value="">All statuses</option>
-                {[...new Set([...rows.map((r) => r.state), status])]
+                {[...new Set([...rows.map((r) => r.state), "unhealthy", status])]
                   .filter(Boolean)
                   .map((s) => (
                     <option key={s} value={s}>

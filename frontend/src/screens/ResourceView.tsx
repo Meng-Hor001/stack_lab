@@ -1,6 +1,5 @@
-import { commandError } from "../ipc/errors";
 import { useEffect, useMemo, useState } from "react";
-import { engineLabel, label, resourceInventory } from "../inventory";
+import { demo, label, resourceInventory, runtimeClient } from "../inventory";
 import { entries, type Page, type ResourcePage, type Resources } from "../domain/resources";
 import { Header } from "../components/Header";
 import { Sidebar } from "../components/Sidebar";
@@ -12,52 +11,60 @@ const columns = {
 };
 const grid = "grid grid-cols-[33%_24%_21%_22%] items-center px-5 min-w-[570px] w-full border-b border-line *:truncate *:pr-2";
 
-export function ResourceView({ page, navigate }: {
-  page: ResourcePage; navigate: (next: Page) => void;
+type Group = { runtime: string; data: Resources };
+export function ResourceView({ page, navigate, header }: {
+  page: ResourcePage; navigate: (next: Page) => void; header: React.ComponentProps<typeof Header>;
 }) {
-  const [data, setData] = useState<Resources>();
-  const [error, fail] = useState("");
-  const [revision, reload] = useState(0);
+  const [groups, setGroups] = useState<Group[]>();
+  const [failed, fail] = useState<string[]>([]);
+  const sources = header.sources;
   useEffect(() => {
     let current = true;
-    resourceInventory().then(
-      result => { if (current) setData(result); },
-      e => { if (current) fail(commandError(e).message); },
-    );
+    setGroups(undefined);
+    fail([]);
+    if (header.busy || !sources?.length) return;
+    void Promise.allSettled(sources.map(async source => {
+      const data = await (demo ? resourceInventory() : runtimeClient(source.engine).resourceInventory());
+      if (data.server !== source.server) throw Error("Engine changed");
+      return { runtime: source.label, data };
+    })).then(results => {
+      if (!current) return;
+      setGroups(results.flatMap(result => result.status === "fulfilled" ? [result.value] : []));
+      fail(results.flatMap((result,i) => result.status === "rejected" ? [sources[i].label] : []));
+    });
     return () => { current = false; };
-  }, [revision]);
-  const busy = !data && !error;
+  }, [sources, header.busy]);
+  const busy = header.busy || (!!sources?.length && !groups);
   return <>
-    <Header openCenter={() => navigate("Engine Center")} server={data?.server ?? ""} busy={busy} onRefresh={() => {
-      setData(undefined);
-      fail("");
-      reload(v => v + 1);
-    }} />
+    <Header {...header} busy={busy} />
     <Sidebar page={page} navigate={navigate} />
     <main className="min-w-0 min-h-0 flex flex-col">
       <div className="panel-bar border-b border-line">
         <h1>{page}</h1>
-        <code>{engineLabel} · Read-only inventory</code>
+        <b className="rounded-md border border-edge px-3 py-1 text-mint">Preview</b>
+        <code>Read-only inventory</code>
       </div>
-      {error && <p role="alert" className="text-danger">{error} Use Refresh to retry.</p>}
+      {!busy && !sources?.length && <p role="alert">No connected runtimes. Open Engine Center or refresh.</p>}
+      {!!failed.length && <p role="alert">Inventory unavailable for {failed.join(", ")}. Refresh to retry.</p>}
       {busy && <p role="status">Loading inventory…</p>}
-      {data?.references === null && <p role="alert" className="text-danger">
-        Attachment scan incomplete. Usage is unknown. Refresh to retry.
+      {groups?.some(g => g.data.references === null) && <p role="alert" className="text-danger">
+        Attachment scan incomplete. Unknown usage does not mean unused.
       </p>}
-      <InventoryTable key={page} page={page} data={data} />
+      {!busy && !!groups?.length && <InventoryTable key={page} page={page} groups={groups} />}
     </main>
   </>;
 }
 
-function InventoryTable({ page, data }: { page: ResourcePage; data?: Resources }) {
+function InventoryTable({ page, groups }: { page: ResourcePage; groups: Group[] }) {
   const [query, search] = useState("");
   const [selected, select] = useState("");
-  const rows = useMemo(() => data ? entries(data, page) : [], [data, page]);
-  const visible = rows.filter(r => [r.key, ...r.cells, ...r.services.map(s => s.name)]
+  const rows = useMemo(() => groups.flatMap(({runtime,data}) =>
+    entries(data, page).map(entry => ({ ...entry, runtime, key: JSON.stringify([runtime,entry.key]),
+      unknown: data.references === null }))), [groups, page]);
+  const visible = rows.filter(r => [r.runtime, r.key, ...r.cells, ...r.services.map(s => s.name)]
     .join(" ").toLowerCase().includes(query.trim().toLowerCase()));
   const active = visible.find(r => r.key === selected) ?? visible[0];
   const prompt = "Search " + page.toLowerCase();
-  if (!data) return null;
   return <div className="grid grid-cols-[minmax(0,1fr)_min(376px,40%)] flex-1 min-h-0 max-[961px]:grid-cols-1 max-[961px]:grid-rows-2">
     <section className="flex flex-col min-w-0 min-h-0">
       <div className="panel-bar bg-transparent!">
@@ -70,9 +77,9 @@ function InventoryTable({ page, data }: { page: ResourcePage; data?: Resources }
           {columns[page].map(c => <b key={c}>{c}</b>)}
         </div>
         {visible.map(r => <button key={r.key} aria-pressed={active === r}
-          className={grid + " h-10 rounded-none border-x-0 border-t-0 bg-transparent text-left aria-pressed:bg-[#183b3c] aria-pressed:shadow-[inset_2px_0_var(--color-mint)]"}
+          className={grid + " h-14 rounded-none border-x-0 border-t-0 bg-transparent text-left aria-pressed:bg-[#183b3c] aria-pressed:shadow-[inset_2px_0_var(--color-mint)]"}
           onClick={() => select(r.key)}>
-          {r.cells.map((cell,i) => <div key={i} title={cell} className={i ? "font-mono text-soft" : ""}>{cell}</div>)}
+          {r.cells.map((cell,i) => <div key={i} title={cell} className={i ? "font-mono text-soft" : ""}>{cell}{!i && <small className="block text-mint">{r.runtime}</small>}</div>)}
         </button>)}
         {!visible.length && <p>{rows.length ? "No matches" : "No " + page.toLowerCase() + " found."}</p>}
       </div>
@@ -80,7 +87,7 @@ function InventoryTable({ page, data }: { page: ResourcePage; data?: Resources }
     </section>
     <aside className="overflow-auto bg-raised border-l border-edge p-5 wrap-anywhere max-[961px]:border-t">
       {active && <>
-        <h2>{active.title}</h2>
+        <h2>{active.title}</h2><p className="mx-0 text-mint">{active.runtime}</p>
         <dl className="my-5 grid grid-cols-[96px_1fr] gap-y-3">
           {active.details.map(([name,value],i) => <div className="contents" key={i}>
             <dt className="text-soft">{name}</dt><dd>{value}</dd>
@@ -93,7 +100,7 @@ function InventoryTable({ page, data }: { page: ResourcePage; data?: Resources }
           </div>
           {s.info && <code>{s.info}</code>}
         </div>)}
-        {!active.services.length && <p className="mx-0">{data.references === null ? "Unknown" : "No references in this snapshot."}</p>}
+        {!active.services.length && <p className="mx-0">{active.unknown ? "Unknown" : "No references in this snapshot."}</p>}
         {page === "Networks" && <p className="mx-0">Membership reflects the engine snapshot. Traffic observation is unavailable.</p>}
       </>}
     </aside>

@@ -3,6 +3,10 @@ use crate::domain::Result;
 use std::{path::Path, process::Command, time::Duration};
 
 pub use crate::domain::engine::Engine;
+pub(crate) fn supported_socket(path: &Path) -> bool {
+    !path.starts_with("/run/kiri")
+}
+
 impl Engine {
     pub(crate) fn socket(self) -> Result<String> {
         #[cfg(not(target_os = "linux"))]
@@ -33,7 +37,6 @@ impl Engine {
     fn endpoint(self, runtime: Option<&str>) -> Result<String> {
         let path = match self {
             Self::Local => "/var/run/docker.sock".to_owned(),
-            Self::Kiri => "/run/kiri/docker.sock".to_owned(),
             Self::Rootless | Self::Stacklab | Self::Native => {
                 let dir = runtime
                     .filter(|d| Path::new(d).is_absolute())
@@ -250,6 +253,7 @@ impl Engine {
         let resolved = Path::new(socket.trim_start_matches("unix://"))
             .canonicalize()
             .ok()
+            .filter(|path| supported_socket(path))
             .map(|p| format!("unix://{}", p.display()));
         #[cfg(target_os = "linux")]
         let packages = if self == Engine::Native {
@@ -287,6 +291,8 @@ mod tests {
     use super::*;
     #[test]
     fn engines_never_fall_back() {
+        assert!(!supported_socket(Path::new("/run/kiri/docker.sock")));
+        assert!(supported_socket(Path::new("/run/docker.sock")));
         let dir = Some("/run/user/123");
         assert_eq!(
             Engine::Stacklab.endpoint(dir).unwrap(),
@@ -295,10 +301,6 @@ mod tests {
         assert_eq!(
             Engine::Rootless.endpoint(dir).unwrap(),
             "unix:///run/user/123/docker.sock"
-        );
-        assert_eq!(
-            Engine::Kiri.endpoint(dir).unwrap(),
-            "unix:///run/kiri/docker.sock"
         );
         assert_eq!(
             Engine::Local.endpoint(dir).unwrap(),

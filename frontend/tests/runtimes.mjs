@@ -11,17 +11,17 @@ function snapshot(socket, server = "daemon") {
     rows: [{ id, name:"web", state:"running", ports:[], networks:[], image:"example:1" }] };
 }
 
-test("Kiri and the default Docker symlink produce one row, other sockets stay distinct", async () => {
-  const fleet = await collect(["kiri","local","native","rootless"], engines, async profile => {
+test("Private Docker and a shared Docker socket produce one row, other sockets stay distinct", async () => {
+  const fleet = await collect(["stacklab","local","native","rootless"], engines, async profile => {
     if (profile === "rootless") throw Error("not installed");
-    return snapshot(profile === "native" ? "/run/stacklab.sock" : "/run/kiri/docker.sock");
+    return snapshot(profile === "native" ? "/run/stacklab.sock" : "/run/shared/docker.sock");
   });
-  assert.deepEqual(fleet.sources.map(s => s.engine), ["kiri","native"]);
+  assert.deepEqual(fleet.sources.map(s => s.engine), ["stacklab","native"]);
   assert.equal(fleet.rows.length, 2);
-  assert.equal(fleet.rows[0].runtime.label, "Kiri");
+  assert.equal(fleet.rows[0].runtime.label, "Private Docker");
   assert.notEqual(rowKey(fleet.rows[0]), rowKey(fleet.rows[1]));
   assert.deepEqual(fleet.failures, ["Rootless Docker"]);
-  const changed = await collect(["kiri"], engines, async () => snapshot("/run/kiri/docker.sock","new"));
+  const changed = await collect(["stacklab"], engines, async () => snapshot("/run/shared/docker.sock","new"));
   assert.notEqual(rowKey(fleet.rows[0]), rowKey(changed.rows[0]));
   await assert.rejects(collect(["local"], engines, async () => { throw Error("down"); }), /Engine Center/);
 });
@@ -72,4 +72,10 @@ test("desktop, About, Arch and release notes use the same version", () => {
   assert.ok(read("frontend/src/components/About.tsx").includes('version = "'+version+'"'));
   assert.ok(read("packaging/arch/PKGBUILD").split(/\r?\n/).includes("pkgver="+version));
   assert.ok(read("docs/releases/v"+version+".md").length > 100);
+});
+
+test("retired runtime preferences trigger setup without a silent connection", () => {
+  const win = { navigator:{userAgent:"Linux"}, localStorage:{getItem:()=>"kiri"} };
+  assert.equal(engineSession(win,true).firstLaunch,true);
+  assert.equal(Object.hasOwn(engines,"kiri"),false);
 });

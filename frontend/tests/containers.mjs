@@ -67,3 +67,10 @@ test("health checks use only eligible bindings and never substitute another sele
   assert.equal(healthUrl({...row, state:"exited"}, "8080"), "");
   assert.equal(healthUrl(undefined, ""), "");
 });
+
+test("Overview health filter is independent of lifecycle state", async () => {
+  const row = (await inventory()).rows[0];
+  assert(matches({ ...row, health:"unhealthy", state:"running" }, "", "unhealthy", "demo"));
+  assert(!matches({ ...row, health:"healthy" }, "", "unhealthy", "demo"));
+  assert(!matches({ ...row, health:"No health check" }, "", "unhealthy", "demo"));
+});

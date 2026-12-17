@@ -12,7 +12,7 @@ test("browser is disconnected by default and never supplies fixtures", async () 
 });
 
 test("desktop always requests the selected engine and preserves empty results", async () => {
-  for (const engine of ["local", "kiri", "rootless", "stacklab", "native"]) {
+  for (const engine of ["local", "rootless", "stacklab", "native"]) {
     const calls = [];
     let selected = engine;
     let reloads = 0;
@@ -41,8 +41,8 @@ test("desktop always requests the selected engine and preserves empty results", 
       await api.manageStacklab(true);
       assert.deepEqual(calls.at(-1), ["manage_stacklab",{engine,start:true}]);
     } else await assert.rejects(api.manageStacklab(false), /Select StackLab/);
-    api.selectEngine("kiri");
-    assert.equal(selected,"kiri");
+    api.selectEngine("local");
+    assert.equal(selected,"local");
     assert.equal(reloads,1);
   }
 });
@@ -71,16 +71,16 @@ test("Engine Center probes the requested socket without switching or starting it
     sessionStorage: {getItem: () => "native"},
     __TAURI__: {core:{invoke: async (name, args) => {
       calls.push([name, args]);
-      return {socket:"unix:///run/kiri/docker.sock", checks:[], server:"kiri", error:null};
+      return {socket:"unix:///var/run/docker.sock", checks:[], server:"local", error:null};
     }}},
   };
   const api = await import("../src/inventory.ts?engine-center");
-  const report = await api.inspectEngine("kiri");
+  const report = await api.inspectEngine("local");
   assert.equal(api.engine, "native");
   assert.equal(api.engineState(report).status, "Connected");
-  await assert.rejects(api.manageStacklab(false,"kiri"));
+  await assert.rejects(api.manageStacklab(false,"rootless"));
   await assert.rejects(api.manageStacklab(true,"local"));
-  assert.deepEqual(calls, [["engine_report",{engine:"kiri"}]]);
+  assert.deepEqual(calls, [["engine_report",{engine:"local"}]]);
   await api.manageStacklab(true,"stacklab");
   assert.deepEqual(calls.at(-1), ["manage_stacklab",{engine:"stacklab", start:true}]);
 });
@@ -120,10 +120,10 @@ test("Linux desktop asks once and remembers the engine across sessions", async (
   };
   const initial = await import("../src/inventory.ts?first");
   assert.equal(initial.firstLaunch, true);
-  initial.selectEngine("kiri");
+  initial.selectEngine("local");
   const next = await import("../src/inventory.ts?next");
   assert.equal(next.firstLaunch, false);
-  assert.equal(next.engine, "kiri");
+  assert.equal(next.engine, "local");
 });
 
 test("setup is opt-in, sends no package names, and opens Engine Center once", async () => {

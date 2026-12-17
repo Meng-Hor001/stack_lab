@@ -1,6 +1,6 @@
 import type { Container, Snapshot } from "./containers.ts";
 
-export type Profile = "native" | "kiri" | "local" | "stacklab" | "rootless";
+export type Profile = "native" | "local" | "stacklab" | "rootless";
 export type Runtime = Pick<Snapshot, "server" | "connection" | "images"> & {
   engine: Profile;
   label: string;
@@ -15,7 +15,6 @@ export function rowKey(row: Pick<Container, "id" | "runtime">) {
   return row.runtime ? JSON.stringify([row.runtime.engine, row.runtime.server, row.id]) : row.id;
 }
 
-// Prefer Kiri's own profile when the system socket points at Kiri.
 export async function collect(
   profiles: Profile[],
   labels: Record<Profile, string>,
@@ -35,7 +34,7 @@ export async function collect(
     if (socket && sockets.has(socket)) return;
     if (socket) sockets.add(socket);
     const runtime = { engine, server, connection, images,
-      label: socket === "/run/kiri/docker.sock" ? "Kiri" : labels[engine] };
+      label: labels[engine] };
     fleet.sources.push(runtime);
     fleet.rows.push(...rows.map(row => ({ ...row, runtime })));
   });

@@ -1,4 +1,5 @@
-import { activity, type Activity } from "../domain/overview";
+import { rowKey } from "../domain/runtimes";
+import { healthPort } from "../domain/containers";
 import { useEffect, useRef, useState } from "react";
 import { Header } from "../components/Header";
 import { Sidebar } from "../components/Sidebar";
@@ -7,14 +8,12 @@ import { HttpResponse } from "../components/HttpResponse";
 import { simulateHttp } from "../demo/requests";
 import { historyEntry, methods, originOf, prepare, type Auth, type Draft, type Entry, type Method, type Pair, type Reply } from "../domain/requests";
 import type { Page } from "../domain/resources";
-import { cancelRequest, demo, desktop, engineLabel, sendRequest, type Container } from "../inventory";
+import { cancelRequest, demo, desktop, sendRequest, type Container } from "../inventory";
 import { commandError } from "../ipc/errors";
 import { useWorkspaces } from "../state/Workspaces";
 
 const tabs = ["Params", "Headers", "Auth", "Body"] as const;
 type Props = {
-  onResult: (entry: Activity | null) => void;
-  active: boolean;
   header: React.ComponentProps<typeof Header>;
   rows: Container[];
   selected: string;
@@ -26,11 +25,10 @@ export function ApiClient(props: Props) {
   return <Editor key={current?.id ?? "loading"} {...props} />;
 }
 
-function Editor({ onResult, active, header, rows, selected, navigate }: Props) {
-  const workspace = useWorkspaces().current?.id ?? "";
+function Editor({ header, rows, selected, navigate }: Props) {
   const services = rows.filter(row => row.state === "running").flatMap(row =>
-    row.ports.filter(p => p.target.endsWith("/tcp") && ["0.0.0.0", "127.0.0.1"].includes(p.ip))
-      .map(p => ({ id: row.id, name: row.name, origin: originOf("http://127.0.0.1:" + p.host) })));
+    row.ports.filter(healthPort)
+      .map(p => ({ id: rowKey(row), name: row.name, runtime: row.runtime?.label ?? "Demo", origin: originOf("http://127.0.0.1:" + p.host) })));
   const initial = services.find(s => s.id === selected);
   const [url, address] = useState(() => initial ? initial.origin + "/health" : "");
   const [method, choose] = useState<Method>("GET");
@@ -62,7 +60,7 @@ function Editor({ onResult, active, header, rows, selected, navigate }: Props) {
   }
   useEffect(() => () => stop(), []);
   async function send() {
-    if (current.current || !active) return;
+    if (current.current) return;
     const id = crypto.randomUUID();
     current.current = id;
     fail("");
@@ -73,7 +71,6 @@ function Editor({ onResult, active, header, rows, selected, navigate }: Props) {
       const reply = demo ? simulateHttp(draft, rows) : await sendRequest(draft);
       if (current.current !== id) return;
       respond(reply);
-      onResult(activity(workspace, header.server, method, reply));
       record(old => [historyEntry(method, reply), ...old.slice(0, 49)]);
     } catch (e) {
       if (current.current === id) fail(commandError(e).message);
@@ -84,24 +81,25 @@ function Editor({ onResult, active, header, rows, selected, navigate }: Props) {
       }
     }
   }
-  return <div className={active ? "contents" : "hidden"}>
+  return <div className="contents">
     <Header {...header} />
     <Sidebar page="API client" navigate={navigate} />
     <main className="min-h-0 min-w-0 overflow-auto px-6 pb-6 max-[961px]:px-3">
       <div className="flex h-16 items-center gap-4">
         <h1>API client</h1>
-        <b className="rounded-md border border-edge bg-panel px-3 py-1 text-mint">HTTP</b>
+        <b className="rounded-md border border-edge bg-panel px-3 py-1 text-mint">Preview</b>
         <span className="ml-auto text-sm text-muted">{demo ? "Demo · No network traffic" : "5s connect · 20s total · No redirects"}</span>
       </div>
+      <div className="mb-3 text-sm text-soft">Requests run on this computer. Review the URL before sending. Leaving this page clears the session.</div>
       <section className="min-h-[330px] rounded-lg border border-edge bg-panel p-4">
         <div className="flex flex-wrap items-center gap-3 text-soft">
           Service association
           <select aria-label="Service association" value={service?.origin ?? ""} disabled={pending}
             onChange={e => edit(e.target.value ? e.target.value + "/health" : "")}>
             <option value="">Manual URL</option>
-            {services.map(s => <option key={s.id + s.origin} value={s.origin}>{s.name} · {new URL(s.origin).port || "80"}</option>)}
+            {services.map(s => <option key={s.id + s.origin} value={s.origin}>{s.runtime} · {s.name} · {new URL(s.origin).port || "80"}</option>)}
           </select>
-          <code className="truncate">{engineLabel}</code>
+          <code className="truncate">{service?.runtime ?? "Manual URL"}</code>
         </div>
         <div className="my-3 flex gap-2">
           <select className="h-10 text-mint" aria-label="HTTP method" disabled={pending} value={method}
@@ -157,7 +155,7 @@ function Editor({ onResult, active, header, rows, selected, navigate }: Props) {
         <section className="flex min-h-60 min-w-0 flex-col overflow-hidden rounded-lg border border-edge bg-panel">
           <div className="panel-bar border-b border-line">
             <h2>History</h2>
-            <button className="plain ml-auto text-soft" disabled={!history.length} onClick={() => { record([]); onResult(null); }}>Clear</button>
+            <button className="plain ml-auto text-soft" disabled={!history.length} onClick={() => { record([]); }}>Clear</button>
           </div>
           <div className="min-h-0 flex-1 overflow-auto">
             {history.length === 0 && <p>No requests this session.</p>}

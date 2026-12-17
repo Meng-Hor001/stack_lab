@@ -1,6 +1,7 @@
 import { showAbout, version } from "./About";
 import type { Page } from "../domain/resources";
-const nav = ["Containers", "Engine Center"] as const;
+const previews: Page[] = ["Images", "Networks", "Volumes", "API client"];
+const nav: Page[] = ["Overview", "Containers", ...previews, "Engine Center"];
 
 export function Sidebar({ page, navigate }: { page: Page; navigate: (page: Page) => void }) {
   return (
@@ -10,13 +11,14 @@ export function Sidebar({ page, navigate }: { page: Page; navigate: (page: Page)
           key={n}
           aria-current={page === n ? "page" : undefined}
           onClick={() => navigate(n)}
-          title={n}
+          title={previews.includes(n) ? n + " · Preview" : n}
         >
           <img
             alt=""
             src={n === "Engine Center" ? "/icons/server.svg" : "/icons/" + n.split(" ")[0].toLowerCase() + ".svg"}
           />
           <span className="max-[1191px]:sr-only">{n}</span>
+          {previews.includes(n) && <small className="ml-auto text-[10px] tracking-wide text-mint max-[1191px]:sr-only">Preview</small>}
         </button>
       ))}
       <button className="plain mt-auto border-t border-line py-3 text-soft" onClick={showAbout} aria-label="About StackLab" title="About StackLab">ⓘ<span className="max-[1191px]:sr-only"> About · v{version}</span></button>

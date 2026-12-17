@@ -38,7 +38,18 @@ test("Overview renders demo, empty, refreshing, stale and cleared states", async
   const nav = app.match(/<nav[^>]*>.*?<\/nav>/s)?.[0] ?? "";
   assert.match(nav, /Containers/);
   assert.match(nav, /Engine Center/);
-  assert.doesNotMatch(nav, /Overview|Images|Networks|Volumes|API client|Settings/);
+  assert.match(nav, /Overview/);
+  for (const page of ["Images", "Networks", "Volumes", "API client"]) {
+    assert.ok(nav.includes(page + " · Preview"));
+  }
+  assert.doesNotMatch(nav, /Settings|Kiri/);
+  const { ResourceView } = await vite.ssrLoadModule("/src/screens/ResourceView.tsx");
+  const { ApiClient } = await vite.ssrLoadModule("/src/screens/ApiClient.tsx");
+  const header = { server, busy:false, sources:[] };
+  for (const screen of [h(ApiClient, {header, rows, selected:""}), h(ResourceView, {page:"Images", header})]) {
+    const html = renderToStaticMarkup(h(WorkspaceContext.Provider, {value:{current,data}}, screen));
+    assert.match(html, /<main[^>]*>.*Preview/s);
+  }
   assert.match(app, /Container health/);
   assert.match(app, /About StackLab/);
   const { EnginePicker } = await vite.ssrLoadModule("/src/screens/EnginePicker.tsx");
@@ -46,14 +57,15 @@ test("Overview renders demo, empty, refreshing, stale and cleared states", async
   assert.doesNotMatch(app, /Preview only/);
 
   const normal = show();
-  for (const label of ["Local workstation", "CPU", "RAM", "Disk", "Host network", "Docker resources",
-    "Network activity", "API client activity", "SSH access", "18080/health"]) {
+  for (const label of ["All containers", "Running", "Unhealthy", "CPU", "RAM", "Disk", "Host network", "Local runtimes", "Recently created", "stacklab-qa-api"]) {
     assert.ok(normal.includes(label), label);
   }
-  assert.match(show({ rows: [] }), /No API test/);
+  assert.match(show({ rows: [] }), /No containers yet/);
   assert.match(show({ header: { server, busy: true } }), /Refreshing overview/);
   assert.match(show({ header: { server: "", busy: false } }), /Stale snapshot/);
-  assert.match(show({ latest: null }), /No API test/);
+  assert.doesNotMatch(normal, /Open API Client|Connect over SSH/);
+  assert.match(show({ header: {server, busy:false, failures:["Private Docker"]} }), /Unavailable · Private Docker/);
+  assert.match(show({ rows: [{ ...rows[0], health: "unhealthy" }] }), /Unhealthy/);
   const icons = [...normal.matchAll(/src="(\/icons\/[^"]+)"/g)];
   assert.ok(icons.length > 0);
   for (const [, path] of icons) assert.ok(statSync(root + "public" + path).size > 0, path);

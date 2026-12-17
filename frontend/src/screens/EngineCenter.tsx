@@ -11,7 +11,6 @@ import { Sidebar } from "../components/Sidebar";
 const descriptions: Record<Engine, string> = {
   native: "Rootless Podman",
   local: dockerDesktop ? "Docker Desktop" : "System socket",
-  kiri: "Kiri runtime",
   rootless: "User Docker socket",
   stacklab: "Rootless Docker service",
 };

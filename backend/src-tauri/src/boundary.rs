@@ -131,13 +131,17 @@ fn valid_request(value: &Value) -> bool {
         && serde_json::from_value::<domain::requests::Draft>(value.clone()).is_ok()
 }
 
-// Keep preview commands unavailable even to direct WebView calls.
+// Only commands with validated payloads can be dispatched by the local WebView.
 fn released(command: &str) -> bool {
     matches!(
         command,
         "list_containers"
             | "engine_doctor"
             | "check_update"
+            | "host_metrics"
+            | "send_request"
+            | "cancel_request"
+            | "resource_inventory"
             | "engine_report"
             | "install_runtime"
             | "manage_stacklab"
@@ -193,15 +197,14 @@ mod tests {
     }
     #[test]
     fn reject_extra_or_malformed_arguments() {
-        for command in [
-            "send_request",
-            "cancel_request",
-            "host_metrics",
-            "resource_inventory",
-        ] {
-            assert!(!released(command));
+        for command in ["send_request", "cancel_request", "resource_inventory"] {
+            assert!(released(command));
+            assert!(!valid(command, &json!({"unexpected":true})));
         }
+        assert!(!valid("list_containers", &json!({"engine":"kiri"})));
         assert!(released("change_container"));
+        assert!(released("host_metrics") && valid("host_metrics", &json!({})));
+        assert!(!valid("host_metrics", &json!({"engine":"local"})));
         assert!(released("check_update") && valid("check_update", &json!({})));
         assert!(!valid(
             "check_update",

@@ -59,11 +59,11 @@ export function useInventory(page: Page) {
   }
   useEffect(() => {
     window.sessionStorage.removeItem("stacklab.setup");
-    if (page === "Containers") void refresh();
+    if (page !== "Engine Center") void refresh();
   }, []);
   useEffect(() => {
     if (!desktop || !autoRefresh || !server || busy || modal || menu ||
-        monitor || page !== "Containers" || error) return;
+        monitor || (page !== "Overview" && page !== "Containers") || error) return;
     const timer = window.setInterval(() => {
       if (!document.hidden && !document.querySelector("dialog[open]")) void refresh(id);
     }, 15000);

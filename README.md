@@ -1,7 +1,7 @@
 # StackLab
 
 StackLab is a desktop application for managing local containers. It uses Rust,
-Tauri and React. Version 0.1.3 combines local runtimes in one container list.
+Tauri and React. Version 0.1.4 opens with a dashboard for all connected local runtimes.
 
 ## Install or remove StackLab
 
@@ -11,8 +11,8 @@ on Linux, `shasum -a 256` on macOS or `Get-FileHash` in PowerShell.
 
 | Platform | Install | Remove |
 | --- | --- | --- |
-| Arch Linux x86-64 | `sudo pacman -U ./stacklab-0.1.3-1-x86_64.pkg.tar.zst` | `sudo pacman -R stacklab` |
-| Ubuntu x86-64 | `sudo apt install ./StackLab_0.1.3_amd64.deb` | `sudo apt remove stack-lab` |
+| Arch Linux x86-64 | `sudo pacman -U ./stacklab-0.1.4-1-x86_64.pkg.tar.zst` | `sudo pacman -R stacklab` |
+| Ubuntu x86-64 | `sudo apt install ./StackLab_0.1.4_amd64.deb` | `sudo apt remove stack-lab` |
 | Linux AppImage | Grant execute permission and open the file. FUSE 2 may be required. | Delete the AppImage |
 | Windows x64 | Run the unsigned setup executable | Settings → Apps → Installed apps → StackLab → Uninstall |
 | macOS | Drag StackLab from the DMG to Applications. This build is ad hoc signed and may be blocked by Gatekeeper. | Move StackLab from Applications to Trash |
@@ -21,7 +21,19 @@ Linux packages add a launcher to the application menu. Install the Docker CLI fo
 lifecycle actions and logs. On Windows and macOS, start Docker Desktop with Linux
 containers. Removing the desktop app leaves workspace data and independent engines intact.
 
-## What's new in 0.1.3
+## Overview dashboard
+
+Use the summary cards to open all, running, stopped or unhealthy containers.
+Unhealthy refers to a failed engine health check and can overlap Running.
+Select a recently created container to open its inspector on the owning runtime.
+The connection list identifies unavailable runtimes. A stale snapshot is marked
+and its shortcuts are disabled.
+
+Linux host metrics refresh every three seconds while Overview is visible.
+CPU, RAM, disk and network describe the host as a whole. Windows and macOS
+show container summaries without host counters. Browser demo figures are simulated.
+
+## Changes in 0.1.3
 
 **All containers** lists every reachable local runtime together. Search by runtime
 name, service, ID or port. Check the runtime label before acting. **Create container**
@@ -61,8 +73,24 @@ Open **Engine Center** to select and verify a connection, then return to
 **Containers**. Confirm the engine and container name before changing state.
 The browser demo uses simulated data and cannot control Docker.
 
-The standalone API client, Overview, Images, Networks and Volumes remain
-in development. This build excludes those screens and blocks their native commands.
+## Preview features
+
+**Images**, **Networks** and **Volumes** provide searchable, read-only inventories.
+Each row identifies its runtime. Resource references are matched within that
+runtime. An incomplete attachment scan means usage is unknown. No image,
+network or volume deletion is available here.
+
+**API client** sends real HTTP requests from the desktop. Select a published
+service or enter a manual URL, then review the destination before sending.
+Only use services you trust. Credentials are session-only. A native confirmation
+shows the destination before authenticated requests. Redirects and retries are
+disabled. Cancelling a request cannot undo a server-side write. Leaving this
+screen or switching workspaces clears the editor and its in-memory history.
+The browser demo simulates responses without network traffic.
+
+Only StackLab Engine, Local Docker, Rootless Docker and Private Docker are
+supported on Linux. Redirects into unsupported runtime sockets are rejected.
+Removing a runtime profile from the app does not uninstall system services.
 
 ## Workspaces
 
@@ -161,7 +189,7 @@ reported issues in your Linux session, then choose **Check again** and
 **Start engine**. On Arch Linux, **Install missing tools** requests approval
 for the listed packages and their dependencies through polkit and pacman.
 This requires a desktop authentication agent. Other distributions use manual
-package installation. Choosing Kiri or Local Docker skips this installer.
+package installation. Choosing Local Docker skips this installer.
 StackLab leaves socket permissions and external engine services alone.
 
 ## Local runtime discovery
@@ -188,17 +216,13 @@ snapshot remains visible with actions disabled.
 | --- | --- |
 | StackLab Engine (default) | `$XDG_RUNTIME_DIR/stacklab-runtime/docker.sock` |
 | Local Docker | `/var/run/docker.sock` |
-| Kiri | `/run/kiri/docker.sock` |
 | Rootless Docker | `$XDG_RUNTIME_DIR/docker.sock` |
 | Private Docker | `$XDG_RUNTIME_DIR/stacklab-engine/docker.sock` |
-
-A symlink may make Local Docker and Kiri the same engine. Kiri support depends
-on the Docker-compatible operations exposed by the installed runtime.
 
 ### StackLab Engine (experimental)
 
 Choose this for independent local storage and a service that runs without
-the Docker or Kiri daemons. StackLab manages the user service. Rootless
+a system Docker daemon. StackLab manages the user service. Rootless
 Podman provides container execution and its [Docker compatibility API](https://docs.podman.io/en/latest/markdown/podman-system-service.1.html).
 Choose Private Docker if your workflow requires Docker-specific behavior.
 Verify client compatibility before using Compose or other integrations.
@@ -260,7 +284,7 @@ docker --host unix:///run/stacklab/docker.sock info
 
 The rule recreates the link at boot. It points to the selected user's
 private socket, which only serves requests while StackLab Engine is running.
-Use this endpoint as that user only. It does not change Kiri or the default
+Use this endpoint as that user only. It does not change the default
 Docker socket. To register a separate CLI context once, run
 
 ```sh
