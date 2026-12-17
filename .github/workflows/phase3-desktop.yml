@@ -42,7 +42,8 @@ jobs:
             button('Overview').click();
             await delay(5000);
             let box=e=>[e.innerText.slice(0,22),...['x','y','width','height'].map(k=>Math.round(e.getBoundingClientRect()[k]))];
-            await fetch('/report?text='+encodeURIComponent(JSON.stringify([document.body.innerText.slice(0,1600),[...document.querySelectorAll('main section,main h1,main h2')].map(box),[...document.images].map(i=>[i.getAttribute('src'),i.width,i.height,i.naturalWidth])])));
+            const visible=[...document.querySelectorAll('main section button')].every(e=>e.getBoundingClientRect().bottom<=innerHeight);
+            await fetch('/report?text='+encodeURIComponent(JSON.stringify([visible,document.body.innerText.slice(0,1600),[...document.querySelectorAll('main section,main h1,main h2')].map(box),[...document.images].map(i=>[i.getAttribute('src'),i.width,i.height,i.naturalWidth])])));
           }
           run();
           JS
@@ -62,7 +63,9 @@ jobs:
           import -window root /tmp/desktop.png
           convert /tmp/desktop.png -quality 82 /tmp/desktop.jpg
           if test -f /tmp/report; then cat /tmp/report; echo; fi
-          test -f /tmp/report && grep -q 'Docker resources' /tmp/report
+          grep -q '^\[true,' /tmp/report
+          grep -q 'Docker connected' /tmp/report
+          grep -q 'Docker resources' /tmp/report
       - name: Snapshot
         if: always()
         run: base64 -w 1500 /tmp/desktop.jpg
