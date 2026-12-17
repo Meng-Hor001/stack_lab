@@ -1,3 +1,4 @@
+pub mod workspace;
 use crate::adapters::engine::{self, Engine};
 use crate::{adapters::Docker, domain::*};
 use std::{

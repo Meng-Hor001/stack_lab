@@ -1,3 +1,4 @@
+pub mod workspace;
 use crate::adapters::engine::Engine;
 use crate::{
     application::{self, Session},
@@ -138,13 +139,42 @@ pub async fn manage_stacklab(app: AppHandle, engine: Engine, start: bool) -> Res
 
 #[tauri::command]
 pub async fn engine_doctor() -> Result<Vec<String>> {
-#[cfg(not(target_os="linux"))]
-{Err("Manage Docker Desktop directly.".into())}
-#[cfg(target_os="linux")]
-work(|| Ok(stacklab_engine::Runtime::current()?.problems())).await
+    #[cfg(not(target_os = "linux"))]
+    {
+        Err("Manage Docker Desktop directly.".into())
+    }
+    #[cfg(target_os = "linux")]
+    work(|| Ok(stacklab_engine::Runtime::current()?.problems())).await
 }
 
 #[tauri::command]
 pub async fn engine_report(engine: Engine) -> Result<crate::adapters::engine::Report> {
     work(move || engine.report()).await
+}
+
+#[tauri::command]
+pub async fn install_runtime(app: AppHandle) -> Result<()> {
+    #[cfg(target_os = "linux")]
+    {
+        work(move || {
+            static INSTALL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+            let _guard = INSTALL.try_lock().map_err(|_| "Installation already in progress.")?;
+            let plan = stacklab_engine::setup::InstallPlan::current()
+                .ok_or("No automatic installation is available. Check again.")?;
+            let message = format!(
+                "Install {} and their dependencies system-wide using pacman? This requires administrator authentication. StackLab will not start Docker or change your Docker context.",
+                plan.packages().join(", ")
+            );
+            if !app.dialog().message(message).title("Install StackLab prerequisites")
+                .buttons(MessageDialogButtons::OkCancel).blocking_show() {
+                return Err("Cancelled.".into());
+            }
+            plan.install()
+        }).await
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = app;
+        Err("Use Docker Desktop on this platform.".into())
+    }
 }

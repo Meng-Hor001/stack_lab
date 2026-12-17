@@ -1,6 +1,7 @@
+import { WorkspacePicker } from "./WorkspacePicker";
 import { useEffect, useState } from "react";
 import {
-  desktop, dockerDesktop, engine, engines, engineState, inspectEngine, manageStacklab, selectEngine,
+  desktop, dockerDesktop, engine, engines, engineState, inspectEngine, installRuntime, manageStacklab, selectEngine,
   type Engine, type EngineReport,
 } from "../inventory";
 import type { Page } from "../resources";
@@ -54,6 +55,17 @@ export function EngineCenter({ navigate }: { navigate: (page: Page) => void }) {
     return () => { current = false; };
   }, [target, iteration]);
 
+  async function install() {
+    setAction("Installing…");
+    fail("");
+    try {
+      await installRuntime();
+      refresh();
+    } catch (e) {
+      if (String(e) !== "Cancelled.") fail(String(e));
+    } finally { setAction(""); }
+  }
+
   async function manage(start: boolean) {
     setAction(start ? "Starting…" : "Stopping…");
     fail("");
@@ -69,6 +81,7 @@ export function EngineCenter({ navigate }: { navigate: (page: Page) => void }) {
     <header className="col-span-full flex items-center gap-3 border-b border-line bg-panel px-4">
       <img src="/icons/mark.svg" alt="" />
       <strong className="text-lg">StackLab</strong>
+      <WorkspacePicker />
       <span className="ml-auto text-soft">{desktop ? "Desktop session" : "Browser preview"}</span>
       <button onClick={() => navigate("Containers")} disabled={!!action}>Back to containers</button>
     </header>
@@ -112,7 +125,7 @@ export function EngineCenter({ navigate }: { navigate: (page: Page) => void }) {
               <p className="mx-0">This browser preview cannot check sockets or manage Linux services. Run this from your StackLab project folder.</p>
               <CommandLine command="pnpm dev" />
             </div> : report ?
-              <EngineDetails report={report} target={target} busy={busy} manage={manage}
+              <EngineDetails report={report} target={target} busy={busy} manage={manage} install={install}
                 connect={() => target === engine ? navigate("Containers") : selectEngine(target)} />
               : !error && <p role="status">Checking the local socket and service…</p>}
           </div>
@@ -122,9 +135,9 @@ export function EngineCenter({ navigate }: { navigate: (page: Page) => void }) {
   </>;
 }
 
-export function EngineDetails({ report, target, busy, manage, connect }: {
+export function EngineDetails({ report, target, busy, manage, install, connect }: {
   report: EngineReport; target: Engine; busy: boolean;
-  manage: (start: boolean) => void; connect: () => void;
+  manage: (start: boolean) => void; install: () => void; connect: () => void;
 }) {
   const { missing, reachable } = engineState(report);
   const managed = target === "native" || target === "stacklab";
@@ -162,9 +175,14 @@ export function EngineDetails({ report, target, busy, manage, connect }: {
             <span>{c.name}</span><span className={c.ok ? "text-mint" : "text-right text-danger"}>{c.problem ?? "Ready"}</span>
           </li>)}
       </ul>
-      {target === "native" && missing.some(c => ["podman","Rootless networking"].includes(c.name)) &&
-        <><p className="mx-0">On Arch Linux, install the missing runtime tools in your terminal, then check again.</p>
-          <CommandLine command="sudo pacman -S --needed podman passt" /></>}
+      {target === "native" && report.packages?.length > 0 &&
+        <div className="my-4 rounded-lg border border-edge bg-raised p-4">
+          <h2>Install missing tools</h2>
+          <p className="mx-0">Arch Linux will install {report.packages.join(", ")} and their dependencies system-wide. Administrator approval is required.</p>
+          <button className="primary" disabled={busy} onClick={install}>Install missing tools</button>
+        </div>}
+      {target === "native" && !report.packages?.length && missing.some(c => ["podman","Rootless networking","Docker CLI"].includes(c.name)) &&
+        <p className="mx-0">Use your distribution’s package manager to install the missing tools, then check again. Rootless networking requires pasta or slirp4netns.</p>}
       {missing.some(c => c.name === "User systemd") &&
         <><p className="mx-0">Open StackLab from your regular Linux desktop session. Check whether your user service manager is reachable there.</p>
           <CommandLine command="systemctl --user show --property=Version" /></>}

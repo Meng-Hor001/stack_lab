@@ -19,9 +19,9 @@ pub struct Connection {
     pub version: String,
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 use std::os::unix::fs::FileTypeExt;
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
 fn get(socket: &str, path: &str) -> Result<String> {
     let mut cmd = super::desktop_cli(socket);
     cmd.args(["system", "dial-stdio"]);
@@ -29,7 +29,7 @@ fn get(socket: &str, path: &str) -> Result<String> {
     let raw=super::execute_input(cmd,false,Duration::from_secs(8),Some(request)).map_err(|_|"Cannot connect to Docker Desktop. Start Docker Desktop and check that its Docker CLI is installed.")?;
     super::http::body(&raw)
 }
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 fn get(socket: &str, path: &str) -> Result<String> {
     let file = socket
         .strip_prefix("unix://")
@@ -171,7 +171,7 @@ fn inspect_row(id: &str, raw: &str) -> Result<Container> {
 }
 
 impl Docker {
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
     pub fn connect(engine: Engine) -> Result<Self> {
         let socket = engine.socket()?;
         let data = info(&socket)?;
@@ -185,7 +185,7 @@ impl Docker {
             socket,
         })
     }
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     pub fn connect(engine: Engine) -> Result<Self> {
         let socket = engine.socket()?;
         let file = Path::new(socket.trim_start_matches("unix://"));
@@ -223,7 +223,7 @@ impl Docker {
     }
 
     pub fn verify(&self) -> Result<()> {
-        #[cfg(target_os = "linux")]
+        #[cfg(unix)]
         {
             let selected = self.engine.socket()?;
             let path = Path::new(selected.trim_start_matches("unix://"));

@@ -1,0 +1,57 @@
+import { useRef, useState } from "react";
+import { desktop } from "../inventory";
+import { useWorkspaces } from "../state/Workspaces";
+
+export function WorkspacePicker() {
+  const { current, data, run, pending, error, clear } = useWorkspaces();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [mode, setMode] = useState<"manage" | "create" | "rename" | "delete">("manage");
+  const title = { manage: "Workspaces", create: "Create workspace", rename: "Rename workspace", delete: "Delete workspace" }[mode];
+  return <>
+    <button className="plain shrink-0 max-w-44" aria-label="Manage workspaces" title={current?.name}
+      onClick={() => { setMode("manage"); if (current) clear(); dialog.current?.showModal(); }}>
+      <b className="truncate">{current?.name ?? "Workspaces"}</b>
+      <img src="/icons/chevron.svg" alt="" />
+    </button>
+    <dialog ref={dialog} aria-label={title} onCancel={e => { if (pending) e.preventDefault(); }}
+      className="m-auto w-[460px] rounded-lg border border-edge bg-raised p-6 text-ink whitespace-normal backdrop:bg-black/60">
+      <h1>{title}</h1>
+      {!desktop && <p className="mx-0">Preview changes last until you reload.</p>}
+      {error && <p className="mx-0 text-danger" role="alert">{error}</p>}
+      {mode === "manage" ? <>
+        {current && data ? <>
+          <label className="mt-5 block text-soft">Active workspace
+            <select className="mt-2 block w-full text-ink" value={current.id} disabled={pending}
+              onChange={e => void run({ kind: "select", id: e.target.value })}>
+              {data.items.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
+            </select>
+          </label>
+          <p className="mx-0">Use Overview to group containers. Switching workspaces keeps the same engine connected.</p>
+          <div className="actions">
+            <button disabled={pending} onClick={() => setMode("create")}>New workspace</button>
+            <button disabled={pending} onClick={() => setMode("rename")}>Rename</button>
+            <button className="text-danger" disabled={pending || data.items.length === 1}
+              onClick={() => setMode("delete")}>Delete</button>
+          </div>
+        </> : <button disabled={pending} onClick={() => void run({ kind: "list" })}>{pending ? "Loading…" : "Retry"}</button>}
+        <button disabled={pending} className="primary mt-6 ml-auto" onClick={() => dialog.current?.close()}>Done</button>
+      </> : current && <form key={mode} onSubmit={async e => {
+        e.preventDefault();
+        const name = String(new FormData(e.currentTarget).get("name") ?? "");
+        const ok = await run(mode === "create" ? { kind: mode, name } :
+          mode === "rename" ? { kind: mode, id: current.id, name } : { kind: mode, id: current.id });
+        if (ok) setMode("manage");
+      }}>
+        {mode === "delete" ? <p className="mx-0 break-all">Delete “{current.name}” and its saved references? Docker resources will stay unchanged.</p> :
+          <label className="mt-5 block">Workspace name
+            <input autoFocus required name="name" maxLength={64} disabled={pending}
+              defaultValue={mode === "rename" ? current.name : ""} className="mt-2 block w-full" />
+          </label>}
+        <div className="mt-6 flex justify-end gap-3">
+          <button type="button" disabled={pending} onClick={() => { clear(); setMode("manage"); }}>Cancel</button>
+          <button disabled={pending} className={mode === "delete" ? "text-danger" : "primary"}>{title}</button>
+        </div>
+      </form>}
+    </dialog>
+  </>;
+}

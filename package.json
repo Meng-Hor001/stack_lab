@@ -2,6 +2,9 @@
   "name": "stacklab",
   "private": true,
   "scripts": {
+    "engine:package": "sh backend/engine/linux/package.sh",
+    "engine:activate": "pnpm engine:package && backend/engine/target/release/stacklab-linux-$(uname -m)/activate.sh --alias",
+    "engine:setup": "cargo run --quiet --offline --locked --manifest-path backend/engine/Cargo.toml -- setup",
     "engine:doctor": "cargo run --quiet --offline --locked --manifest-path backend/engine/Cargo.toml -- doctor",
     "engine:start": "cargo run --quiet --offline --locked --manifest-path backend/engine/Cargo.toml -- start",
     "engine:status": "cargo run --quiet --offline --locked --manifest-path backend/engine/Cargo.toml -- status",
@@ -9,6 +12,8 @@
     "dev": "cd backend && tauri dev",
     "build": "cd backend && tauri build --no-bundle",
     "dev:web": "pnpm --dir frontend dev",
+    "build:mac": "bash scripts/build-mac.sh",
+    "bundle": "cd backend && tauri build",
     "build:web": "pnpm --dir frontend build",
     "test:web": "node --experimental-strip-types --test frontend/tests/*.mjs",
     "test": "pnpm run test:web && cargo test --workspace && pnpm run build:web"

@@ -1,3 +1,4 @@
+pub mod workspace;
 use serde::{Deserialize, Serialize};
 pub type Result<T> = std::result::Result<T, String>;
 #[derive(Serialize, Debug, PartialEq)]

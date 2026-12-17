@@ -107,3 +107,42 @@ test("Windows and macOS desktop use local Docker even with a saved Linux engine"
     assert.equal(api.demo, false);
   }
 });
+
+test("Linux desktop asks once and remembers the engine across sessions", async () => {
+  let saved = null;
+  globalThis.window = {
+    __TAURI__: { core: {} },
+    localStorage: { getItem: () => saved, setItem: (_, value) => { saved = value; } },
+    location: { reload() {} },
+  };
+  const initial = await import("../src/inventory.ts?first");
+  assert.equal(initial.firstLaunch, true);
+  initial.selectEngine("kiri");
+  const next = await import("../src/inventory.ts?next");
+  assert.equal(next.firstLaunch, false);
+  assert.equal(next.engine, "kiri");
+});
+
+test("setup is opt-in, sends no package names, and opens Engine Center once", async () => {
+  const calls = [];
+  const data = new Map();
+  globalThis.window = {
+    __TAURI__: { core: { invoke: async (...args) => calls.push(args) } },
+    sessionStorage: {setItem: (k,v) => data.set(k,v), getItem: k => data.get(k)},
+    location: { reload() {} },
+  };
+  const api = await import("../src/inventory.ts?setup");
+  api.selectEngine("native", true);
+  assert.equal(data.get("stacklab.setup"), "native");
+  assert.deepEqual(calls, []);
+  await api.installRuntime();
+  assert.deepEqual(calls, [["install_runtime"]]);
+});
+
+test("browser and Docker Desktop cannot request a Linux install", async () => {
+  for (const userAgent of ["", "Windows NT", "Macintosh"]) {
+    globalThis.window = {navigator: {userAgent}, __TAURI__: userAgent ? {core: {}} : undefined};
+    const api = await import("../src/inventory.ts?blocked=" + encodeURIComponent(userAgent));
+    await assert.rejects(api.installRuntime(), /Linux desktop/);
+  }
+});

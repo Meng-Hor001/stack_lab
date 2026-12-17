@@ -1,3 +1,4 @@
+import { WorkspacePicker } from "./WorkspacePicker";
 import { useRef, useState } from "react";
 import { demo, desktop, dockerDesktop, engine, engines, manageStacklab, selectEngine, type Connection, type Engine } from "../inventory";
 
@@ -28,7 +29,7 @@ export function Header({ server, busy, onRefresh, connection, openCenter }: Prop
     <header className="col-span-full flex items-center gap-3 overflow-x-auto whitespace-nowrap border-b border-line bg-panel px-4">
       <img src="/icons/mark.svg" alt="" />
       <strong className="mr-[88px] text-lg max-[1191px]:mr-0">StackLab</strong>
-      <span className="border-r border-edge pr-6 max-[1191px]:hidden">Development</span>
+      <WorkspacePicker />
       <img src="/icons/server.svg" alt="" />
       {desktop ? (
         <select aria-label="Container engine" disabled={busy || working} value={engine}

@@ -43,16 +43,19 @@ export const engines = {
 };
 export type Engine = keyof typeof engines;
 export const dockerDesktop = Boolean(ipc) && /Windows|Macintosh/.test(window.navigator?.userAgent ?? "");
-const saved = !dockerDesktop && window.sessionStorage?.getItem("stacklab.engine");
-export const engine: Engine = saved && Object.hasOwn(engines, saved)
+const key = "stacklab.engine";
+const saved = window.localStorage?.getItem(key) ?? window.sessionStorage?.getItem(key);
+export const firstLaunch = Boolean(ipc) && !dockerDesktop && !(saved && Object.hasOwn(engines, saved));
+export const engine: Engine = !dockerDesktop && saved && Object.hasOwn(engines, saved)
   ? saved as Engine
   : dockerDesktop ? "local" : "native";
 export const desktop = Boolean(ipc);
 export const demo = !desktop && new URLSearchParams(window.location?.search).get("demo") === "1";
 export const engineLabel = demo ? "Demo workspace" : engines[engine];
 
-export function selectEngine(next: Engine) {
-  window.sessionStorage.setItem("stacklab.engine", next);
+export function selectEngine(next: Engine, setup = false) {
+  if (setup && next === "native") window.sessionStorage?.setItem("stacklab.setup", "native");
+  (window.localStorage ?? window.sessionStorage).setItem(key, next);
   // Discard all selections, drafts, log polling and samples from the old engine.
   window.location.reload();
 }
@@ -62,7 +65,13 @@ export function invokeEngine<T>(cmd: string, args: Record<string, unknown> = {})
   return ipc.invoke<T>(cmd, { ...args, engine });
 }
 
+export async function installRuntime() {
+  if (!ipc || dockerDesktop) throw Error("Runtime installation requires the Linux desktop app.");
+  await ipc.invoke("install_runtime");
+}
+
 export type EngineReport = {
+  packages: string[];
   socket: string;
   resolved: string | null;
   server: string | null;

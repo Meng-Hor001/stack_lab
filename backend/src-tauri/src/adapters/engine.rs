@@ -22,7 +22,7 @@ impl Engine {
             Self::Native => "StackLab Engine",
         }
     }
-    pub(super) fn socket(self) -> Result<String> {
+    pub(crate) fn socket(self) -> Result<String> {
         #[cfg(not(target_os = "linux"))]
         {
             return if self == Self::Local {
@@ -180,6 +180,7 @@ pub struct Report {
     error: Option<String>,
     active: Option<bool>,
     checks: Vec<Check>,
+    packages: Vec<String>,
 }
 
 impl Engine {
@@ -189,6 +190,11 @@ impl Engine {
         let active = match self {
             #[cfg(target_os = "linux")]
             Engine::Native => {
+                checks.push(Check::new(
+                    "Docker CLI",
+                    Path::new("/usr/bin/docker").is_file(),
+                    "Missing Docker CLI for container actions".into(),
+                ));
                 let runtime = stacklab_engine::Runtime::current()?;
                 checks.extend(
                     runtime
@@ -231,7 +237,18 @@ impl Engine {
             .canonicalize()
             .ok()
             .map(|p| format!("unix://{}", p.display()));
+        #[cfg(target_os = "linux")]
+        let packages = if self == Engine::Native {
+            stacklab_engine::setup::InstallPlan::current()
+                .map(|plan| plan.packages().iter().map(|s| s.to_string()).collect())
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        #[cfg(not(target_os = "linux"))]
+        let packages = Vec::new();
         let mut report = Report {
+            packages,
             socket,
             resolved,
             active,

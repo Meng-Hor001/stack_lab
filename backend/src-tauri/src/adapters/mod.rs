@@ -1,5 +1,6 @@
 pub mod api;
 pub mod engine;
+pub mod sqlite;
 use engine::Engine;
 pub mod inventory;
 pub mod metrics;
@@ -18,7 +19,7 @@ pub struct Docker {
     pub server: String,
     pub connection: api::Connection,
 }
-#[cfg(any(test, not(target_os = "linux")))]
+#[cfg(any(test, windows))]
 mod http;
 #[cfg(not(target_os = "linux"))]
 fn desktop_cli(socket: &str) -> Command {
@@ -275,4 +276,61 @@ pub fn probe(url: &str) -> Result<Response> {
 fn redact() {
     assert!(!clean("Authorization: Bearer xyz").contains("xyz"));
     assert!(clean(&"a".repeat(3000)).ends_with("[truncated]"));
+}
+
+#[cfg(test)]
+mod live {
+    use super::*;
+
+    #[test]
+    #[ignore = "requires a running engine and a local nginx:alpine image"]
+    fn container_lifecycle() -> Result<()> {
+        let engine = match std::env::var("STACKLAB_TEST_ENGINE").as_deref() {
+            Ok("local") => Engine::Local,
+            Ok("native") => Engine::Native,
+            Ok("kiri") => Engine::Kiri,
+            _ => return Err("Select local, native or kiri with STACKLAB_TEST_ENGINE.".into()),
+        };
+        let docker = Docker::connect(engine)?;
+        docker.verify()?;
+        let draft = Draft {
+            name: format!("stacklab-smoke-{}", std::process::id()),
+            image: "nginx:alpine".into(),
+            host: None,
+            target: None,
+        };
+        let id = docker.create(&draft)?;
+        if !valid_id(&id) {
+            return Err("Expected the full ID of the test container.".into());
+        }
+        let exercise = || -> Result<()> {
+            for action in [Action::Start, Action::Restart, Action::Stop, Action::Remove] {
+                let rows = docker.inspect(&[id.as_str()])?;
+                let row = rows.first().ok_or("Missing test container.")?;
+                if row.name != draft.name {
+                    return Err("Unexpected test container name.".into());
+                }
+                if action == Action::Stop {
+                    docker.inventory()?;
+                    docker.recent(&id)?;
+                }
+                docker.change(action, row)?;
+            }
+            Ok(())
+        };
+        if let Err(error) = exercise() {
+            // Only clean up the new ID, and only on the original server.
+            if docker.verify().is_ok() {
+                if let Err(cleanup) = run(&docker.socket, &["rm", "-f", &id]) {
+                    return Err(format!("{error}. Cleanup of {id} failed: {cleanup}"));
+                }
+            }
+            return Err(error);
+        }
+        docker.verify()?;
+        if docker.list()?.iter().any(|row| row.id == id) {
+            return Err("Test container still present after removal.".into());
+        }
+        Ok(())
+    }
 }

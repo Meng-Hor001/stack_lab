@@ -1,3 +1,4 @@
+pub mod setup;
 // Linux user service shared by the desktop and the standalone CLI.
 use std::{
     env, fs,

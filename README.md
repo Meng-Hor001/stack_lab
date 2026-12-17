@@ -1,15 +1,49 @@
 # StackLab · Container desktop
 
-Use the sidebar to switch between Containers, Images, Networks and Volumes.
+Use the sidebar to switch between Overview, Containers, Images, Networks and Volumes.
 The three read-only screens share a snapshot. Use Refresh to reload it, or
 return to Containers and reopen a resource screen. The browser starts disconnected. Choose **Open demo** for simulated data.
 Desktop always uses the selected engine, even when the demo URL is opened.
+
+## Workspaces and Overview
+
+Choose **Development** in the header to create, rename, switch or delete a workspace.
+At least one workspace must remain. Open **Overview**, choose **+ Add** on a
+container and select **This workspace**. The running and stopped counts filter
+the table. Select the total to clear that filter, or select a row to inspect it.
+**All containers** always shows the selected engine independently of membership.
+
+Desktop stores workspace names, the last selection and container references in
+`workspaces.sqlite3` in the Tauri app data directory. References include the
+selected engine profile, server ID and full container ID. Switching workspaces
+leaves the connected engine unchanged. Removing a reference or deleting a
+workspace leaves Docker resources untouched. Browser preview changes are in memory.
+The desktop build links system SQLite. Install `sqlite` on Arch or
+`libsqlite3-dev` on Debian/Ubuntu alongside the Tauri prerequisites.
+
+See [Architecture review](docs/architecture-review.md) for the implementation
+boundaries, test scope and remaining work.
 
 ## macOS and Windows (experimental)
 
 Start Docker Desktop with Linux containers and open StackLab. The desktop app uses Local Docker and requires the Docker CLI. It does not install or start a daemon. No Podman setup is needed. Actions affect your existing Docker containers.
 
 Windows uses the local docker_engine named pipe. macOS uses ~/.docker/run/docker.sock or /var/run/docker.sock. Remote contexts are ignored. For development, install Node, pnpm, Rust and the native Tauri build prerequisites, then run `pnpm install` and `pnpm dev`.
+
+## Activate the Linux engine
+
+From an Arch Linux desktop session, run `pnpm engine:activate` as your normal
+user. Review the package prompt and the optional system socket rule. This
+builds the standalone engine, starts its user service, verifies the Docker
+API and registers a separate `stacklab` Docker context. It leaves the current
+context selected. Inspect it with `docker --context stacklab ps`.
+
+For a portable copy of the manager, run `pnpm engine:package`. Extract the
+archive under `backend/engine/target/release` on a compatible Linux system
+and run `./activate.sh` from the extracted folder. Add `--alias` to create
+`/run/stacklab/docker.sock` on a single-user workstation. Podman, networking
+and Docker CLI packages come from the host distribution. The archive contains
+the manager and setup scripts only.
 
 ## Run
 
@@ -24,6 +58,39 @@ pnpm dev
 For a browser-only preview use `pnpm dev:web` separately. Browser pages have
 no Docker access. The optional demo uses six in-memory fixtures.
 
+## Build for Mac
+
+For a local build, use a Mac with Xcode command line tools, Rust stable
+installed through rustup, Node 22.13+ and pnpm 10. From the extracted
+StackLab directory run `bash scripts/build-mac.sh`. The script installs
+the two Rust targets, runs tests, builds a universal app, checks both
+architectures and verifies the signature and disk image. Find the result
+in `dist/StackLab-mac-universal.dmg` alongside its SHA-256 checksum.
+
+Alternatively, push the complete source including Cargo.lock to the
+`macos-build` branch. Under GitHub Actions → Desktop builds → macos,
+download the StackLab-mac-universal artifact. The workflow can also run
+manually when it is present on the default branch.
+
+The default build is ad hoc signed for testing. It has no Apple Developer
+ID or notarization and Gatekeeper may block downloaded copies. For public
+distribution, configure Developer ID signing and Apple notarization on a
+trusted Mac. Keep credentials out of this repository.
+
+Open the DMG, copy StackLab into Applications, start Docker Desktop and
+open StackLab. Compare the Containers list with `docker --context desktop-linux ps -a`
+if that context is available. The app uses the local Docker socket and
+leaves the CLI context unchanged.
+
+## Desktop installers
+
+Run `pnpm bundle --bundles appimage` on Linux, `pnpm build:mac`
+on macOS or `pnpm bundle --bundles nsis` on Windows. The Desktop builds
+workflow runs these jobs on pull requests and manual dispatch. Successful
+jobs upload test builds from `target/release/bundle`. Test each on its
+target OS before distributing it. Only the Linux app includes the Arch
+package setup flow. The AppImage does not embed Podman.
+
 ## Engine Center
 
 Open **Engine Center** in the sidebar or top bar of the desktop app. Select
@@ -33,14 +100,16 @@ workspace on a reachable engine. Browser previews cannot probe user services.
 
 For StackLab Engine and Private Docker, review **Setup checks**. Correct the
 reported issues in your Linux session, then choose **Check again** and
-**Start engine**. Commands shown in the panel are copy-only. StackLab does
-not change package installations or socket permissions. A native dialog
-confirms each service control action. External engines are read-only here.
+**Start engine**. On Arch Linux, **Install missing tools** requests approval
+for the listed packages and their dependencies through polkit and pacman.
+This requires a desktop authentication agent. Other distributions use manual
+package installation. Choosing Kiri or Local Docker skips this installer.
+StackLab leaves socket permissions and external engine services alone.
 
 ## Select a Linux engine
 
-New desktop sessions select **StackLab Engine**. A manual selection lasts
-for the current session. If the selected engine is unavailable, StackLab
+On first launch, choose **StackLab Engine**, **Kiri**, or **Local Docker**.
+StackLab remembers the selection across launches. Change it in Engine Center. If the selected engine is unavailable, StackLab
 stays disconnected. It never switches to another engine or demo data automatically.
 The desktop selector chooses a local Unix socket explicitly. Changing engines
 reloads the UI and discards unsaved requests, selection and chart history.
@@ -77,7 +146,11 @@ Podman provides container execution and its [Docker compatibility API](https://d
 Choose Private Docker if your workflow requires Docker-specific behavior.
 Verify client compatibility before using Compose or other integrations.
 
-On Arch Linux, the packages are `podman` and `passt`. Run `pnpm engine:doctor`
+On Arch Linux, choose **Set up StackLab → Install missing tools** on first
+launch or run `pnpm engine:setup` from the project root. Review the packages
+before approving. The installer checks for Podman, a rootless networking
+helper, the Docker CLI, curl and UID/GID helpers. Arch supplies the CLI in
+the docker package. StackLab does not start its daemon. Run `pnpm engine:doctor`
 from the project root to check prerequisites without starting a service.
 Use `pnpm engine:start`, `pnpm engine:status` and `pnpm engine:stop` for the
 same user service the desktop manages.
@@ -112,6 +185,31 @@ docker --host "$socket" ps -a
 
 Use `"$engine" stop` to stop the API. None of these commands changes the
 active Docker context. The desktop still uses the Docker CLI for some calls.
+
+### Optional Linux socket at `/run/stacklab/docker.sock`
+
+On a single-user workstation, expose the same rootless API at a stable path.
+Run the generator as the desktop user. Only installing the rule and creating
+the alias require administrator access. Use this on a machine where the
+StackLab path and rule are unused.
+
+```sh
+backend/engine/linux/socket-config.sh > stacklab-socket.conf &&
+  sudo install -m 0644 stacklab-socket.conf /etc/tmpfiles.d/stacklab-socket.conf &&
+  sudo systemd-tmpfiles --create /etc/tmpfiles.d/stacklab-socket.conf
+pnpm engine:start
+docker --host unix:///run/stacklab/docker.sock info
+```
+
+The rule recreates the link at boot. It points to the selected user's
+private socket, which only serves requests while StackLab Engine is running.
+Use this endpoint as that user only. It does not change Kiri or the default
+Docker socket. To register a separate CLI context once, run
+
+```sh
+docker context create stacklab --docker host=unix:///run/stacklab/docker.sock
+docker --context stacklab ps
+```
 
 ### Private Docker (experimental)
 
@@ -217,3 +315,18 @@ Docker server ID and four fields. The three resource screens call it when opened
 
 This is a point-in-time display assembled from multiple Docker calls. Never
 use it to authorize removal. A failed resource inspection rejects the request.
+
+
+## Live lifecycle test
+
+Use a disposable test engine with a local `nginx:alpine` image. Set
+`STACKLAB_TEST_ENGINE` to `local`, `kiri` or `native`. From the repository
+root after building the frontend, run
+
+```sh
+STACKLAB_TEST_ENGINE=local cargo test --workspace adapters::live::container_lifecycle -- --ignored --exact
+```
+
+The test creates a uniquely named container without published ports, starts
+and restarts it, reads inventory and logs, stops and removes it, then checks
+that its ID disappeared. Cleanup targets only the ID returned by creation.

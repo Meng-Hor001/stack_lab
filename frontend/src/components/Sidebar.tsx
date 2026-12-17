@@ -12,7 +12,7 @@ const nav = [
 ];
 
 function enabled(n: string): n is Page {
-  return ["Engine Center", "Containers", "Images", "Networks", "Volumes"].includes(n);
+  return ["Overview", "Engine Center", "Containers", "Images", "Networks", "Volumes"].includes(n);
 }
 
 export function Sidebar({ page, navigate }: { page: Page; navigate: (page: Page) => void }) {

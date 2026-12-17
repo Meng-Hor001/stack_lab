@@ -1,3 +1,4 @@
+import { Overview } from "../screens/Overview";
 import { EngineCenter } from "./EngineCenter";
 import { ResourceView } from "./ResourceView";
 import type { Page } from "../resources";
@@ -23,10 +24,11 @@ import { ContainerTable } from "./ContainerTable";
 import { ContainerDialog } from "./ContainerDialog";
 
 export function App() {
-  const [page, navigate] = useState<Page>("Containers");
+  const [page, navigate] = useState<Page>(desktop && engine === "native" && window.sessionStorage.getItem("stacklab.setup") === "native" ? "Engine Center" : "Containers");
   const [rows, setRows] = useState<Container[]>([]),
     [images, setImages] = useState<string[]>([]),
     [server, setServer] = useState("");
+  const [snapshotServer, setSnapshotServer] = useState("");
   const [connection, setConnection] = useState<Connection>();
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [id, select] = useState(""),
@@ -60,6 +62,7 @@ export function App() {
       setRows(data.rows);
       setImages(data.images);
       setServer(data.server);
+      setSnapshotServer(data.server);
       setConnection(data.connection);
       select(
         data.rows.some((r) => r.id === prefer)
@@ -80,8 +83,14 @@ export function App() {
     }
   }
   useEffect(() => {
-    void refresh();
+    window.sessionStorage.removeItem("stacklab.setup");
+    if (page === "Containers") void refresh();
   }, []);
+  useEffect(() => {
+    if (page === "Overview") {
+      if (!busy) void refresh();
+    }
+  }, [page]);
   useEffect(() => {
     if (!desktop || !autoRefresh || !server || busy || modal || menu ||
         monitor || page !== "Containers" || error) return;
@@ -173,6 +182,12 @@ export function App() {
           navigate(next);
           if (next === "Containers" && desktop) void refresh();
         }} />
+      ) : page === "Overview" ? (
+        <Overview snapshotServer={snapshotServer} rows={rows} time={time} error={error} navigate={navigate}
+          header={{ server, connection, busy, openCenter: () => navigate("Engine Center"), onRefresh: () => void refresh() }}
+          inspect={next => {
+            search(""); filter(""); select(next); setMonitor(false); navigate("Containers");
+          }} />
       ) : page !== "Containers" && <ResourceView page={page} navigate={navigate} />}
       <div className={page === "Containers" ? "contents" : "hidden"}>
       <Header openCenter={() => navigate("Engine Center")} server={server} connection={connection} busy={busy} onRefresh={() => {

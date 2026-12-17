@@ -1,16 +1,48 @@
 name: Desktop builds
-on: [workflow_dispatch, pull_request]
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    branches: [macos-build]
 permissions:
   contents: read
 jobs:
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: bash scripts/build-mac.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: StackLab-mac-universal
+          path: dist/StackLab-mac-universal.dmg*
+          if-no-files-found: error
   desktop:
+    if: github.event_name != 'push'
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        include:
+          - os: windows-latest
+            bundle: nsis
+            file: nsis/*.exe
+          - os: ubuntu-24.04
+            bundle: appimage
+            file: appimage/*.AppImage
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev libssl-dev libsqlite3-dev patchelf libfuse2t64
+          cargo test --manifest-path backend/engine/Cargo.toml --locked
       - uses: pnpm/action-setup@v4
         with:
           version: 10
@@ -21,4 +53,21 @@ jobs:
       - run: pnpm test:web
       - run: pnpm build:web
       - run: cargo test --workspace
-      - run: pnpm build
+      - name: Verify Docker lifecycle on the Linux runner
+        if: runner.os == 'Linux'
+        run: |
+          docker pull nginx:alpine
+          STACKLAB_TEST_ENGINE=local cargo test --workspace adapters::live::container_lifecycle -- --ignored --exact
+          pnpm engine:package
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux'
+        with:
+          name: StackLab-engine-linux
+          path: backend/engine/target/release/stacklab-linux-*.tar.gz
+          if-no-files-found: error
+      - run: pnpm bundle --bundles ${{ matrix.bundle }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: StackLab-${{ matrix.os }}
+          path: target/release/bundle/${{ matrix.file }}
+          if-no-files-found: error
