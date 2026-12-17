@@ -117,10 +117,9 @@ fn inspect_row(id: &str, raw: &str) -> Result<Container> {
         return Err("Incomplete Docker inspection.".into());
     }
     let mut ports = vec![];
-    for source in [
-        &v["NetworkSettings"]["Ports"],
-        &v["HostConfig"]["PortBindings"],
-    ] {
+    // HostConfig describes intent, not proof of a live port mapping.
+    let configured = (state != "running").then_some(&v["HostConfig"]["PortBindings"]);
+    for source in std::iter::once(&v["NetworkSettings"]["Ports"]).chain(configured) {
         for (target, bindings) in source.as_object().into_iter().flatten() {
             if ports.iter().any(|p: &Port| p.target == *target) {
                 continue;
@@ -295,6 +294,8 @@ mod tests {
         assert_eq!(row.ports[0].host, "8080");
         assert!(!serde_json::to_string(&row).unwrap().contains("secret"));
         raw["NetworkSettings"]["Ports"] = Value::Null;
+        assert!(inspect_row(&id, &raw.to_string()).unwrap().ports.is_empty());
+        raw["State"]["Status"] = json!("exited");
         assert_eq!(
             inspect_row(&id, &raw.to_string()).unwrap().ports[0].host,
             "9090"

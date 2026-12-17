@@ -119,7 +119,23 @@ impl<C: Provider + Lifecycle> Session<C> {
                         .into(),
                 );
             }
-            probe(url)
+            client.verify()?;
+            let response = probe(url)?;
+            client.verify()?;
+            let current = client.inspect_one(id)?.ok_or("Container missing.")?;
+            client.verify()?;
+            if current.id != row.id
+                || current.state != "running"
+                || current.started != row.started
+                || current.restarts != row.restarts
+                || !current
+                    .ports
+                    .iter()
+                    .any(|p| p.allows_health(url) && row.ports.contains(p))
+            {
+                return Err("Health target changed. Refresh and check again.".into());
+            }
+            Ok(response)
         })
     }
 }

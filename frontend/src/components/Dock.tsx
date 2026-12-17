@@ -1,3 +1,4 @@
+import { healthUrl } from "../domain/containers";
 import { commandError } from "../ipc/errors";
 import { demoRequest, example, fixtureService } from "../demo/requests";
 import { ResponseBody } from "./ResponseBody";
@@ -14,19 +15,16 @@ export function Dock({
   offline: boolean;
   open: { host: string; logs: boolean };
 }) {
-  const host = row?.ports.find((p) => p.target.endsWith("/tcp"))?.host;
-  const urlFor = (h: string) => "http://127.0.0.1:" + h + "/health";
-  const [url, edit] = useState(host ? urlFor(host) : "");
+  const url = healthUrl(row, open.host);
   const fixture = demo && fixtureService(row);
-  const [result, respond] = useState(fixture && row?.state === "running" ? "200 OK" : ""),
+  const [result, respond] = useState(""),
     [expanded, expand] = useState(false);
   const [logs, line] = useState<string[]>(fixture ? example : []);
   const [copied, copy] = useState(false);
   const address = useRef<HTMLInputElement>(null);
   const body = result === "200 OK" ? { status: "ok" } : { error: "Not found" };
   useEffect(() => {
-    if (open.host) {
-      edit(urlFor(open.host));
+    if (open.host && !open.logs) {
       address.current?.focus();
       expand(false);
     }
@@ -40,19 +38,25 @@ export function Dock({
   const [filter, setFilter] = useState("");
   const [follow, setFollow] = useState(true);
   const logBusy = useRef(false);
+  const logRevision = useRef(0);
+  useEffect(() => {
+    return () => { logRevision.current++; };
+  }, [visible, follow, expanded]);
   const filtered = logs.filter((l) =>
     l.toLowerCase().includes(filter.toLowerCase()),
   );
   async function loadLogs() {
     if (!row || offline || demo || logBusy.current || document.hidden) return;
+    const revision = logRevision.current;
     logBusy.current = true;
-    setLogState("Reading logs…");
+
     try {
-      line(
-        await recentLogs(row.id),
-      );
+      const next = await recentLogs(row.id);
+      if (revision !== logRevision.current) return;
+      line(next);
       setLogState("No recent logs.");
     } catch (e) {
+      if (revision !== logRevision.current) return;
       line([]);
       setLogState(commandError(e).message);
     } finally {
@@ -63,11 +67,17 @@ export function Dock({
     if (!visible || !expanded || !follow || demo) return;
     void loadLogs();
     const timer = setInterval(() => void loadLogs(), 2000);
-    return () => clearInterval(timer);
+    const resume = () => { if (!document.hidden) void loadLogs(); };
+    document.addEventListener("visibilitychange", resume);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", resume);
+    };
   }, [visible, expanded, follow]);
   async function send() {
     if (offline || !visible || !url || row?.state !== "running" || pending) return;
     if (!demo) {
+      expand(false);
       wait(true);
       setLive(undefined);
       respond("");
@@ -75,7 +85,6 @@ export function Dock({
         setLive(
           await health(row.id, url),
         );
-        await loadLogs();
       } catch (e) {
         respond(commandError(e).message);
       } finally {
@@ -83,7 +92,8 @@ export function Dock({
       }
       return;
     }
-    const response = host ? demoRequest(row, "GET", url) : null;
+    expand(false);
+    const response = demoRequest(row, "GET", url);
     respond(response?.status ?? "No running fixture at this address");
     if (response) line(old => [...old.slice(-199), response.log]);
   }
@@ -112,14 +122,9 @@ export function Dock({
             aria-label="Request URL"
             ref={address}
             value={url}
-            placeholder="Select a published TCP port"
+            placeholder="No eligible IPv4 TCP port on a running container"
             readOnly
           />
-          {host && url === urlFor(host) && (
-            <code className="pointer-events-none absolute inset-px overflow-hidden rounded-md bg-field px-[11px] py-[7px] whitespace-nowrap text-ink peer-focus:hidden" aria-hidden="true">
-              http://127.0.0.1:<u>{host}</u>/health
-            </code>
-          )}
         </div>
         <button disabled={pending || offline || !url || row?.state !== "running"} className="primary w-[208px] justify-between max-[1191px]:w-auto" onClick={send}>
           {pending ? "Sending…" : "Check health"} <kbd className="rounded border border-[#317b68] px-2 text-base max-[1191px]:hidden">Ctrl+Enter</kbd>

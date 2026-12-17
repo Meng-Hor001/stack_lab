@@ -3,6 +3,8 @@ use std::cell::Cell;
 use std::rc::Rc;
 #[derive(Clone, Default)]
 struct Fake {
+    restarted: Rc<Cell<bool>>,
+    remapped: Rc<Cell<bool>>,
     renamed: Rc<Cell<bool>>,
     disconnect_on_read: Rc<Cell<bool>>,
     changed: Rc<Cell<bool>>,
@@ -46,13 +48,13 @@ impl Lifecycle for Fake {
             networks: vec![],
             mounts: vec![],
             ports: vec![Port {
-                host: "8080".into(),
+                host: if self.remapped.get() { "9090" } else { "8080" }.into(),
                 target: "80/tcp".into(),
                 ip: "127.0.0.1".into(),
             }],
             started: String::new(),
             finished: String::new(),
-            restarts: 0,
+            restarts: u64::from(self.restarted.get()),
         }))
     }
     fn change(&self, _: Action, row: &Container) -> Result<String> {
@@ -141,4 +143,26 @@ fn empty_inventory_is_valid_but_a_disconnected_read_is_discarded() {
     let client = session.reader(Engine::Local).unwrap();
     client.disconnect_on_read.set(true);
     assert!(session.snapshot(Engine::Local).is_err());
+}
+
+#[test]
+fn discard_health_response_after_target_change() {
+    for change in ["restart", "remap", "disconnect"] {
+        let session = Session::<Fake>::default();
+        let fake = session.reader(Engine::Local).unwrap();
+        let result = session.health(
+            Engine::Local,
+            &"a".repeat(64),
+            "http://127.0.0.1:8080/health",
+            |_| {
+                match change {
+                    "restart" => fake.restarted.set(true),
+                    "remap" => fake.remapped.set(true),
+                    _ => fake.disconnected.set(true),
+                }
+                Ok("stale response")
+            },
+        );
+        assert!(result.is_err(), "{change}");
+    }
 }

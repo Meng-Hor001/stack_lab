@@ -9,6 +9,8 @@ export interface Container {
   image: string;
   state: string;
   created: string;
+  started?: string;
+  restarts?: number;
   health: string;
   networks: string[];
   mounts: string[];
@@ -77,4 +79,20 @@ export function checkConflicts(snapshot: Container[], name: string, port: string
     p.target.endsWith("/tcp") && Number(p.host) === Number(port)
   ))) return "Port " + port + " is already in use.";
   return "";
+}
+
+function validPort(value: string) {
+  return /^[1-9][0-9]{0,4}$/.test(value) && Number(value) <= 65535;
+}
+
+export function healthPort(port: Port) {
+  return (port.ip === "127.0.0.1" || port.ip === "0.0.0.0")
+    && validPort(port.host) && port.target.endsWith("/tcp")
+    && validPort(port.target.slice(0, -4));
+}
+
+export function healthUrl(row: Container | undefined, selected: string) {
+  if (row?.state !== "running") return "";
+  const port = row.ports.find(p => healthPort(p) && (!selected || p.host === selected));
+  return port ? "http://127.0.0.1:" + port.host + "/health" : "";
 }

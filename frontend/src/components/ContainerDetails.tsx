@@ -1,4 +1,5 @@
 import type { Action, Container } from "../inventory";
+import { healthPort } from "../domain/containers";
 import { Status } from "./Status";
 
 type Props = {
@@ -48,7 +49,7 @@ export function ContainerDetails({ row, busy, focus, show, tell, fail }: Props) 
         <div key={i}>
           <button
             className="mt-1 mb-2 h-[38px] w-full justify-start gap-1 px-2 bg-field [&_code]:text-ink [&_u]:font-mono"
-            disabled={busy || !p.target.endsWith("/tcp")}
+            disabled={busy || !active || !healthPort(p)}
             onClick={() => focus({ host: p.host, logs: false })}
           >
             Host <u>{p.host}</u>
@@ -62,16 +63,16 @@ export function ContainerDetails({ row, busy, focus, show, tell, fail }: Props) 
       {!row.ports.length && <p>No published ports</p>}
       <div className="actions flex-wrap [&_button:not(.text-danger)]:text-ink">
         <button
-          disabled={busy || !row.ports.some((p) => p.target.endsWith("/tcp"))}
+          disabled={busy || !active || !row.ports.some(healthPort)}
           onClick={() =>
             focus({
-              host: row.ports.find((p) => p.target.endsWith("/tcp"))!
+              host: row.ports.find(healthPort)!
                 .host,
               logs: false,
             })
           }
         >
-          Open API
+          Health check
         </button>
         <button disabled={busy} onClick={() => focus({ host: "", logs: true })}>
           View logs

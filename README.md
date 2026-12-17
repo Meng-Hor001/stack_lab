@@ -1,7 +1,18 @@
 # StackLab
 
 StackLab is a desktop application for managing local containers. It uses Rust,
-Tauri and React. The first release candidate focuses on Linux and local Docker.
+Tauri and React. Version 0.1.1 focuses on Linux and local Docker.
+
+## What's new in 0.1.1
+
+- Health checks use live TCP bindings on IPv4 loopback or wildcard addresses.
+  Select a port in the inspector and choose **Check health** to send GET /health.
+- If the selected mapping disappears, select another eligible port explicitly.
+  StackLab discards results if the container restarts, the binding changes or
+  the engine identity check fails during the probe.
+- **View logs** resumes polling when the window becomes visible. Pausing
+  follow prevents pending automatic reads from replacing the displayed lines.
+  Use **Refresh** to read a new snapshot while paused.
 
 ## Container management
 
@@ -254,7 +265,7 @@ docker --host "$socket" image ls
   Creation does not start the process. Published ports bind to 127.0.0.1.
 - Start, restart or stop the selected container. Use the overflow menu
   for creation time and removal. Removal never uses force or deletes volumes.
-- Select a TCP mapping to fill in GET /health. Live requests use system
+- Select an eligible TCP mapping for GET /health. Live requests use system
   curl, only for the selected running container's published IPv4 loopback
   or wildcard binding. No custom headers, credentials, redirects or arbitrary
   URLs.

@@ -45,3 +45,18 @@ test("create dialog detects name and TCP conflicts and reset restores fixtures",
   resetDemo();
   assert.deepEqual(await inventory(), before);
 });
+
+test("health checks use only eligible bindings and never substitute another selected port", async () => {
+  const { healthPort, healthUrl } = await import("../src/domain/containers.ts");
+  const port = { ip: "127.0.0.1", host: "8080", target: "80/tcp" };
+  for (const invalid of [{ip:"::"}, {ip:"10.0.0.1"}, {target:"80/udp"}, {target:"0/tcp"},
+    {host:"0"}, {host:"65536"}, {host:"08080"}, {host:"+8080"}]) {
+    assert.equal(healthPort({...port, ...invalid}), false);
+  }
+  const row = {state:"running", ports:[{...port,ip:"::"}, {...port,ip:"0.0.0.0",host:"9090"}, port]};
+  assert.equal(healthUrl(row, ""), "http://127.0.0.1:9090/health");
+  assert.equal(healthUrl(row, "8080"), "http://127.0.0.1:8080/health");
+  assert.equal(healthUrl(row, "7777"), "");
+  assert.equal(healthUrl({...row, state:"exited"}, "8080"), "");
+  assert.equal(healthUrl(undefined, ""), "");
+});

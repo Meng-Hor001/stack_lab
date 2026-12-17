@@ -141,11 +141,17 @@ fn removal_policy() {
     assert!(!valid_id("abc"));
 }
 
+fn valid_port(value: &str) -> bool {
+    value
+        .parse::<u16>()
+        .is_ok_and(|port| port > 0 && port.to_string() == value)
+}
+
 impl Port {
     pub fn allows_health(&self, url: &str) -> bool {
-        self.target.ends_with("/tcp")
+        self.target.strip_suffix("/tcp").is_some_and(valid_port)
             && matches!(self.ip.as_str(), "127.0.0.1" | "0.0.0.0")
-            && self.host.parse::<u16>().is_ok_and(|v| v > 0)
+            && valid_port(&self.host)
             && url == format!("http://127.0.0.1:{}/health", self.host)
     }
 }
@@ -163,5 +169,24 @@ fn health_scope() {
         "http://127.0.0.1:8080/health?secret",
     ] {
         assert!(!port.allows_health(url))
+    }
+}
+
+#[test]
+fn health_ports_require_canonical_tcp_bindings() {
+    for (host, target, ip) in [
+        ("8080", "80/tcp", "::"),
+        ("8080", "80/tcp", "10.0.0.1"),
+        ("8080", "80/udp", "127.0.0.1"),
+        ("8080", "0/tcp", "127.0.0.1"),
+        ("08080", "80/tcp", "127.0.0.1"),
+        ("65536", "80/tcp", "0.0.0.0"),
+    ] {
+        let port = Port {
+            host: host.into(),
+            target: target.into(),
+            ip: ip.into(),
+        };
+        assert!(!port.allows_health(&format!("http://127.0.0.1:{host}/health")));
     }
 }

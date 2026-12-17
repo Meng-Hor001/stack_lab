@@ -40,7 +40,7 @@ export function Containers({ page, navigate, state }: Props) {
   const [open, setOpen] = useState({ host: "", logs: false });
   function focus(next: typeof open) {
     setMonitor(false);
-    setOpen(next);
+    setOpen(previous => next.logs ? { ...next, host: previous.host } : next);
   }
   useEffect(() => {
     toggle(false);
@@ -273,7 +273,7 @@ export function Containers({ page, navigate, state }: Props) {
           />
         ) : null}
         <div className="min-h-0 min-w-0 [&:not([hidden])]:grid" hidden={!!(monitor && row)}>
-          <Dock key={id + generation} row={row} offline={stale} open={open} visible={page === "Containers" && !monitor && !stale} />
+          <Dock key={JSON.stringify([server, id, generation, row?.state, row?.started, row?.restarts, row?.ports, open.host])} row={row} offline={stale} open={open} visible={page === "Containers" && !monitor && !stale} />
         </div>
       </main>
       <ContainerDialog dialog={dialog} modal={modal} busy={busy} close={close}
