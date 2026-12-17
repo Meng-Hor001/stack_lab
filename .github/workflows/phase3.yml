@@ -10,7 +10,6 @@ jobs:
     timeout-minutes: 35
     env:
       CARGO_PROFILE_TEST_DEBUG: "0"
-      RUNNER_ENVIRONMENT: ${{ runner.environment }}
     steps:
       - name: Extract exact source revision
         env:
@@ -30,6 +29,8 @@ jobs:
           cargo test --locked --workspace adapters::requests::tests::loopback_json_post -- --ignored --exact | tee "$RUNNER_TEMP/http.log"
           grep -F 'test adapters::requests::tests::loopback_json_post ... ok' "$RUNNER_TEMP/http.log"
       - name: Docker lifecycle
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
         if: always() && steps.build.outcome == 'success' && !cancelled()
         shell: bash
         run: |
