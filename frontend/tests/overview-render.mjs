@@ -49,18 +49,11 @@ test("Overview renders demo, empty, refreshing, stale and cleared states", async
   assert.doesNotMatch(app, /<header/);
   assert.match(app, /aria-label="StackLab menu"/);
   assert.match(nav, /aria-current="page"[^>]*title="Containers"/);
-  for (const page of ["Images", "Networks", "Volumes", "API client", "SSH"]) {
+  for (const page of ["Images", "Networks", "Volumes", "API client"]) {
     assert.ok(nav.includes(page + " · Preview"));
   }
   const { Sidebar } = await vite.ssrLoadModule("/src/components/Sidebar.tsx");
-  const { SshProfile } = await vite.ssrLoadModule("/src/screens/SshProfile.tsx");
-  const profile = renderToStaticMarkup(h(SshProfile, {workspace:"Development"}));
-  assert.match(profile, /Development workspace/);
-  assert.match(profile, /type="reset">Reset draft/);
-  assert.match(profile, /disabled="">Connect SSH/);
-  const sshNav = renderToStaticMarkup(h(Sidebar, {page: "SSH"}));
-  assert.match(sshNav, /aria-current="page"[^>]*title="SSH · Preview"/);
-  assert.ok(statSync(root + "public/icons/ssh.svg").size);
+  assert.doesNotMatch(nav, /SSH/);
   assert.doesNotMatch(nav, /Settings|Kiri/);
   const { ResourceView } = await vite.ssrLoadModule("/src/screens/ResourceView.tsx");
   const { ApiClient } = await vite.ssrLoadModule("/src/screens/ApiClient.tsx");
@@ -169,7 +162,8 @@ test("Overview renders demo, empty, refreshing, stale and cleared states", async
   assert.match(show({ header: { server, busy: true } }), /Refreshing overview/);
   assert.match(show({ header: { server: "", busy: false } }), /Stale snapshot/);
   const empty = show({ rows: [] });
-  for (const label of ["Open SSH", "Docker resources", "0 containers", "Network activity", "View Docker networks", "API client activity", "Open API Client", "SSH access", "Connect over SSH"]) {
+  assert.doesNotMatch(empty, /SSH/);
+  for (const label of ["Docker resources", "0 containers", "Network activity", "View Docker networks", "API client activity", "Open API Client"]) {
     assert.ok(empty.includes(label), label);
   }
   assert.doesNotMatch(empty, /Recently created/);

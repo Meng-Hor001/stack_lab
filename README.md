@@ -1,7 +1,7 @@
 # StackLab
 
 StackLab is a desktop application for managing local containers. It uses Rust,
-Tauri and React. Version 0.1.9 opens with Containers across connected local runtimes.
+Tauri and React. Version 0.1.10 opens with Containers across connected local runtimes.
 
 ## Install or remove StackLab
 
@@ -11,8 +11,8 @@ on Linux, `shasum -a 256` on macOS or `Get-FileHash` in PowerShell.
 
 | Platform | Install | Remove |
 | --- | --- | --- |
-| Arch Linux x86-64 | `sudo pacman -U ./stacklab-0.1.9-1-x86_64.pkg.tar.zst` | `sudo pacman -R stacklab` |
-| Ubuntu x86-64 | `sudo apt install ./StackLab_0.1.9_amd64.deb` | `sudo apt remove stack-lab` |
+| Arch Linux x86-64 | `sudo pacman -U ./stacklab-0.1.10-1-x86_64.pkg.tar.zst` | `sudo pacman -R stacklab` |
+| Ubuntu x86-64 | `sudo apt install ./StackLab_0.1.10_amd64.deb` | `sudo apt remove stack-lab` |
 | Linux AppImage | Grant execute permission and open the file. FUSE 2 may be required. | Delete the AppImage |
 | Windows x64 | Run the unsigned setup executable | Settings → Apps → Installed apps → StackLab → Uninstall |
 | macOS | Drag StackLab from the DMG to Applications. This build is ad hoc signed and may be blocked by Gatekeeper. | Move StackLab from Applications to Trash |
@@ -36,9 +36,6 @@ The sidebar shows resource counts and, on Linux, host CPU and memory usage.
 Images, Networks and Volumes share their inventory with the sidebar. In a resource’s
 details, click an attached container name to open its details on the same runtime.
 Empty lists offer a next step based on the current connection and filters.
-
-SSH profiles are temporary drafts. Switching workspaces or quitting clears them.
-Remote connections remain unavailable.
 
 ## Changes in 0.1.3
 

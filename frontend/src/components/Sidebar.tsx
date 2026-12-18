@@ -19,11 +19,11 @@ type Navigation = {
 };
 export const NavigationContext = createContext<Navigation | null>(null);
 const docker: Destination[] = ["Containers", "Compose", "Images", "Volumes", "Networks"];
-const tools: Destination[] = ["API client", "SSH"];
+const tools: Destination[] = ["API client"];
 
 const glyph = {
   Containers:"cube", Compose:"compose", Images:"stacks", Volumes:"volume", Networks:"network",
-  "API client":"api", SSH:"ssh", "Engine Center":"server",
+  "API client":"api", "Engine Center":"server",
 } as const;
 
 function Meter({ value, max, name }: { value: number; max: number; name: string }) {

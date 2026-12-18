@@ -58,7 +58,6 @@ export function Overview(props: Props) {
             <h1>Overview</h1>
             <div className="mt-2 truncate text-soft">{name} workspace　/　{label}</div>
           </div>
-          <button className="primary shrink-0" onClick={() => go("SSH")}><img src="/icons/ssh.svg" alt=""/>Open SSH</button>
         </div>
         {!!header.failures?.length && <button className="plain text-soft" onClick={() => go("Engine Center")}>Unavailable · {header.failures.join(", ")}</button>}
         {error && <p role="alert">{error} Use Refresh to retry.</p>}
@@ -118,18 +117,11 @@ export function Overview(props: Props) {
                 <small className="ml-auto truncate">{row.runtime?.label ?? "Demo"}</small><Status state={row.state}/>
               </button>)}
           </section>}
-          <div className="dash-tools">
             <section>
               <h2><img src="/icons/api.svg" alt=""/>API client activity</h2>
               {test ? <p className="truncate">{test.method} {test.target} · {test.status} · {test.ms} ms · {test.bytes} B</p> : <p>No API requests in this workspace yet.</p>}
               <button className="plain" onClick={() => go("API client")}>Open API Client →</button>
             </section>
-            <section>
-              <h2><img src="/icons/ssh.svg" alt=""/>SSH access <small>Preview</small></h2>
-              <p>Create a host draft. Remote connections are unavailable.</p>
-              <button className="plain" onClick={() => go("SSH")}>Connect over SSH →</button>
-            </section>
-          </div>
         </div>
         {header.busy && <div role="status" className="fixed right-7 bottom-7 rounded-xl border border-edge bg-raised p-4 shadow-lg">Refreshing overview…</div>}
       </div>
