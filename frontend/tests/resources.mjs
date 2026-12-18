@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { entries } from "../src/domain/resources.ts";
+import { entries, compareResources, matchesResource, resourceRows } from "../src/domain/resources.ts";
 
 globalThis.window = { location: { search: "?demo=1" } };
 const demo = await import("../src/inventory.ts");
@@ -47,4 +47,55 @@ test("desktop uses resource_inventory and propagates failures without demo fallb
   assert.deepEqual(await live.resourceInventory(), snapshot);
   await assert.rejects(live.resourceInventory(), /Docker unavailable/);
   assert.deepEqual(calls, ["resource_inventory","resource_inventory"]);
+});
+
+test("resource search includes subnet, mount path, service and runtime", async () => {
+  const groups = [{runtime: "StackLab Engine", data: await demo.resourceInventory()}];
+  const [network] = resourceRows(groups, "Networks");
+  assert.equal(network.subnet, "172.22.0.0/16");
+  for (const term of [network.subnet, "172.22.0.1", " ORDERS-db ", "stacklab engine"]) {
+    assert.ok(matchesResource(network, term));
+  }
+  assert.ok(matchesResource(resourceRows(groups, "Volumes")[0], "/var/lib/postgresql/data"));
+});
+
+test("usage filters include stopped containers and separate incomplete scans", async () => {
+  const data = await demo.resourceInventory();
+  const groups = [{runtime: "Local", data}];
+  const [db, cache, bind] = resourceRows(groups, "Volumes");
+  assert.equal(cache.usage, "linked");
+  assert.ok(compareResources(db, cache, "bytes", -1) < 0);
+  for (const direction of [-1, 1]) assert.ok(compareResources(bind, db, "bytes", direction) > 0);
+  assert.equal(resourceRows(groups, "Networks").at(-1).usage, "free");
+  for (const page of ["Images", "Networks", "Volumes"]) {
+    const [row] = resourceRows(groups, page);
+    const [missing] = resourceRows([{runtime: "Local", data: {...data, server: "other", references: null}}], page);
+    assert.equal(missing.usage, "unknown");
+    assert.notEqual(row.key, missing.key);
+    assert.ok(compareResources(missing, row, "links", -1) > 0);
+  }
+});
+
+test("resource controls protect bound paths, built-in networks and offline references", async () => {
+  const {deletionBlock} = await import("../src/domain/resources.ts");
+  const data = await demo.resourceInventory();
+  const groups = [{runtime:"Local", data}];
+  assert.match(deletionBlock(resourceRows(groups,"Networks")[1]), /protected/);
+  assert.match(deletionBlock(resourceRows(groups,"Volumes").at(-1)), /Bind mounts/);
+  const volume = {name:"scratch",scope:"local",driver:"local",created:"2026-12-17T12:01:02Z"};
+  const free = { ...data, volumes:[volume],references:[] };
+  const [row] = resourceRows([{runtime:"Local",data:free}], "Volumes");
+  assert.equal(deletionBlock(row), "");
+  assert.deepEqual(row.target, {kind:"delete_volume",name:"scratch",created:volume.created});
+  assert.match(deletionBlock({...row,usage:"unknown"}), /verify/);
+  assert.match(deletionBlock({...row,usage:"linked"}), /Stopped/);
+});
+
+test("desktop sends the resource action to the selected runtime and server exactly once", async () => {
+  const {desktopClient} = await import("../src/ipc/client.ts");
+  const calls = [];
+  const client = desktopClient({invoke:async (...args) => calls.push(args)},"rootless",false);
+  const action = {kind:"create_network",name:"my-net"};
+  await client.resourceAction("daemon",action);
+  assert.deepEqual(calls,[["resource_action",{engine:"rootless",server:"daemon",action}]]);
 });

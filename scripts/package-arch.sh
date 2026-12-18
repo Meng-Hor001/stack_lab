@@ -27,3 +27,4 @@ for file in usr/bin/stacklab usr/share/applications/stacklab.desktop usr/share/i
 done
 mkdir -p dist
 cp "${package[0]}" dist/
+(cd dist && sha256sum "$(basename "${package[0]}")" > "$(basename "${package[0]}").sha256")

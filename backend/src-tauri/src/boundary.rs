@@ -20,12 +20,19 @@ fn valid(command: &str, payload: &Value) -> bool {
         return false;
     };
     let fields: &[&str] = match command {
-        "check_update" | "host_metrics" | "engine_doctor" | "install_runtime" => &[],
+        "about_system" | "check_update" | "host_metrics" | "engine_doctor" | "install_runtime" => {
+            &[]
+        }
+        "open_stacklab_project" => &["releases"],
         "list_containers" | "engine_report" | "resource_inventory" => &["engine"],
+        "resource_action" => &["engine", "server", "action"],
         "create_container" => &["engine", "draft"],
         "change_container" => &["engine", "id", "name", "action"],
         "manage_stacklab" => &["engine", "start"],
         "recent_logs" | "container_stats" => &["engine", "id"],
+        "local_terminal_open" => &["cols", "rows", "output"],
+        "terminal_open" => &["engine", "id", "spec", "output"],
+        "terminal_control" => &["session", "action"],
         "container_tool" => &["engine", "id", "server", "operation", "path"],
         "health" => &["engine", "id", "url"],
         "workspace" => &["action"],
@@ -53,6 +60,16 @@ fn valid(command: &str, payload: &Value) -> bool {
         }
     }
     match command {
+        "resource_action" => {
+            args["server"]
+                .as_str()
+                .is_some_and(|s| !s.is_empty() && s.len() <= 1024)
+                && args["action"].to_string().len() <= 2048
+                && serde_json::from_value::<domain::resources::ResourceAction>(
+                    args["action"].clone(),
+                )
+                .is_ok()
+        }
         "change_container" => {
             args["name"].as_str().is_some_and(|s| {
                 !s.is_empty() && s.len() <= 512 && !s.chars().any(char::is_control)
@@ -61,6 +78,7 @@ fn valid(command: &str, payload: &Value) -> bool {
                 Some("stop" | "remove" | "restart" | "start")
             )
         }
+        "open_stacklab_project" => args["releases"].is_boolean(),
         "health" => args["url"].as_str().is_some_and(|url| url.len() <= 128),
         "manage_stacklab" => args["start"].is_boolean(),
         "workspace" => {
@@ -75,6 +93,35 @@ fn valid(command: &str, payload: &Value) -> bool {
                     && a.values()
                         .all(|v| v.is_boolean() || v.as_str().is_some_and(|s| s.len() <= 512))
             }) && serde_json::from_value::<domain::workspace::Action>(args["action"].clone())
+                .is_ok()
+        }
+        "local_terminal_open" | "terminal_open" => {
+            let valid_target = if command == "local_terminal_open" {
+                let dimension = |key: &str| args[key].as_u64().and_then(|n| u16::try_from(n).ok());
+                dimension("cols")
+                    .zip(dimension("rows"))
+                    .is_some_and(|(cols, rows)| crate::adapters::terminal::size(cols, rows).is_ok())
+            } else {
+                args["spec"].to_string().len() <= 2048
+                    && serde_json::from_value::<crate::adapters::terminal::Open>(
+                        args["spec"].clone(),
+                    )
+                    .is_ok_and(|spec| spec.valid())
+            };
+            valid_target
+                && args["output"]
+                    .as_str()
+                    .and_then(|s| s.strip_prefix("__CHANNEL__:"))
+                    .is_some_and(|s| s.parse::<u32>().is_ok())
+        }
+        "terminal_control" => {
+            args["session"]
+                .as_str()
+                .is_some_and(|s| s.len() == 36 && uuid::Uuid::parse_str(s).is_ok())
+                && args["action"].to_string().len() <= 32768
+                && serde_json::from_value::<crate::adapters::terminal::Control>(
+                    args["action"].clone(),
+                )
                 .is_ok()
         }
         "container_tool" => {
@@ -148,15 +195,21 @@ fn released(command: &str) -> bool {
             | "engine_doctor"
             | "check_update"
             | "host_metrics"
+            | "about_system"
+            | "open_stacklab_project"
             | "send_request"
             | "cancel_request"
             | "resource_inventory"
+            | "resource_action"
             | "engine_report"
             | "install_runtime"
             | "manage_stacklab"
             | "workspace"
             | "create_container"
             | "change_container"
+            | "local_terminal_open"
+            | "terminal_open"
+            | "terminal_control"
             | "container_tool"
             | "recent_logs"
             | "container_stats"
@@ -239,4 +292,63 @@ mod tests {
         req["draft"]["extra"] = json!(true);
         assert!(!valid("send_request", &req));
     }
+}
+
+#[test]
+fn resource_commands_are_strictly_typed() {
+    use serde_json::json;
+    let allowed = |action: Value| {
+        valid(
+            "resource_action",
+            &json!({"engine":"native","server":"daemon","action":action}),
+        )
+    };
+    assert!(released("resource_action"));
+    assert!(allowed(
+        json!({"kind":"delete_image","id":"a".repeat(64),"tag":null})
+    ));
+    assert!(allowed(
+        json!({"kind":"create_network","name":"demo-network"})
+    ));
+    assert!(!allowed(json!({"kind":"delete_volume","name":"data"})));
+    assert!(!allowed(
+        json!({"kind":"delete_network","name":"net","id":"a".repeat(64),"force":true})
+    ));
+    assert!(!allowed(json!({"kind":"prune"})));
+    assert!(!valid(
+        "resource_action",
+        &json!({"engine":"local","action":{"kind":"create_volume","name":"data"}})
+    ));
+}
+
+#[test]
+fn local_terminal_only_accepts_dimensions_and_channel() {
+    let mut args = serde_json::json!({"cols":80,"rows":24,"output":"__CHANNEL__:9"});
+    assert!(released("local_terminal_open"));
+    assert!(valid("local_terminal_open", &args));
+    assert!(!valid("terminal_open", &args));
+    args["cols"] = 0.into();
+    assert!(!valid("local_terminal_open", &args));
+    args["cols"] = 80.into();
+    args["command"] = "sh".into();
+    assert!(!valid("local_terminal_open", &args));
+}
+
+#[test]
+fn terminals_require_an_exact_target_and_known_shell() {
+    use serde_json::json;
+    let mut request = json!({"engine":"native","id":"a".repeat(64),
+        "spec":{"server":"daemon","started":"now","shell":"sh","cols":90,"rows":24},
+        "output":"__CHANNEL__:123"});
+    assert!(released("terminal_open") && released("terminal_control"));
+    assert!(valid("terminal_open", &request));
+    request["spec"]["shell"] = json!("/usr/bin/env");
+    assert!(!valid("terminal_open", &request));
+    request["spec"]["shell"] = json!("bash");
+    request["spec"]["command"] = json!("unexpected");
+    assert!(!valid("terminal_open", &request));
+    assert!(!valid(
+        "terminal_control",
+        &json!({"session":"invalid","action":{"kind":"close"}})
+    ));
 }

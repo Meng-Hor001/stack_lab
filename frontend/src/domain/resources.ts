@@ -9,16 +9,29 @@ export type Resources = {
     id: string; name: string; driver: string; scope: string; internal: boolean; builtin: boolean;
     pools: { subnet: string | null; gateway: string | null; range: string | null }[] | null;
   }[];
-  volumes: { name: string; driver: string; scope: string; anonymous: boolean | null; usage_bytes: number | null }[];
+  volumes: { name: string; driver: string; scope: string; anonymous: boolean | null; usage_bytes: number | null; created?: string | null }[];
   references: {
     id: string; name: string; state: string; image_id: string;
     networks: Record<string, Endpoint>; mounts: Mount[];
   }[] | null;
 };
 
+export type DeleteResource =
+  | { kind: "delete_image"; id: string; tag: string | null }
+  | { kind: "delete_volume"; name: string; created: string }
+  | { kind: "delete_network"; id: string; name: string };
+export type ResourceAction = DeleteResource
+  | { kind: "pull_image"; reference: string }
+  | { kind: "run_image"; id: string; name: string }
+  | { kind: "create_network" | "create_volume"; name: string };
+
 type Entry = {
+  target?: DeleteResource;
+  protection?: string;
   key: string;
   title: string;
+  bytes?: number | null;
+  subnet?: string;
   cells: string[];
   details: [string, string][];
   services: { id: string; name: string; state: string; info?: string }[];
@@ -39,19 +52,21 @@ export function entries(data: Resources, page: ResourcePage): Entry[] {
       const split = tag.lastIndexOf(":");
       const tagged = split > tag.lastIndexOf("/");
       return {
+        target: { kind: "delete_image", id: image.id, tag: tag || null },
+        protection: tags && tags.length > 1 ? "Remove extra tags with Docker before deleting this image." : undefined,
         key: image.id + "/" + tag,
-        title: tag || "Untagged image",
+        title: tag || "Untagged image", bytes: image.size,
         cells: [tagged ? tag.slice(0, split) : tag || "<none>", tagged ? tag.slice(split + 1) : "—",
           image.id.replace(/^sha256:/, "").slice(0, 12), size(image.size)],
         details: [["ID", image.id], ["Size", size(image.size)], ["Architecture", image.os + "/" + image.architecture]],
-        services: refs.filter(r => r.image_id === image.id),
+        services: refs.filter(r => r.image_id.replace(/^sha256:/, "") === image.id.replace(/^sha256:/, "")),
       };
     });
   });
   if (page === "Networks") return data.networks.map(n => {
-    const services = refs.flatMap(r => Object.values(r.networks)
-      .filter(e => e.network_id === n.id)
-      .map(e => ({ ...r, info: [e.ipv4, e.ipv6, ...(e.aliases ?? [])].filter(Boolean).join(" · ") })));
+    const services = refs.flatMap(r => Object.entries(r.networks)
+      .filter(([name,e]) => e.network_id === n.id || name === n.name)
+      .map(([,e]) => ({ ...r, info: [e.ipv4, e.ipv6, ...(e.aliases ?? [])].filter(Boolean).join(" · ") })));
     const details: Entry["details"] = [["ID", n.id], ["Type", n.builtin ? "Built-in" : "User-defined"],
       ["Internal", n.internal ? "Yes" : "No"]];
     for (const p of n.pools ?? []) {
@@ -59,7 +74,10 @@ export function entries(data: Resources, page: ResourcePage): Entry[] {
       if (p.gateway) details.push(["Gateway", p.gateway]);
       if (p.range) details.push(["IP range", p.range]);
     }
-    return { key: n.id, title: n.name, cells: [n.name, n.driver, n.scope, count(services.length)], details, services };
+    return { target: {kind: "delete_network", id: n.id, name: n.name},
+      protection: n.builtin || n.scope !== "local" ? "Built-in and non-local networks are protected." : undefined,
+      key: n.id, title: n.name, subnet: n.pools?.find(p => p.subnet)?.subnet ?? undefined,
+      cells: [n.name, n.driver, n.scope, count(services.length)], details, services };
   });
   const attachment = (m: Mount) => m.destination + (m.writable ? " · Read / write" : " · Read-only");
   const volumes = data.volumes.map((v): Entry => {
@@ -67,17 +85,67 @@ export function entries(data: Resources, page: ResourcePage): Entry[] {
       const paths = r.mounts.filter(m => m.kind === "volume" && m.name === v.name).map(attachment);
       return paths.length ? [{ ...r, info: paths.join(" · ") }] : [];
     });
-    return { key: "volume/" + v.name, title: v.name,
+    return {
+      target: v.created ? {kind:"delete_volume", name:v.name, created:v.created} : undefined,
+      protection: v.scope !== "local" || v.driver !== "local" ? "Only local volumes can be deleted." :
+        !v.created ? "Volume creation time unavailable. Deletion is disabled." : undefined,
+      key: "volume/" + v.name, title: v.name, bytes: v.usage_bytes,
       cells: [v.name, "Volume / " + v.driver, size(v.usage_bytes), count(services.length)],
       details: [["Scope", v.scope], ["Anonymous", v.anonymous == null ? "Unknown" : v.anonymous ? "Yes" : "No"]],
       services };
   });
   for (const r of refs) for (const m of r.mounts) {
     if (m.kind === "bind") volumes.push({
+      protection: "Bind mounts belong to the host and cannot be deleted here.",
       key: "bind/" + r.id + m.destination, title: m.destination,
       cells: [m.destination, "Bind mount", "Unavailable", count(1)],
       details: [["Host path", "Hidden"]], services: [{ ...r, info: attachment(m) }],
     });
   }
   return volumes;
+}
+
+export type ResourceGroup = { runtime: string; data: Resources };
+export type ResourceRow = Entry & {
+  runtime: string;
+  server: string;
+  usage: "linked" | "free" | "unknown";
+};
+export function resourceRows(groups: ResourceGroup[], page: ResourcePage): ResourceRow[] {
+  return groups.flatMap(({ runtime, data }) => entries(data, page).map((entry): ResourceRow => ({
+    ...entry,
+    runtime, server: data.server,
+    key: JSON.stringify([runtime, data.server, entry.key]),
+    usage: data.references === null ? "unknown" : entry.services.length ? "linked" : "free",
+  })));
+}
+
+export function matchesResource(row: ResourceRow, query: string) {
+  if (!query) return true;
+  return [row.runtime, row.title, ...row.cells, ...row.details.map(([, value]) => value),
+    ...row.services.flatMap(s => [s.name, s.id, s.info])]
+    .join(" ").toLowerCase().includes(query.trim().toLowerCase());
+}
+
+export type ResourceSort = "name" | "type" | "bytes" | "subnet" | "links";
+const names = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+export function compareResources(a: ResourceRow, b: ResourceRow, field: ResourceSort, direction: number) {
+  function value(row: ResourceRow) {
+    if (field === "name") return row.title;
+    if (field === "type") return row.cells[1];
+    if (field === "links") return row.usage === "unknown" ? null : row.services.length;
+    return row[field];
+  }
+  const left = value(a), right = value(b);
+  // Keep unavailable metrics last in both directions.
+  if (left == null || right == null) return Number(left == null) - Number(right == null);
+  return direction * (typeof left === "number" && typeof right === "number"
+    ? left - right : names.compare(String(left), String(right)));
+}
+
+export function deletionBlock(row: ResourceRow) {
+  if (row.protection) return row.protection;
+  if (row.usage === "unknown") return "Refresh to verify container references before deleting.";
+  if (row.usage === "linked") return "Still in use. Stopped containers also retain references.";
+  return row.target ? "" : "This resource cannot be deleted.";
 }

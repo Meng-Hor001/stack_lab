@@ -67,10 +67,12 @@ test("Docker Desktop reviews setup once and scans only the local profile", async
   assert.deepEqual(calls,[["check_update"]]);
 });
 
-test("desktop, About, Arch and release notes use the same version", () => {
+test("desktop, engine, web, Arch and release notes use the same version", () => {
   const read = path => readFileSync(new URL("../../"+path,import.meta.url),"utf8");
   const version = read("backend/src-tauri/Cargo.toml").match(/^version = "([^"]+)"/m)[1];
-  assert.ok(read("frontend/src/components/About.tsx").includes('version = "'+version+'"'));
+  assert.equal(JSON.parse(read("frontend/package.json")).version, version);
+  assert.equal(JSON.parse(read("package.json")).version, version);
+  assert.equal(read("backend/engine/Cargo.toml").match(/^version = "([^"]+)"/m)[1], version);
   assert.ok(read("packaging/arch/PKGBUILD").split(/\r?\n/).includes("pkgver="+version));
   assert.ok(read("docs/releases/v"+version+".md").length > 100);
 });
@@ -88,4 +90,17 @@ test("empty runtimes keep network names and unknown scans separate", async () =>
   }));
   assert.deepEqual(result.sources.map(source => source.network_names), [["dev-net"],null]);
   assert.deepEqual(result.rows, []);
+});
+
+test("names are runtime-local and loopback TCP ports are shared across runtimes", async () => {
+  const { checkConflicts } = await import("../src/domain/containers.ts");
+  const { rows, sources } = await collect(["native", "local"], engines,
+    async profile => snapshot("/run/" + profile));
+  rows[1].name = "other";
+  rows[0].ports = [{ ip: "0.0.0.0", host: "8080", target: "80/tcp" }];
+  assert.equal(checkConflicts(rows, "web", "", sources[1]), "");
+  assert.match(checkConflicts(rows, "web", "", sources[0]), /name/);
+  assert.match(checkConflicts(rows, "web", "8080", sources[1]), /8080/);
+  rows[0].ports[0].ip = "192.0.2.1";
+  assert.equal(checkConflicts(rows, "web", "8080", sources[1]), "");
 });

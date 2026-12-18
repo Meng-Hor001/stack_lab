@@ -7,6 +7,7 @@ import { ResourceView } from "./screens/ResourceView";
 import { About } from "./components/About";
 import { useState, useEffect } from "react";
 import { desktop, engine } from "./inventory";
+import { rowKey } from "./domain/runtimes";
 import type { Page } from "./domain/resources";
 
 import { useResourceSummary } from "./state/useOverview";
@@ -43,6 +44,14 @@ export function App() {
     if (next === "SSH") openSsh(true);
     setPage(next);
   }
+  function inspectContainer(server: string, runtime: string, id: string) {
+    const source = state.sources.find(s => s.server === server && s.label === runtime);
+    if (!source) return;
+    navigate("Containers");
+    state.filter("");
+    state.search("");
+    state.select(rowKey({id, runtime: desktop ? source : undefined}));
+  }
   function searchContainers() {
     navigate("Containers");
     state.filter("");
@@ -54,6 +63,7 @@ export function App() {
   }
   useEffect(() => {
     function shortcut(e: KeyboardEvent) {
+      if (e.target instanceof Element && e.target.closest(".xterm")) return;
       if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== "k" || document.querySelector("dialog[open]")) return;
       e.preventDefault();
       searchContainers();
@@ -77,7 +87,6 @@ export function App() {
       }
     }}>
       {page === "SSH" && <>
-        <Header {...header} />
         <Sidebar page="SSH" navigate={navigate} />
       </>}
       {sshOpened && <div className={page === "SSH" ? "contents" : "hidden"}>
@@ -86,9 +95,10 @@ export function App() {
       {page === "API client" && <ApiClient header={header} rows={state.stale ? [] : state.rows}
         selected={state.id} navigate={navigate} />}
       {(page === "Images" || page === "Networks" || page === "Volumes") &&
-        <ResourceView inventory={inventory} page={page} navigate={navigate} header={header} />}
+        <ResourceView inspectContainer={inspectContainer} inventory={inventory} page={page} navigate={navigate} header={header} />}
       {page === "Engine Center" && <EngineCenter navigate={navigate} />}
       <Containers compose={compose} page={page} navigate={navigate} state={state} />
+      <Header {...header} />
       <About />
     </NavigationContext.Provider>
   );

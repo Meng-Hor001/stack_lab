@@ -15,6 +15,7 @@ if [ -n "$containers" ]; then
   exit 1
 fi
 
+STACKLAB_TEST_ENGINE=local cargo test --locked --workspace adapters::inventory::actions::tests::temporary_resources -- --ignored --exact
 docker --host "$socket" pull nginx:alpine
 STACKLAB_TEST_ENGINE=local cargo test --locked --workspace adapters::live::container_lifecycle -- --ignored --exact
 

@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { rowKey } from "../domain/runtimes";
 import { label, type Action, type Container } from "../inventory";
 import { batchTargets, removable } from "../domain/containers";
+import { Icon } from "./Icon";
 import { Status } from "./Status";
 
 type Props = {
@@ -39,26 +40,41 @@ function groupRows(rows: Container[]) {
 
 const grid = "container-columns grid grid-cols-[minmax(0,1.5fr)_112px_minmax(0,1.1fr)_minmax(0,1fr)_108px] items-center text-left px-4 gap-3";
 export function ContainerTable({ visible, row, busy, select, workspace, action, checked, check, batch, reload }: Props) {
+  const selectedRow = useRef<HTMLDivElement>(null);
+  const selectedKey = row && rowKey(row);
+  useEffect(() => {
+    selectedRow.current?.scrollIntoView({block:"nearest"});
+  }, [selectedKey]);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
-  const [sort, setSort] = useState<"asc" | "desc" | null>(null);
+  type SortField = "name" | "state" | "image";
+  const [sort, setSort] = useState<{field: SortField; direction: "asc" | "desc"}>();
+  const value = (item: Container) => sort?.field === "state" ? label(item.state) :
+    sort?.field === "image" ? item.image : item.compose_project || item.name;
   const sorted = sort ? [...visible].sort((a,b) => {
-    const order = (a.compose_project || a.name).localeCompare(b.compose_project || b.name) || a.name.localeCompare(b.name);
-    return sort === "asc" ? order : -order;
+    const order = value(a).localeCompare(value(b), undefined, {numeric:true}) || a.name.localeCompare(b.name);
+    return sort.direction === "asc" ? order : -order;
   }) : visible;
+  function column(field: SortField, name: string) {
+    const direction = sort?.field === field ? sort.direction : undefined;
+    return <button className="plain column-sort" aria-label={"Sort by " + name}
+      title={direction ? "Sorted " + (direction === "asc" ? "ascending" : "descending") : "Sort by " + name}
+      data-sorted={!!direction}
+      onClick={() => setSort(direction === "desc" ? undefined : {field, direction: direction ? "desc" : "asc"})}>
+      {name}<Icon name={direction ?? "sort"} size={13}/>
+    </button>;
+  }
   const eligible = visible.map(rowKey);
   const count = eligible.filter(id => checked?.has(id)).length;
   return <div className="container-list text-sm">
-    <div className="sticky top-0 z-1 flex items-center border-y border-line bg-panel text-soft">
-      {check && <input className="ml-3 size-4 shrink-0 accent-mint" type="checkbox"
+    <div className="container-heading sticky top-0 z-1 flex items-center border-y border-line bg-panel text-soft">
+      {check && <label className="row-check"><input className="sl-check" type="checkbox"
         aria-label="Select all containers matching filters" disabled={busy || !eligible.length}
         checked={!!count && count === eligible.length}
         ref={node => { if (node) node.indeterminate = count > 0 && count < eligible.length; }}
-        onChange={e => check(eligible, e.target.checked)}/>}
+        onChange={e => check(eligible, e.target.checked)}/></label>}
       <div className={grid + " flex-1 h-10"}>
-        <button className="plain justify-start! px-0!" onClick={() => setSort(sort === "asc" ? "desc" : "asc")}>
-          Name {sort === "asc" ? "↑" : sort === "desc" ? "↓" : "↕"}
-        </button>
-        <b>Status</b><b>Image</b><b>Ports</b><b>Container ID</b>
+        {column("name","Name")}{column("state","Status")}{column("image","Image")}
+        <b>Ports</b><b>Container ID</b>
       </div>
       <b className="w-32 text-center">{workspace ? "Workspace" : "Actions"}</b>
     </div>
@@ -72,11 +88,11 @@ export function ContainerTable({ visible, row, busy, select, workspace, action, 
       const remove = batchTargets(scope, "remove");
       return <div key={key}>
         {project && <div className="compose-row flex flex-wrap items-center gap-2 border-b border-line bg-raised py-1.5 pr-3">
-          {check && <input type="checkbox" className="ml-3 size-4 shrink-0 accent-mint"
+          {check && <label className="row-check"><input type="checkbox" className="sl-check"
             aria-label={"Select project " + project} disabled={busy}
             checked={marked.length === members.length}
             ref={node => { if (node) node.indeterminate = marked.length > 0 && marked.length < members.length; }}
-            onChange={e => check(members.map(rowKey), e.target.checked)}/>}
+            onChange={e => check(members.map(rowKey), e.target.checked)}/></label>}
           <button className="plain flex h-10 min-w-0 flex-1 justify-start!"
           aria-expanded={open} onClick={() => setCollapsed(old => {
             const next = new Set(old);
@@ -105,16 +121,16 @@ export function ContainerTable({ visible, row, busy, select, workspace, action, 
           const ports = r.ports.map(p => p.host + ":" + p.target.split("/")[0]).join(", ");
           const active = r.state === "running";
           const actions: Action[] = [active ? "stop" : "start", "restart", "remove"];
-          return <div key={id} className="flex items-center border-b border-line hover:bg-panel">
-            {check && <input type="checkbox" className="ml-3 size-4 shrink-0 accent-mint"
+          return <div key={id} ref={r === row ? selectedRow : undefined} data-selected={r === row} className="inventory-row flex items-center border-b border-line">
+            {check && <label className="row-check"><input type="checkbox" className="sl-check"
               aria-label={"Select " + r.name}
               disabled={busy} checked={!!checked?.has(id)}
-              onChange={e => check([id], e.target.checked)}/>}
-            <button className={grid + " h-16 flex-1 rounded-none border-0 bg-transparent aria-pressed:bg-[#183b3c]! aria-pressed:shadow-[inset_2px_0_var(--color-mint)]"}
+              onChange={e => check([id], e.target.checked)}/></label>}
+            <button className={grid + " flex-1 rounded-none border-0 bg-transparent"}
               aria-pressed={r === row} disabled={busy} onClick={() => select(id)}>
               <span className={project ? "min-w-0 pl-5" : "min-w-0"}>
-                <img alt="" src={r === row ? "/icons/selected.svg" : "/icons/cube.svg"} />
-                <span className="block! min-w-0">
+                <span className="container-glyph" data-running={active}><Icon name="cube" size={18}/></span>
+                <span className="container-name block! min-w-0">
                   <b className="block truncate" title={r.name}>{r.name}</b>
                   <small className="block truncate text-muted">{r.compose_service || r.runtime?.label || "Demo"}</small>
                 </span>
@@ -124,10 +140,10 @@ export function ContainerTable({ visible, row, busy, select, workspace, action, 
                   r.health === "unhealthy" && <small className="text-danger">Unhealthy</small>}
               </span>
               <code className="truncate" title={r.image}>{r.image}</code>
-              <code className="truncate" title={ports}>{ports || "—"}</code>
+              <code className="truncate" data-port={!!ports} title={ports}>{ports || "—"}</code>
               <code title={r.id}>{r.id.slice(0,12)}</code>
             </button>
-            <div className="flex w-32 justify-center gap-1">
+            <div className="row-actions flex w-32 justify-center gap-1">
               {workspace ? <button disabled={busy || workspace.pending}
                 aria-pressed={workspace.pins.has(r.id)} onClick={() => workspace.toggle(r.id)}>
                 {workspace.pins.has(r.id) ? "Remove" : "+ Add"}
@@ -135,7 +151,7 @@ export function ContainerTable({ visible, row, busy, select, workspace, action, 
                 const enabled = verb === "remove" ? removable(r)
                   : verb === "start" ? ["created","exited"].includes(r.state) : active;
                 const title = label(verb) + " " + r.name;
-                return <button key={verb} className={"plain w-8 px-0! " + (verb === "remove" ? "text-danger" : "text-mint")}
+                return <button key={verb} data-action={verb} className="plain w-8 px-0!"
                   title={title} aria-label={title} disabled={!enabled || busy || !action} onClick={() => action?.(id,verb)}>
                   <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" strokeLinecap="round" aria-hidden="true">
                     <path d={icons[verb]} />

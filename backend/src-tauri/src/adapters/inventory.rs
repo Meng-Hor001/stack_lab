@@ -1,4 +1,4 @@
-// Project only fields used by the read-only inventories. Never forward inspect JSON.
+mod actions;
 use super::{run, Docker};
 use crate::domain::{valid_id, Result};
 use serde::{Deserialize, Serialize};
@@ -51,6 +51,7 @@ struct Volume {
     scope: String,
     anonymous: Option<bool>,
     usage_bytes: Option<u64>,
+    created: Option<String>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -87,7 +88,7 @@ struct Mount {
 
 const IMAGE: &str = r#"{"id":{{json .Id}},"tags":{{json .RepoTags}},"size":{{.Size}},"os":{{json .Os}},"architecture":{{json .Architecture}}}"#;
 const NETWORK: &str = r#"{"id":{{json .Id}},"name":{{json .Name}},"driver":{{json .Driver}},"scope":{{json .Scope}},"internal":{{.Internal}},"pools":{{json .IPAM.Config}}}"#;
-const VOLUME: &str = r#"{"name":{{json .Name}},"driver":{{json .Driver}},"scope":{{json .Scope}},"anonymous":{{$anon := false}}{{range $k, $v := .Labels}}{{if eq $k "com.docker.volume.anonymous"}}{{$anon = true}}{{end}}{{end}}{{if $anon}}true{{else}}null{{end}}}"#;
+const VOLUME: &str = r#"{"created":{{json .CreatedAt}},"name":{{json .Name}},"driver":{{json .Driver}},"scope":{{json .Scope}},"anonymous":{{$anon := false}}{{range $k, $v := .Labels}}{{if eq $k "com.docker.volume.anonymous"}}{{$anon = true}}{{end}}{{end}}{{if $anon}}true{{else}}null{{end}}}"#;
 const REF: &str = r#"{"id":{{json .Id}},"name":{{json .Name}},"state":{{json .State.Status}},"image_id":{{json .Image}},"networks":{{json .NetworkSettings.Networks}},"mounts":{{json .Mounts}}}"#;
 
 fn inspect<T: serde::de::DeserializeOwned>(
@@ -176,7 +177,7 @@ impl Docker {
             |r: &Network| &r.id,
         )?;
         for n in &mut networks {
-            n.builtin = matches!(n.name.as_str(), "bridge" | "host" | "none");
+            n.builtin = crate::domain::resources::protected_network(&n.name);
         }
         let names = run(&self.socket, &["volume", "ls", "-q"])?;
         let volumes = inspect(

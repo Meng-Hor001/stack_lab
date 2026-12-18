@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Icon } from "./Icon";
 import { desktop, runtimeClient, type Container } from "../inventory";
 import { commandError } from "../ipc/errors";
 
@@ -13,18 +14,16 @@ export function ContainerTools({ row, busy }: {row: Container; busy: boolean}) {
   const revision = useRef(0);
   const disabled = busy || !desktop || !row.runtime || row.state !== "running";
   useEffect(() => () => { revision.current++; }, []);
-  async function run(operation: "terminal"|"list"|"preview", target = "/") {
+  async function run(operation: "list"|"preview", target = "/") {
     if (disabled || !row.runtime) return;
     const token = ++revision.current;
     wait(true);
     fail("");
-    if (operation !== "terminal") {
-      if (!dialog.current?.open) dialog.current?.showModal();
-      setPath(target);
-      setPreview(operation === "preview");
-      search("");
-      setResult({});
-    }
+    if (!dialog.current?.open) dialog.current?.showModal();
+    setPath(target);
+    setPreview(operation === "preview");
+    search("");
+    setResult({});
     try {
       const data = await runtimeClient(row.runtime.engine).containerTool(row.id,row.runtime.server,operation,target);
       if (revision.current === token) setResult(data);
@@ -37,11 +36,10 @@ export function ContainerTools({ row, busy }: {row: Container; busy: boolean}) {
   const entries = result.entries?.filter(e => e.name.toLowerCase().includes(query.toLowerCase()))
     .sort((a,b) => Number(b.kind==="directory") - Number(a.kind==="directory") || a.name.localeCompare(b.name));
   return <>
-    <div className="my-3 flex gap-2">
-      <button className="flex-1" disabled={disabled || pending} onClick={() => run("terminal")}><img src="/icons/ssh.svg" alt=""/>Terminal</button>
-      <button className="flex-1" disabled={disabled || pending} onClick={() => run("list")}>Files</button>
-    </div>
-    {disabled && !busy && <small>{desktop ? "Start the container to open files or a terminal." : "Terminal and files require a live desktop runtime."}</small>}
+    <button disabled={disabled || pending} onClick={() => run("list")}
+      title={!desktop ? "Files require the desktop app" : disabled ? "Start the container to browse files" : "Browse files"}>
+      <Icon name="files" size={16}/>Files
+    </button>
     {!path && error && <p role="alert" className="text-danger">{error}</p>}
     <dialog ref={dialog} aria-label="Container files" onClose={() => { revision.current++; wait(false); setPath(""); setResult({}); fail(""); }}
       className="m-auto w-[800px] max-w-[94vw] rounded-2xl border border-edge bg-panel p-6 text-ink shadow-xl backdrop:bg-black/60">

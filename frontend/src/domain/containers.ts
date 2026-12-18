@@ -86,10 +86,13 @@ export function confirmed(
   return found.state === "running";
 }
 
-export function checkConflicts(snapshot: Container[], name: string, port: string) {
-  if (snapshot.some(r => r.name === name.trim())) return "That name is already in use.";
+export function checkConflicts(snapshot: Container[], name: string, port: string, destination?: Runtime) {
+  const sameRuntime = (r: Container) => !destination ||
+    (r.runtime?.engine === destination.engine && r.runtime.server === destination.server);
+  if (snapshot.some(r => sameRuntime(r) && r.name === name.trim())) return "That name is already in use.";
   if (port && snapshot.some(r => r.ports.some(p =>
-    p.target.endsWith("/tcp") && Number(p.host) === Number(port)
+    p.target.endsWith("/tcp") && Number(p.host) === Number(port) &&
+    ["", "0.0.0.0", "127.0.0.1"].includes(p.ip)
   ))) return "Port " + port + " is already in use.";
   return "";
 }

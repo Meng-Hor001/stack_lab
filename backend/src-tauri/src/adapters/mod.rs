@@ -4,6 +4,7 @@ pub mod host;
 mod ports;
 pub mod requests;
 pub mod sqlite;
+pub mod terminal;
 pub mod tools;
 pub mod updates;
 use engine::Engine;
@@ -69,10 +70,15 @@ fn run_input(socket: &str, args: &[&str], input: Option<String>) -> Result<Strin
         .env("PATH", "/usr/bin:/bin")
         .args(["--host", socket])
         .args(args);
+    let timeout = if args.starts_with(&["image", "pull"]) {
+        300
+    } else {
+        20
+    };
     execute_input(
         command,
         args.first() == Some(&"logs"),
-        Duration::from_secs(20),
+        Duration::from_secs(timeout),
         input,
     )
 }

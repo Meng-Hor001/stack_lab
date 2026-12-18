@@ -1,13 +1,5 @@
 import { label } from "../inventory";
 
 export function Status({ state }: { state: string }) {
-  return (
-    <span className={state === "running" ? "text-mint" : "text-muted"}>
-      <img
-        alt=""
-        src={"/icons/" + (state === "running" ? "running" : "stopped") + ".svg"}
-      />
-      {label(state)}
-    </span>
-  );
+  return <span className="state-badge" data-state={state}>{label(state)}</span>;
 }

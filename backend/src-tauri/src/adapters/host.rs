@@ -57,7 +57,7 @@ mod linux {
         let total = field("MemTotal:")?;
         Some((total.checked_sub(field("MemAvailable:")?)?, total))
     }
-    fn disk() -> Option<Pair> {
+    pub(super) fn disk() -> Option<Pair> {
         let mut buf = std::mem::MaybeUninit::<libc::statvfs>::uninit();
         // The literal is NUL terminated and statvfs initializes buf on success.
         let v = unsafe {
@@ -156,4 +156,79 @@ mod linux {
         );
         assert_eq!(delta(Some((0, 5)), Some((9, 3))), None);
     }
+}
+
+// Read only when About opens. This information remains on the desktop.
+pub fn about_system() -> serde_json::Value {
+    #[cfg(not(target_os = "linux"))]
+    return serde_json::json!({"os":std::env::consts::OS, "processor":std::env::consts::ARCH});
+    #[cfg(target_os = "linux")]
+    {
+        use std::{env, fs};
+        let read = |path: &str| {
+            fs::read_to_string(path)
+                .unwrap_or_default()
+                .trim()
+                .to_string()
+        };
+        let field = |data: &str, key: &str| {
+            data.lines()
+                .find_map(|line| line.strip_prefix(key))
+                .map(|s| s.trim().trim_matches('"').to_owned())
+        };
+        let cpu = read("/proc/cpuinfo");
+        let processor = cpu.lines().find_map(|line| {
+            let (key, value) = line.split_once(':')?;
+            (key.trim() == "model name").then(|| value.trim().to_owned())
+        });
+        let gpu = fs::read_dir("/proc/driver/nvidia/gpus")
+            .ok()
+            .and_then(|mut paths| {
+                let info =
+                    fs::read_to_string(paths.next()?.ok()?.path().join("information")).ok()?;
+                field(&info, "Model:")
+            })
+            .or_else(|| {
+                let mut cmd = std::process::Command::new("/usr/bin/lspci");
+                cmd.env_clear().env("LC_ALL", "C");
+                let pci = super::execute(cmd, false, std::time::Duration::from_secs(2)).ok()?;
+                pci.lines().find_map(|line| {
+                    [
+                        "VGA compatible controller: ",
+                        "3D controller: ",
+                        "Display controller: ",
+                    ]
+                    .iter()
+                    .find_map(|label| line.split_once(label).map(|(_, value)| value.to_owned()))
+                })
+            });
+        let uptime = read("/proc/uptime")
+            .split('.')
+            .next()
+            .and_then(|v| v.parse::<u64>().ok());
+        let memory = field(&read("/proc/meminfo"), "MemTotal:")
+            .and_then(|s| s.split_whitespace().next()?.parse::<u64>().ok())
+            .map(|kb| kb * 1024);
+        serde_json::json!({
+            "device":read("/proc/sys/kernel/hostname"),
+            "os":field(&read("/etc/os-release"),"PRETTY_NAME"),
+            "processor":processor,
+            "cores":cpu.lines().filter(|line|line.starts_with("processor")).count(),
+            "kernel":read("/proc/sys/kernel/osrelease"),
+            "graphics":gpu,
+            "desktop":env::var("XDG_CURRENT_DESKTOP").ok().or_else(||env::var("XDG_SESSION_DESKTOP").ok()),
+            "memory":memory, "disk":linux::disk(),
+            "shell":env::var("SHELL").ok(), "uptime":uptime
+        })
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn about_reports_local_capacity() {
+    let data = about_system();
+    assert!(data["memory"].as_u64().unwrap() > 0);
+    assert!(data["uptime"].as_u64().is_some());
+    assert!(data["disk"][1].as_u64().unwrap() > 0);
+    assert!(data["device"].is_string());
 }

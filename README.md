@@ -1,7 +1,7 @@
 # StackLab
 
 StackLab is a desktop application for managing local containers. It uses Rust,
-Tauri and React. Version 0.1.8 opens with Containers across connected local runtimes.
+Tauri and React. Version 0.1.9 opens with Containers across connected local runtimes.
 
 ## Install or remove StackLab
 
@@ -11,8 +11,8 @@ on Linux, `shasum -a 256` on macOS or `Get-FileHash` in PowerShell.
 
 | Platform | Install | Remove |
 | --- | --- | --- |
-| Arch Linux x86-64 | `sudo pacman -U ./stacklab-0.1.8-1-x86_64.pkg.tar.zst` | `sudo pacman -R stacklab` |
-| Ubuntu x86-64 | `sudo apt install ./StackLab_0.1.8_amd64.deb` | `sudo apt remove stack-lab` |
+| Arch Linux x86-64 | `sudo pacman -U ./stacklab-0.1.9-1-x86_64.pkg.tar.zst` | `sudo pacman -R stacklab` |
+| Ubuntu x86-64 | `sudo apt install ./StackLab_0.1.9_amd64.deb` | `sudo apt remove stack-lab` |
 | Linux AppImage | Grant execute permission and open the file. FUSE 2 may be required. | Delete the AppImage |
 | Windows x64 | Run the unsigned setup executable | Settings → Apps → Installed apps → StackLab → Uninstall |
 | macOS | Drag StackLab from the DMG to Applications. This build is ad hoc signed and may be blocked by Gatekeeper. | Move StackLab from Applications to Trash |
@@ -24,12 +24,18 @@ containers. Removing the desktop app leaves workspace data and independent engin
 ## Navigation
 
 Open **Containers** for the full list or **Compose** for projects grouped by runtime.
-Press Ctrl+K to find containers. Use the refresh icon beside StackLab for a new snapshot.
-Open the StackLab menu for workspace and runtime settings.
+Press Ctrl+K to find containers. Use the refresh icon on the inventory page for a new snapshot.
+Select the workspace name in the sidebar to manage workspaces and runtimes.
+On desktop, open **Engine Center** from the same sidebar to troubleshoot a connection.
+
+Use **All**, **Running**, or **Stopped** to filter the search results. Click a column
+heading to sort by name, status or image. Click it again to reverse the order and a
+third time to reset. The button next to the status menu remembers your preferred row density.
 
 The sidebar shows resource counts and, on Linux, host CPU and memory usage.
-Images, Networks and Volumes share their inventory with the sidebar. An empty
-or unavailable inventory shows a StackLab icon. Hover for details or click to retry.
+Images, Networks and Volumes share their inventory with the sidebar. In a resource’s
+details, click an attached container name to open its details on the same runtime.
+Empty lists offer a next step based on the current connection and filters.
 
 SSH profiles are temporary drafts. Switching workspaces or quitting clears them.
 Remote connections remain unavailable.
@@ -70,7 +76,9 @@ the uncertainty. Check the container and its logs before retrying.
 - Create a stopped container from a local image, then start, stop, restart or remove it.
 - Select a container to load its latest 200 log lines. Search, wrap, filter streams or copy matching lines. Metrics shows CPU, memory, network and disk activity.
 - Create supports NAME=value environment lines and named volumes such as app-data:/data or app-config:/etc/app:ro. The engine may create missing volumes. Avoid secrets in environment variables.
-- On Linux, Terminal launches an interactive /bin/sh using Kitty, GNOME Terminal, Konsole or xterm. Files lists directories and previews up to 64 KiB of text using /bin/sh and head. Both tools require a running container.
+- On **Containers**, click **Terminal** at the bottom right with no selection to open your default local shell in your home directory. It runs as your desktop user, even when Docker is offline. Select a running container first to open a shell inside it. Choose **View logs** in Container details to see logs. The first container tab uses `/bin/sh`. Select `/bin/bash` and click **+** after the last tab for Bash if installed. Up to four tabs share the selected container. Drag the splitter to resize the terminal. Click **×** on a tab to close it or **×** at the far right to close all terminal sessions. Ctrl+Shift+F searches the terminal. Ctrl+Shift+C copies a selection.
+- Container terminal commands run inside the selected container with its configured permissions. Use `exit` to end the shell. Changing containers or leaving Containers closes local sessions. Closing a tab does not guarantee that processes started in the container stop. On Linux, **External** opens a separate terminal emulator.
+- **Files** lists directories and previews up to 64 KiB of text using `/bin/sh` and `head` in a running container.
 - Select containers or a Compose group. Stop targets running members. Delete targets only eligible stopped members. Review names, runtimes and IDs. Desktop confirms each removal and stops the batch on cancellation or error. Already removed containers cannot be restored. Named volumes remain.
 
 Open **Engine Center** to select and verify a connection, then return to
@@ -79,10 +87,25 @@ The browser demo uses simulated data and cannot control Docker.
 
 ## Preview features
 
-**Images**, **Networks** and **Volumes** provide searchable, read-only inventories.
-Each row identifies its runtime. Resource references are matched within that
-runtime. An incomplete attachment scan means usage is unknown. No image,
-network or volume deletion is available here.
+**Images**, **Networks** and **Volumes** show resources from connected runtimes.
+Search by name, ID, mount path, subnet or container. Select a row or use its
+**…** menu to inspect and copy identifiers. The desktop inspector offers
+**Start**, **Stop**, **Restart** and **View logs** for attached containers.
+The browser demo keeps the resource pages read-only.
+
+- **Images** — Pull a tagged image (for example `docker.io/library/nginx:alpine`).
+  Pulling can move a tag. **Run container** starts the selected image ID with
+  its default command and no published ports. For custom configuration, use
+  **Containers → Create container**. Only run images you trust.
+- **Networks** — Create a bridge network or delete an unused user-defined
+  local network. System networks are protected.
+- **Volumes** — Create a local volume or permanently delete an unused local
+  volume. Deletion destroys its data. Bind mounts cannot be deleted here.
+
+Review the runtime and target in the native confirmation. Deletion is blocked
+for stopped or running container references, incomplete scans, images with
+multiple tags and volumes without a creation time. StackLab never requests
+forced removal from these pages.
 
 **API client** sends real HTTP requests from the desktop. Select a published
 service or enter a manual URL, then review the destination before sending.
@@ -195,6 +218,18 @@ for the listed packages and their dependencies through polkit and pacman.
 This requires a desktop authentication agent. Other distributions use manual
 package installation. Choosing Local Docker skips this installer.
 StackLab leaves socket permissions and external engine services alone.
+
+## Using Docker Engine directly
+
+StackLab is a desktop client. The React interface calls typed Tauri commands,
+and Rust targets the selected server through the Docker API and CLI. A separate
+StackLab Engine service is optional. On Linux, run Docker Engine and check
+`docker --host unix:///var/run/docker.sock info` for Local Docker or
+`docker --host "unix://$XDG_RUNTIME_DIR/docker.sock" info` for Rootless Docker.
+Use **About → Workspace and runtimes** to check the connection, refresh
+Containers and choose the Docker runtime when creating resources. On macOS
+and Windows start Docker Desktop with Linux containers. Each runtime has
+independent storage. Changing Docker CLI contexts does not move resources.
 
 ## Local runtime discovery
 

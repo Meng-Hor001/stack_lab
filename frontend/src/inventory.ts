@@ -13,7 +13,7 @@ export const { engine, desktop, demo, firstLaunch, dockerDesktop, engineLabel, s
 const live = desktopClient(bridge, engine, dockerDesktop);
 const preview = demo ? demoInventory() : undefined;
 export const { inventory, resourceInventory, create, change } = preview ?? live;
-export const { windowAction, isMaximized, resizeWindow, checkUpdate, hostMetrics, sendRequest, cancelRequest, recentLogs, health, containerStats, inspectEngine, installRuntime, manageStacklab, workspace } = live;
+export const { aboutSystem, openProject, windowAction, isMaximized, resizeWindow, checkUpdate, hostMetrics, sendRequest, cancelRequest, recentLogs, health, containerStats, inspectEngine, installRuntime, manageStacklab, workspace } = live;
 
 export function resetDemo() {
   if (!preview) throw Error("Only the demo workspace can be reset.");

@@ -1,5 +1,6 @@
 {
   "name": "stacklab",
+  "version": "0.1.9",
   "private": true,
   "scripts": {
     "engine:package": "sh backend/engine/linux/package.sh",

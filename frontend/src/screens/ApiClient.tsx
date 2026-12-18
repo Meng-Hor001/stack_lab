@@ -87,7 +87,6 @@ function Editor({ header, rows, selected, navigate, onResult }: Props) {
     }
   }
   return <div className="contents">
-    <Header {...header} />
     <Sidebar page="API client" navigate={navigate} />
     <main className="min-h-0 min-w-0 overflow-auto px-6 pb-6 max-[961px]:px-3">
       <div className="flex h-16 items-center gap-4">

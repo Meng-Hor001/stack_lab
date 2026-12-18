@@ -13,26 +13,19 @@ type Props = {
   failures?: string[];
 };
 
-export function Header({ server, busy, onRefresh, openCenter, sources = [], failures = [] }: Props) {
+export function Header({ server, busy, openCenter, sources = [], failures = [] }: Props) {
   const settings = useRef<HTMLDialogElement>(null);
   const details = useRef<HTMLDialogElement>(null);
   return (
-    <div className="stack-brand">
-      <button className="plain min-w-0 flex-1" aria-label="StackLab menu" title="Workspace and runtime settings"
-        onClick={() => settings.current?.showModal()}>
-        <img src="/icons/mark.svg" alt="" />
-        <strong className="text-base max-[1191px]:hidden">Workspace</strong>
-        <img className="max-[1191px]:hidden" src="/icons/chevron.svg" alt="" />
-      </button>
-      <dialog ref={settings} aria-label="StackLab menu"
+      <dialog id="stacklab-settings" ref={settings} aria-label="StackLab menu"
         className="m-auto w-[390px] rounded-2xl border border-edge bg-raised p-5 text-ink shadow-xl backdrop:bg-black/60">
         <div className="mb-4 flex items-center justify-between">
-          <h2>StackLab</h2>
+          <h2>Workspace and runtimes</h2>
           <button className="plain" aria-label="Close menu" onClick={() => settings.current?.close()}>×</button>
         </div>
-        <p className="mx-0 mb-1 text-sm">Workspace</p>
+        <p className="mx-0 mb-1 text-sm">Active workspace</p>
       <WorkspacePicker />
-      <p className="mx-0 mb-1 text-sm">Runtime</p>
+      <p className="mx-0 mb-1 border-t border-line pt-4 text-sm">Runtime</p>
       {desktop ? <>
         <button className="plain text-mint" onClick={() => details.current?.showModal()}>
           <img src="/icons/server.svg" alt="" />
@@ -58,10 +51,5 @@ export function Header({ server, busy, onRefresh, openCenter, sources = [], fail
         {demo ? "Exit demo" : "Open demo"}
       </a>}
       </dialog>
-      <button className="plain shrink-0" disabled={busy} onClick={onRefresh}
-        aria-label="Refresh" title={busy ? "Refreshing…" : "Refresh"}>
-        <img className={busy ? "size-4 animate-spin" : "size-4"} src="/icons/refresh.svg" alt="" />
-      </button>
-    </div>
   );
 }

@@ -25,7 +25,7 @@ const descriptions = {
   remove: "The writable layer will be lost. Volumes are retained.",
 };
 
-function CreateFields({ rows, images }: { rows: Container[]; images: string[] }) {
+function CreateFields({ rows, target }: { rows: Container[]; target: Runtime }) {
   const [check, setCheck] = useState("");
   return (
     <fieldset className="grid gap-3 [&_label]:grid [&_label]:gap-1 [&_input]:h-9 [&_input]:font-mono"
@@ -33,7 +33,7 @@ function CreateFields({ rows, images }: { rows: Container[]; images: string[] })
       <label>Local image
         <Select required name="image" className="h-9 font-mono">
           <option value="">Select a local tag</option>
-          {images.map(i => <option key={i}>{i}</option>)}
+          {target.images.map(i => <option key={i}>{i}</option>)}
         </Select>
       </label>
       <label>Container name
@@ -54,7 +54,7 @@ function CreateFields({ rows, images }: { rows: Container[]; images: string[] })
           const values = new FormData(form);
           const port = String(values.get("host") || "");
           setCheck(!!port !== !!values.get("target") ? "Enter both ports or leave both empty." :
-            checkConflicts(rows, String(values.get("name")), port) || "No conflicts in this snapshot.");
+            checkConflicts(rows, String(values.get("name")), port, desktop ? target : undefined) || "No conflicts in this snapshot.");
         }}>Check conflicts</button>
       </div>
       <details className="rounded-xl border border-edge p-3">
@@ -92,7 +92,7 @@ export function ContainerDialog({ dialog, modal, busy, close, submit, sources, r
               {sources.map(s => <option key={s.engine} value={s.engine}>{s.label}</option>)}
             </Select>
           </label>
-          {target && <CreateFields key={target.engine} rows={desktop ? rows.filter(r => r.runtime === target) : rows} images={target.images} />}
+          {target && <CreateFields key={target.engine} rows={rows} target={target} />}
           {target && !target.images.length && <p>{target.images_unavailable ? "Cannot read the local image list. Refresh before creating a container." : "No tagged images on this runtime. Pull an image first, then refresh."}</p>}
         </> :
           modal === "reset" ? <p className="mx-0">Only the demo workspace will be reset.</p> :

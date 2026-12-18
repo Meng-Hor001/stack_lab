@@ -1,5 +1,6 @@
 mod error;
 pub mod requests;
+pub mod terminal;
 use error::{Code, Failure, Reply};
 pub mod workspace;
 use crate::{
@@ -145,6 +146,59 @@ pub async fn container_tool(
     work(move || {
         let client = app.state::<Session>().reader(engine)?;
         client.tool(&id, &server, &operation, &path)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn about_system() -> Reply<serde_json::Value> {
+    work(|| Ok(crate::adapters::host::about_system())).await
+}
+
+#[tauri::command]
+pub async fn open_stacklab_project(releases: bool) -> Reply<()> {
+    work(move || {
+        let url = if releases {
+            "https://github.com/Meng-Hor001/stack_lab/releases/latest"
+        } else {
+            "https://github.com/Meng-Hor001/stack_lab"
+        };
+        #[cfg(target_os = "linux")]
+        let mut command = std::process::Command::new("/usr/bin/xdg-open");
+        #[cfg(target_os = "macos")]
+        let mut command = std::process::Command::new("/usr/bin/open");
+        #[cfg(windows)]
+        let mut command = {
+            let mut c = std::process::Command::new("rundll32.exe");
+            c.arg("url.dll,FileProtocolHandler");
+            c
+        };
+        let status = command
+            .arg(url)
+            .status()
+            .map_err(|_| "Unable to open the browser.")?;
+        if !status.success() {
+            return Err("Unable to open the browser.".into());
+        }
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn resource_action(
+    app: AppHandle,
+    engine: Engine,
+    server: String,
+    action: resources::ResourceAction,
+) -> Reply<()> {
+    work(move || {
+        app.state::<Session>().access(engine, |client| {
+            if client.server != server {
+                return Err("Runtime changed. Refresh before continuing.".into());
+            }
+            client.resource_action(&action, |msg| confirm(&app, "StackLab", msg))
+        })
     })
     .await
 }

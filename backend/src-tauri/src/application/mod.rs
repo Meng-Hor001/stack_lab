@@ -23,7 +23,7 @@ impl<C: Provider> Session<C> {
         *guard = C::manage(target, start)?;
         Ok(())
     }
-    fn access<T>(&self, engine: Engine, f: impl FnOnce(&C) -> Result<T>) -> Result<T> {
+    pub(crate) fn access<T>(&self, engine: Engine, f: impl FnOnce(&C) -> Result<T>) -> Result<T> {
         let mut guard = self.0[engine as usize].try_lock().map_err(|_| BUSY)?;
         if guard.is_none() {
             *guard = Some(C::connect(engine)?)
