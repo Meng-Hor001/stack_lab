@@ -2,7 +2,7 @@
 use crate::domain::{requests::Link, Result, BUSY};
 use std::{
     io::{Read, Write},
-    net::{TcpListener, ToSocketAddrs},
+    net::TcpListener,
     path::Path,
     process::{Child, Command, Stdio},
     sync::{
@@ -111,19 +111,8 @@ impl Proxy {
         if state.is_some() {
             return Err("Disable the active route first.".into());
         }
-        let addresses: Vec<_> = (host.as_str(), route.port)
-            .to_socket_addrs()
-            .map_err(|_| "Local hostname resolution unavailable.")?
-            .collect();
-        if !addresses
-            .iter()
-            .any(|a| a.ip() == std::net::Ipv4Addr::LOCALHOST)
-            || !addresses.iter().all(|a| a.ip().is_loopback())
-        {
-            return Err(
-                "This hostname must resolve to IPv4 loopback only or both loopback families."
-                    .into(),
-            );
+        if !host.ends_with(".localhost") {
+            return Err("Local HTTPS hostnames must use the reserved .localhost domain.".into());
         }
         let listener =
             TcpListener::bind(("127.0.0.1", 0)).map_err(|_| "Cannot bind the route validator.")?;
@@ -362,7 +351,8 @@ fn live_route_trust_conflict_and_cleanup() -> Result<()> {
     .map_err(|error| error.to_string())?;
     let allowed = Arc::new(AtomicBool::new(true));
     let check_allowed = allowed.clone();
-    route.address()?;
+    let (host, _) = route.address()?;
+    let resolve = format!("{host}:8443:127.0.0.1");
     let url = proxy.start(&dir, route, move || {
         if check_allowed.load(Ordering::Acquire) {
             Ok(())
@@ -392,6 +382,8 @@ fn live_route_trust_conflict_and_cleanup() -> Result<()> {
             "*",
             "--max-time",
             "5",
+            "--resolve",
+            &resolve,
             &url,
         ])
         .output()
@@ -408,6 +400,8 @@ fn live_route_trust_conflict_and_cleanup() -> Result<()> {
             "*",
             "--max-time",
             "5",
+            "--resolve",
+            &resolve,
             "--cacert",
         ])
         .arg(&ca)
@@ -428,6 +422,8 @@ fn live_route_trust_conflict_and_cleanup() -> Result<()> {
             "*",
             "--max-time",
             "5",
+            "--resolve",
+            &resolve,
             "--cacert",
         ])
         .arg(&ca)
