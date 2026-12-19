@@ -143,7 +143,10 @@ impl Proxy {
             }
         }
         let programs = if cfg!(windows) {
-            &["C:\\Program Files\\Caddy\\caddy.exe"][..]
+            &[
+                "C:\\Program Files\\Caddy\\caddy.exe",
+                "C:\\ProgramData\\chocolatey\\lib\\caddy\\tools\\caddy.exe",
+            ][..]
         } else {
             &[
                 "/usr/bin/caddy",
