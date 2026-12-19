@@ -131,11 +131,8 @@ pub async fn engine_report(engine: Engine) -> Reply<crate::adapters::engine::Rep
 
 #[tauri::command]
 pub async fn install_runtime(app: AppHandle) -> Reply<()> {
-    work(move || crate::adapters::engine::install(|packages| {
-        let message = format!(
-            "Install {} and their dependencies system-wide using pacman? This requires administrator authentication. StackLab will not start Docker or change your Docker context.",
-            packages.join(", ")
-        );
+    work(move || crate::adapters::engine::install(|_| {
+        let message = "Install StackLab's missing runtime requirements and dependencies system-wide using pacman? This requires administrator authentication. StackLab will not change your Docker context.";
         confirm(&app, "Install StackLab prerequisites", message)
     })).await
 }
