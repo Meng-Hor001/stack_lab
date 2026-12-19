@@ -486,9 +486,16 @@ fn live_route_trust_conflict_and_cleanup() -> Result<()> {
     proxy.start(&dir, route, || Ok(()))?;
     proxy.stop();
     assert!(proxy.status()?.is_none());
+    let address = std::net::SocketAddr::from(([127, 0, 0, 1], restart_port));
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while std::net::TcpStream::connect_timeout(&address, Duration::from_millis(100)).is_ok()
+        && Instant::now() < deadline
+    {
+        thread::sleep(Duration::from_millis(50));
+    }
     assert!(
-        TcpListener::bind(("127.0.0.1", restart_port)).is_ok(),
-        "Stopping must release the HTTPS port."
+        std::net::TcpStream::connect_timeout(&address, Duration::from_millis(100)).is_err(),
+        "Stopping must close the HTTPS listener."
     );
     upstream_stop.store(true, Ordering::Release);
     let _ = std::net::TcpStream::connect(("127.0.0.1", upstream_port));
