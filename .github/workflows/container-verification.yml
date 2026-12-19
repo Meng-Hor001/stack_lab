@@ -42,11 +42,15 @@ jobs:
           engine=(docker --host unix:///var/run/docker.sock)
           existing=$("${engine[@]}" ps --all --quiet)
           test -z "$existing" || { echo "Refusing to test with existing containers"; exit 1; }
-          grep -qw cpuset /sys/fs/cgroup/cgroup.controllers
+          if ! grep -qw cpuset /sys/fs/cgroup/cgroup.controllers; then
+            echo "::error::Runner has no cgroup v2 cpuset controller. CPU pinning was not tested."
+            exit 1
+          fi
           cpu=$(awk '/^Cpus_allowed_list:/ {split($2, ids, /[,-]/); print ids[1]}' /proc/self/status)
           [[ "$cpu" =~ ^[0-9]+$ ]]
           "${engine[@]}" info --format 'Docker {{.ServerVersion}} cgroups {{.CgroupVersion}}'
           "${engine[@]}" pull alpine:3.21
+          echo "Verifying CPU $cpu on revision $GITHUB_SHA"
           export STACKLAB_TEST_ENGINE=local STACKLAB_TEST_CPU="$cpu"
           cargo test --locked --workspace adapters::live_limits -- --ignored --exact --nocapture | tee "$RUNNER_TEMP/live-limits.log"
           grep -Fx 'test adapters::live_limits ... ok' "$RUNNER_TEMP/live-limits.log"
