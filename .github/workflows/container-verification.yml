@@ -1,7 +1,7 @@
 name: Container management verification
 on:
   push:
-    branches: [verify/stacklab-containers]
+    branches: [Main, verify/stacklab-containers]
   workflow_dispatch:
     inputs:
       log_stress:
@@ -59,9 +59,23 @@ jobs:
           export STACKLAB_TEST_ENGINE=local STACKLAB_TEST_CPU="$cpu"
           cargo test --locked --workspace adapters::live_limits -- --ignored --exact --nocapture | tee "$RUNNER_TEMP/live-limits.log"
           grep -Fx 'test adapters::live_limits ... ok' "$RUNNER_TEMP/live-limits.log"
+
+          # Capture the disposable runner's state after pulling the test image.
+          volumes_before=$("${engine[@]}" volume ls --quiet | sort)
+          networks_before=$("${engine[@]}" network ls --quiet --no-trunc | sort)
+          images_before=$("${engine[@]}" image ls --digests --no-trunc --format '{{.ID}} {{.Repository}}:{{.Tag}}' | sort)
+
+          cargo test --locked --workspace adapters::inventory::actions::tests::temporary_resources -- --ignored --exact --nocapture | tee "$RUNNER_TEMP/temporary-resources.log"
+          grep -Fx 'test adapters::inventory::actions::tests::temporary_resources ... ok' "$RUNNER_TEMP/temporary-resources.log"
+          cargo test --locked --workspace adapters::inventory::actions::live_management -- --ignored --exact --nocapture | tee "$RUNNER_TEMP/live-management.log"
+          grep -Fx 'test adapters::inventory::actions::live_management ... ok' "$RUNNER_TEMP/live-management.log"
+
           remaining=$("${engine[@]}" ps --all --quiet)
           test -z "$remaining" || { echo "Test cleanup incomplete"; exit 1; }
-          echo "Verified live Docker changes, CPU pinning to CPU $cpu and cleanup." >> "$GITHUB_STEP_SUMMARY"
+          test "$("${engine[@]}" volume ls --quiet | sort)" = "$volumes_before"
+          test "$("${engine[@]}" network ls --quiet --no-trunc | sort)" = "$networks_before"
+          test "$("${engine[@]}" image ls --digests --no-trunc --format '{{.ID}} {{.Repository}}:{{.Tag}}' | sort)" = "$images_before"
+          echo "Verified live Docker limits, CPU pinning to CPU $cpu, image tagging, volume and network lifecycle, membership changes, and cleanup without changing pre-existing resources." >> "$GITHUB_STEP_SUMMARY"
       - name: Check sustained log load
         if: runner.os == 'Linux' && inputs.log_stress
         env:
