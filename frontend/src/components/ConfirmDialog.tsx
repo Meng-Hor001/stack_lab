@@ -27,7 +27,7 @@ export function Facts({ items }: { items: [string, ReactNode][] }) {
   </dl>;
 }
 
-/** Native dialog with a title, optional facts and a raised footer with Cancel and one action. */
+/** In-app modal with a title, optional facts and a footer with Cancel and one action. */
 export function ConfirmDialog({ open, title, description, facts, confirm, cancel = "Cancel", danger, blocked, pending, waiting, error, children, onConfirm, onClose }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
