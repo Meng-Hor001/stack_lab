@@ -117,14 +117,12 @@ def exercise(session):
         request(session + "/element/" + element(f'dialog[open] [name="{name}"]') + "/clear", {})
     submit("Create")
     element('.inventory-row b[title="dialog-check-copy"]')
-    expected = """
-        !!document.querySelector('[aria-label="Start dialog-check-copy"]:enabled') &&
+    expected = """!!document.querySelector('[aria-label="Start dialog-check-copy"]:enabled') &&
         !!document.querySelector('[aria-label="Stop dialog-check"]:enabled')"""
     try:
         wait("stopped replacement and running original", lambda: js(expected))
     except RuntimeError as error:
-        details = js("""
-            JSON.stringify({rows:Array.from(document.querySelectorAll('.inventory-row')).map(row => ({
+        details = js("""JSON.stringify({rows:Array.from(document.querySelectorAll('.inventory-row')).map(row => ({
                 name:row.querySelector('b')?.title,
                 buttons:Array.from(row.querySelectorAll('button[aria-label]')).map(button => ({
                     label:button.getAttribute('aria-label'),disabled:button.disabled
