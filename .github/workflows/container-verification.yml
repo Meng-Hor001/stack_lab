@@ -1,0 +1,55 @@
+name: Container management verification
+on:
+  push:
+    branches: [verify/stacklab-containers]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  backend:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+          persist-credentials: false
+        env:
+          GIT_DEFAULT_HASH: sha256
+      - name: Verify the requested revision
+        shell: bash
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Install Linux desktop dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libsqlite3-dev libdbus-1-dev
+      - name: Run backend regression tests
+        run: cargo test --locked --workspace
+      - name: Verify Docker lifecycle and CPU affinity on a disposable Linux host
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          unset DOCKER_HOST DOCKER_CONTEXT DOCKER_TLS_VERIFY DOCKER_CERT_PATH
+          engine=(docker --host unix:///var/run/docker.sock)
+          existing=$("${engine[@]}" ps --all --quiet)
+          test -z "$existing" || { echo "Refusing to test with existing containers"; exit 1; }
+          grep -qw cpuset /sys/fs/cgroup/cgroup.controllers
+          cpu=$(awk '/^Cpus_allowed_list:/ {split($2, ids, /[,-]/); print ids[1]}' /proc/self/status)
+          [[ "$cpu" =~ ^[0-9]+$ ]]
+          "${engine[@]}" info --format 'Docker {{.ServerVersion}} cgroups {{.CgroupVersion}}'
+          "${engine[@]}" pull alpine:3.21
+          export STACKLAB_TEST_ENGINE=local STACKLAB_TEST_CPU="$cpu"
+          cargo test --locked --workspace adapters::live_limits -- --ignored --exact --nocapture | tee "$RUNNER_TEMP/live-limits.log"
+          grep -Fx 'test adapters::live_limits ... ok' "$RUNNER_TEMP/live-limits.log"
+          remaining=$("${engine[@]}" ps --all --quiet)
+          test -z "$remaining" || { echo "Test cleanup incomplete"; exit 1; }
+          echo "Verified live Docker changes, CPU pinning to CPU $cpu and cleanup." >> "$GITHUB_STEP_SUMMARY"

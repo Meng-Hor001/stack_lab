@@ -101,6 +101,16 @@ impl Docker {
         if data["id"].as_str() != Some(id) {
             return Err("Unexpected stats identity.".into());
         }
+        let current = self
+            .inspect(&[id])?
+            .pop()
+            .ok_or("Container disappeared during sampling.")?;
+        if current.state != "running"
+            || current.started != row.started
+            || current.restarts != row.restarts
+        {
+            return Err("Container restarted during sampling. Waiting for a fresh reading.".into());
+        }
         parse(&data, row.started)
     }
 }

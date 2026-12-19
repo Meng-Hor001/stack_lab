@@ -1,5 +1,5 @@
 use super::{Action, Container, Draft, Result};
-#[derive(Clone, Copy, serde::Deserialize, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize, PartialEq, Eq, Debug)]
 #[serde(rename_all = "lowercase")]
 pub enum Engine {
     Local,
@@ -21,6 +21,8 @@ impl Engine {
 
 #[derive(serde::Serialize, Clone)]
 pub struct Connection {
+    pub affinity_unavailable: bool,
+    pub generation: String,
     pub socket: String,
     pub version: String,
 }

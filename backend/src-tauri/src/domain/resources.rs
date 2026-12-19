@@ -3,13 +3,45 @@ use super::{valid_id, Result};
 #[derive(serde::Deserialize, Debug)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ResourceAction {
-    PullImage { reference: String },
-    CreateNetwork { name: String },
-    CreateVolume { name: String },
-    DeleteNetwork { id: String, name: String },
-    DeleteVolume { name: String, created: String },
-    DeleteImage { id: String, tag: Option<String> },
-    RunImage { id: String, name: String },
+    TagImage {
+        id: String,
+        reference: String,
+    },
+    ConnectNetwork {
+        id: String,
+        name: String,
+        container: String,
+    },
+    DisconnectNetwork {
+        id: String,
+        name: String,
+        container: String,
+    },
+    PullImage {
+        reference: String,
+    },
+    CreateNetwork {
+        name: String,
+    },
+    CreateVolume {
+        name: String,
+    },
+    DeleteNetwork {
+        id: String,
+        name: String,
+    },
+    DeleteVolume {
+        name: String,
+        created: String,
+    },
+    DeleteImage {
+        id: String,
+        tag: Option<String>,
+    },
+    RunImage {
+        id: String,
+        name: String,
+    },
 }
 
 fn name_ok(name: &str) -> bool {
@@ -44,6 +76,27 @@ impl ResourceAction {
     pub fn validate(&self) -> Result<()> {
         use ResourceAction::*;
         let valid = match self {
+            TagImage { id, reference } => {
+                image_id(id)
+                    && reference_ok(reference)
+                    && reference
+                        .rsplit('/')
+                        .next()
+                        .and_then(|n| n.split_once(':'))
+                        .is_some_and(|(repo, tag)| {
+                            !repo.is_empty() && tag.len() <= 128 && !tag.contains(':')
+                        })
+            }
+            ConnectNetwork {
+                id,
+                name,
+                container,
+            }
+            | DisconnectNetwork {
+                id,
+                name,
+                container,
+            } => valid_id(id) && name_ok(name) && !protected_network(name) && valid_id(container),
             PullImage { reference } => reference_ok(reference),
             CreateVolume { name } => name_ok(name),
             CreateNetwork { name } => name_ok(name) && !protected_network(name),

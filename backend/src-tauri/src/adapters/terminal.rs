@@ -178,7 +178,7 @@ impl Terminals {
         self.spawn(cmd, size(cols, rows)?, send)
     }
 
-    fn spawn(
+    pub(crate) fn spawn(
         &self,
         cmd: CommandBuilder,
         dimensions: PtySize,
@@ -425,4 +425,129 @@ fn container_shell() -> Result<()> {
     let result = check();
     pool.control(&key, Control::Close)?;
     result
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SshTarget {
+    key: Option<String>,
+    fingerprint: Option<String>,
+    host: String,
+    user: String,
+    port: Option<u16>,
+    folder: String,
+}
+
+impl SshTarget {
+    pub fn valid(&self) -> bool {
+        let name = |s: &str| {
+            !s.starts_with('-')
+                && s.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+        };
+        (match (&self.key, &self.fingerprint) {
+            (None, None) => true,
+            (Some(k), Some(fp)) => {
+                super::keychain::filename(k) && fp.starts_with("SHA256:") && fp.len() < 100
+            }
+            _ => false,
+        }) && !self.host.is_empty()
+            && self.host.len() <= 253
+            && (name(&self.host) || self.host.parse::<std::net::Ipv6Addr>().is_ok())
+            && self.user.len() <= 128
+            && name(&self.user)
+            && self.port != Some(0)
+            && (self.folder.is_empty()
+                || (self.folder.starts_with('/')
+                    && self.folder.len() <= 1024
+                    && self
+                        .folder
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b" /._-+".contains(&b))))
+    }
+
+    fn arguments(&self) -> Result<Vec<String>> {
+        if !self.valid() {
+            return Err("Invalid SSH destination or project path.".into());
+        }
+        let mut args = vec![
+            "-t".into(),
+            "-a".into(),
+            "-oStrictHostKeyChecking=ask".into(),
+        ];
+        if let (Some(key), Some(fp)) = (&self.key, &self.fingerprint) {
+            super::keychain::identity_path(key, fp)?;
+            args.extend([
+                "-oIdentitiesOnly=yes".into(),
+                "-i".into(),
+                format!("~/.ssh/{key}"),
+            ]);
+        }
+        if !self.user.is_empty() {
+            args.extend(["-l".into(), self.user.clone()]);
+        }
+        if let Some(port) = self.port {
+            args.extend(["-p".into(), port.to_string()]);
+        }
+        args.extend(["--".into(), self.host.clone()]);
+        if !self.folder.is_empty() {
+            args.push(format!(
+                r#"cd '{}' && exec "${{SHELL:-/bin/sh}}" -i"#,
+                self.folder
+            ));
+        }
+        Ok(args)
+    }
+}
+
+impl Terminals {
+    pub fn open_ssh(
+        &self,
+        target: SshTarget,
+        cols: u16,
+        rows: u16,
+        send: impl Fn(Option<Vec<u8>>) -> bool + Send + 'static,
+    ) -> Result<String> {
+        #[cfg(unix)]
+        let mut cmd = CommandBuilder::new("/usr/bin/ssh");
+        #[cfg(not(unix))]
+        let mut cmd = CommandBuilder::new("ssh.exe");
+        cmd.args(target.arguments()?);
+        cmd.env("TERM", "xterm-256color");
+        cmd.env("SSH_ASKPASS_REQUIRE", "never");
+        if let Some(home) = std::env::home_dir() {
+            cmd.cwd(home);
+        }
+        self.spawn(cmd, size(cols, rows)?, send)
+    }
+}
+
+#[test]
+fn ssh_targets_keep_alias_defaults_and_reject_options_and_shell_syntax() {
+    let mut t = SshTarget {
+        key: None,
+        fingerprint: None,
+        host: "dev".into(),
+        user: String::new(),
+        port: None,
+        folder: String::new(),
+    };
+    assert!(t
+        .arguments()
+        .unwrap()
+        .ends_with(&["--".into(), "dev".into()]));
+    for host in ["-oProxyCommand=id", "user@example.org", "local;id", ""] {
+        t.host = host.into();
+        assert!(t.arguments().is_err());
+    }
+    t.host = "::1".into();
+    t.folder = "/srv/my app".into();
+    assert!(t
+        .arguments()
+        .unwrap()
+        .last()
+        .unwrap()
+        .contains("cd '/srv/my app'"));
+    t.folder = "/srv/' ; id".into();
+    assert!(t.arguments().is_err());
 }

@@ -8,6 +8,73 @@ const UNVERIFIED: &str =
     "Could not verify the result. Refresh the original runtime before retrying.";
 
 impl Inventory {
+    fn member(&self, id: &str, name: &str, container: &str) -> Result<(&str, bool)> {
+        let network = self
+            .networks
+            .iter()
+            .find(|n| n.id == id && n.name == name)
+            .ok_or(CHANGED)?;
+        if network.builtin || network.scope != "local" || network.driver != "bridge" {
+            return Err("Choose a user-defined local bridge network.".into());
+        }
+        let row = self
+            .references
+            .as_ref()
+            .ok_or("Refresh to verify container membership.")?
+            .iter()
+            .find(|r| r.id == container && r.state == "running")
+            .ok_or(CHANGED)?;
+        let attached = match row.networks.get(name) {
+            Some(e) if e.network_id == id => true,
+            None if !row.networks.values().any(|e| e.network_id == id) => false,
+            _ => return Err(CHANGED.into()),
+        };
+        Ok((&row.name, attached))
+    }
+
+    fn preview(&self, action: &ResourceAction) -> Result<String> {
+        match action {
+            TagImage { id, reference } => {
+                let image = self.images.iter().find(|i| i.id == *id).ok_or(CHANGED)?;
+                if self
+                    .images
+                    .iter()
+                    .any(|i| i.tags.iter().flatten().any(|tag| tag == reference))
+                {
+                    return Err("That local tag is already in use. Choose another tag.".into());
+                }
+                let source = image
+                    .tags
+                    .iter()
+                    .flatten()
+                    .next()
+                    .map_or("Untagged image", String::as_str);
+                Ok(format!("Add local tag {reference} to {source} ({id})? Existing tags will stay in place."))
+            }
+            ConnectNetwork {
+                id,
+                name,
+                container,
+            }
+            | DisconnectNetwork {
+                id,
+                name,
+                container,
+            } => {
+                let (service, attached) = self.member(id, name, container)?;
+                if attached != matches!(action, DisconnectNetwork { .. }) {
+                    return Err(CHANGED.into());
+                }
+                Ok(if attached {
+                    format!("Disconnect {service} ({container}) from {name} ({id})? Active connections and service discovery on this network will be interrupted.")
+                } else {
+                    format!("Connect {service} ({container}) to {name} ({id})? Other containers on this network may reach its services.")
+                })
+            }
+            _ => self.deletion(action),
+        }
+    }
+
     fn deletion(&self, action: &ResourceAction) -> Result<String> {
         let refs = self
             .references
@@ -108,7 +175,7 @@ impl Docker {
             }
             CreateNetwork { name } => format!("Create bridge network {name}?"),
             CreateVolume { name } => format!("Create local volume {name}?"),
-            _ => before.deletion(action)?,
+            _ => before.preview(action)?,
         };
         if !confirm(format!(
             "{prompt}\n\n{} · {}",
@@ -119,6 +186,11 @@ impl Docker {
         }
         self.verify()?;
         let args: Vec<&str> = match action {
+            TagImage { id, reference } => vec!["image", "tag", "--", id, reference],
+            ConnectNetwork { id, container, .. } => vec!["network", "connect", "--", id, container],
+            DisconnectNetwork { id, container, .. } => {
+                vec!["network", "disconnect", "--", id, container]
+            }
             PullImage { reference } => vec!["image", "pull", "--quiet", "--", reference],
             CreateNetwork { name } => vec!["network", "create", "--driver", "bridge", "--", name],
             CreateVolume { name } => vec!["volume", "create", "--driver", "local", "--", name],
@@ -153,15 +225,52 @@ impl Docker {
         };
         if matches!(
             action,
-            DeleteImage { .. } | DeleteNetwork { .. } | DeleteVolume { .. }
+            ConnectNetwork { .. }
+                | DisconnectNetwork { .. }
+                | TagImage { .. }
+                | DeleteImage { .. }
+                | DeleteNetwork { .. }
+                | DeleteVolume { .. }
         ) {
             // The user may have left the native confirmation open while Docker changed.
-            self.inventory()?.deletion(action)?;
+            if self.inventory()?.preview(action)? != prompt {
+                return Err(CHANGED.into());
+            }
+            if let TagImage { reference, .. } = action {
+                // Docker normalizes short repository names. Query the daemon for aliases too.
+                if !run(
+                    &self.socket,
+                    &["image", "ls", "--quiet", "--no-trunc", "--", reference],
+                )?
+                .is_empty()
+                {
+                    return Err("Tag already exists. Choose another tag.".into());
+                }
+            }
         }
         self.verify()?;
         run(&self.socket, &args)?;
         let after = self.inventory().map_err(|_| UNVERIFIED)?;
         let verified = match action {
+            TagImage { id, reference } => run(
+                &self.socket,
+                &["image", "inspect", "--format", "{{.Id}}", "--", reference],
+            )
+            .is_ok_and(|actual| {
+                actual.trim_start_matches("sha256:") == id.trim_start_matches("sha256:")
+            }),
+            ConnectNetwork {
+                id,
+                name,
+                container,
+            }
+            | DisconnectNetwork {
+                id,
+                name,
+                container,
+            } => after
+                .member(id, name, container)
+                .is_ok_and(|(_, attached)| attached == matches!(action, ConnectNetwork { .. })),
             DeleteImage { id, .. } => !after.images.iter().any(|i| i.id == *id),
             DeleteNetwork { id, .. } => !after.networks.iter().any(|n| n.id == *id),
             DeleteVolume { name, .. } => !after.volumes.iter().any(|v| v.name == *name),
@@ -188,7 +297,7 @@ mod tests {
     use crate::domain::engine::Engine;
     use serde_json::json;
 
-    fn sample() -> Inventory {
+    pub(super) fn sample() -> Inventory {
         let image: Image = serde_json::from_value(json!({"id":"sha256:aaa","size":42,"tags":["example:v1"],"os":"linux","architecture":"amd64"})).unwrap();
         let network: Network = serde_json::from_value(
             json!({"id":"bbb","name":"qa","scope":"local","internal":false,"driver":"bridge"}),
@@ -316,4 +425,190 @@ mod tests {
         }
         Ok(())
     }
+}
+
+#[test]
+fn membership_and_tag_previews_require_current_resources() {
+    let mut inventory = tests::sample();
+    let attach = ConnectNetwork {
+        id: "bbb".into(),
+        name: "qa".into(),
+        container: "container".into(),
+    };
+    let detach = DisconnectNetwork {
+        id: "bbb".into(),
+        name: "qa".into(),
+        container: "container".into(),
+    };
+    assert!(inventory.preview(&detach).is_err());
+    let row = &mut inventory.references.as_mut().unwrap()[0];
+    row.state = "running".into();
+    row.networks.get_mut("qa").unwrap().network_id = "bbb".into();
+    assert!(inventory.preview(&attach).is_err());
+    assert!(inventory.preview(&detach).unwrap().contains("worker"));
+    inventory.references.as_mut().unwrap()[0].networks.clear();
+    assert!(inventory.preview(&attach).is_ok());
+    assert!(inventory.preview(&detach).is_err());
+    inventory.networks[0].builtin = true;
+    assert!(inventory.preview(&attach).is_err());
+    assert!(inventory
+        .preview(&TagImage {
+            id: "sha256:aaa".into(),
+            reference: "example:v1".into()
+        })
+        .is_err());
+    assert!(inventory
+        .preview(&TagImage {
+            id: "sha256:aaa".into(),
+            reference: "example:v2".into()
+        })
+        .is_ok());
+}
+
+#[test]
+#[ignore = "uses a local alpine:3.21 image and temporary containers, tag and bridge"]
+fn live_management() -> Result<()> {
+    use crate::domain::{engine::Engine, CopySource, Draft};
+    let engine = match std::env::var("STACKLAB_TEST_ENGINE").as_deref() {
+        Ok("native") => Engine::Native,
+        Ok("local") => Engine::Local,
+        _ => return Err("Choose test engine.".into()),
+    };
+    let docker = Docker::connect(engine)?;
+    let initial = docker.inventory()?;
+    let image = initial
+        .images
+        .iter()
+        .find(|i| {
+            i.tags
+                .iter()
+                .flatten()
+                .any(|t| t == "alpine:3.21" || t == "docker.io/library/alpine:3.21")
+        })
+        .ok_or("Pull alpine:3.21 first.")?;
+    let name = format!("sl-{}", uuid::Uuid::new_v4().simple());
+    let tag = format!("localhost/{name}:test");
+    let socket = &docker.socket;
+    let since = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+        - 1;
+    let mut original = String::new();
+    let mut copy = String::new();
+    let mut network = String::new();
+    let perform = |action| {
+        eprintln!("Checking {action:?}");
+        docker.resource_action(&action, |_| true)
+    };
+    let result = (|| -> Result<()> {
+        perform(TagImage {
+            id: image.id.clone(),
+            reference: tag.clone(),
+        })?;
+        original = run(
+            socket,
+            &[
+                "run",
+                "-d",
+                "--pull=never",
+                "--label",
+                &format!("stacklab.test={name}"),
+                "--name",
+                &name,
+                &image.id,
+                "sleep",
+                "180",
+            ],
+        )?;
+        if !valid_id(&original) {
+            return Err("Invalid test ID.".into());
+        }
+        eprintln!("Checking duplicate");
+        copy = docker.create(&Draft {
+            copy_from: Some(CopySource {
+                id: original.clone(),
+                server: docker.server.clone(),
+                generation: docker.connection.generation.clone(),
+            }),
+            name: format!("{name}-copy"),
+            ..Default::default()
+        })?;
+        if docker.inspect(&[&copy])?[0].state != "created" {
+            return Err("Duplicate must stay stopped.".into());
+        }
+        perform(CreateNetwork { name: name.clone() })?;
+        network = docker
+            .inventory()?
+            .networks
+            .into_iter()
+            .find(|n| n.name == name)
+            .ok_or(CHANGED)?
+            .id;
+        perform(ConnectNetwork {
+            id: network.clone(),
+            name: name.clone(),
+            container: original.clone(),
+        })?;
+        perform(DisconnectNetwork {
+            id: network.clone(),
+            name: name.clone(),
+            container: original.clone(),
+        })?;
+        let before = docker.inspect(&[&original])?.remove(0);
+        eprintln!("Checking restart and metrics");
+        let before_metrics = serde_json::to_value(docker.sample(&original)?).unwrap();
+        run(socket, &["restart", "--", &original])?;
+        let after = docker.inspect(&[&original])?.remove(0);
+        if before.started == after.started {
+            return Err("Restart did not change start time.".into());
+        }
+        let after_metrics = serde_json::to_value(docker.sample(&original)?).unwrap();
+        if before_metrics["started"] != before.started || after_metrics["started"] != after.started
+        {
+            return Err("Metrics did not follow restart.".into());
+        }
+        eprintln!("Checking events");
+        if !docker.inventory_events(since)?.1 {
+            return Err("Event missing.".into());
+        }
+        Ok(())
+    })();
+    docker.verify()?;
+    for id in [&original, &copy].into_iter().filter(|s| valid_id(s)) {
+        if id == &original {
+            run(socket, &["stop", "--", id])?;
+        }
+        run(socket, &["rm", "--", id])?;
+    }
+    if valid_id(&network) {
+        perform(DeleteNetwork {
+            id: network,
+            name: name.clone(),
+        })?;
+    }
+    if let Ok(current) = run(
+        socket,
+        &["image", "inspect", "--format", "{{.Id}}", "--", &tag],
+    ) {
+        if current == image.id {
+            run(socket, &["image", "rm", "--no-prune", "--", &tag])?;
+        }
+    }
+    let after = docker.inventory()?;
+    let ids = |inv: &Inventory| {
+        inv.references
+            .as_ref()
+            .map(|refs| refs.iter().map(|r| r.id.clone()).collect::<Vec<_>>())
+    };
+    if ids(&initial) != ids(&after)
+        || after.networks.iter().any(|n| n.name == name)
+        || after
+            .images
+            .iter()
+            .any(|i| i.tags.iter().flatten().any(|t| t == &tag))
+    {
+        return Err("Test cleanup incomplete.".into());
+    }
+    result
 }
