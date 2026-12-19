@@ -1,7 +1,7 @@
 import { commandError } from "../ipc/errors";
 import { useEffect, useState } from "react";
 import {
-  demo, desktop, dockerDesktop, engine, engines, engineState, inspectEngine, installRuntime, manageStacklab,
+  demo, desktop, dockerDesktop, multiRuntime, selectEngine, engine, engines, engineState, inspectEngine, installRuntime, manageStacklab,
   type Engine, type EngineReport,
 } from "../inventory";
 import type { Page } from "../domain/resources";
@@ -14,13 +14,14 @@ import "./EngineCenter.css";
 const descriptions: Record<Engine, string> = {
   native: "Docker CLI, rootless Podman",
   local: dockerDesktop ? "Docker Desktop" : "System Docker",
+  podman: "Existing user socket",
   rootless: "User Docker socket",
   stacklab: "Rootless Docker service",
 };
 
 export function EngineCenter({ navigate, control }: { navigate: (page: Page) => void; control?: EngineControl }) {
   const available = desktop || demo;
-  const [target, choose] = useState<Engine>(dockerDesktop ? "local" : "native");
+  const [target, choose] = useState<Engine>(engine);
   const [iteration, retry] = useState(0);
   const [report, setReport] = useState<EngineReport>();
   const [error, fail] = useState("");
@@ -77,7 +78,7 @@ export function EngineCenter({ navigate, control }: { navigate: (page: Page) => 
             <span><b>{engines[key]}</b>{available && engine === key && <small>Setup default</small>}</span>
             <em>{descriptions[key]}</em>
           </button>)}
-        <p>Containers combines every reachable runtime and lists shared sockets once</p>
+        <p>Enable other local runtimes in Settings to combine inventories. Shared sockets appear once.</p>
       </section>
       <section aria-label={engines[target]} className="engine-detail">
         <div className="engine-head">
@@ -91,7 +92,7 @@ export function EngineCenter({ navigate, control }: { navigate: (page: Page) => 
           <p>This browser preview cannot check sockets or manage Linux services. Run this from your StackLab project folder.</p>
           <CommandLine command="pnpm dev"/>
         </div> : report ? <EngineDetails report={report} target={target} busy={busy} manage={manage}
-          install={() => void perform("Installing…", installRuntime)} connect={() => navigate("Containers")}/> :
+          install={() => void perform("Installing…", installRuntime)} connect={() => desktop && !multiRuntime && target !== engine ? selectEngine(target) : navigate("Containers")}/> :
           !error && <p className="engine-wait" role="status">Checking the local socket and service…</p>}
       </section>
     </div>
@@ -124,11 +125,16 @@ export function EngineDetails({ report, target, busy, manage, install, connect }
       {managed && report.active !== true && !reachable &&
         <button className="btn primary" disabled={busy || missing.length > 0 || report.active === null}
           onClick={() => manage(true)}>Start engine</button>}
-      {(reachable || managed) && <button className={reachable ? "btn primary" : "btn"} disabled={busy} onClick={connect}>Open all containers</button>}
+      {(reachable || managed) && <button className={reachable ? "btn primary" : "btn"} disabled={busy} onClick={connect}>{desktop && !multiRuntime && target !== engine ? "Switch engine and reload" : "Open all containers"}</button>}
       {managed && report.active === true && <button className="btn danger" disabled={busy} onClick={() => manage(false)}>
         {target === "native" ? "Stop API" : "Stop engine"}</button>}
       {!managed && <span className="note">Managed outside StackLab</span>}
     </div>
+    {target === "podman" && !reachable && <div className="engine-section">
+      <h3>Connect rootless Podman</h3>
+      <p>Start your user socket on a systemd host, then choose Check again. This gives local clients control over your user containers.</p>
+      <CommandLine command="systemctl --user start podman.socket"/>
+    </div>}
     {managed && report.checks.length > 0 && <div className="engine-section checks">
       <h3>Setup checks<span>{report.checks.length - missing.length} of {report.checks.length} passed</span></h3>
       <ul>{[...missing, ...report.checks.filter(c => c.ok)].map(c => <li key={c.name}>{c.name}

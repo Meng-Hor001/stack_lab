@@ -378,6 +378,7 @@ mod tests {
 #[ignore = "requires an explicitly supplied, disposable running terminal fixture"]
 fn container_shell() -> Result<()> {
     let engine = match std::env::var("STACKLAB_TEST_ENGINE").as_deref() {
+        Ok("podman") => crate::domain::engine::Engine::Podman,
         Ok("native") => crate::domain::engine::Engine::Native,
         Ok("local") => crate::domain::engine::Engine::Local,
         _ => return Err("Missing fixture runtime".into()),

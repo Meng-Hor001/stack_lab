@@ -61,7 +61,7 @@ export function validate(lib:Library) {
       ["json","none","raw","form"].includes(r.format) && !("auth" in r));
     if (r.target !== undefined) {
       const t = r.target;
-      check(t && ["local","native","stacklab","rootless"].includes(t.engine) &&
+      check(t && ["local","native","stacklab","rootless","podman"].includes(t.engine) &&
         [t.server,t.container,t.port?.host,t.port?.target,t.port?.ip].every(v => typeof v === "string" && v.length));
     }
     validPairs(r.headers,64);

@@ -6,15 +6,21 @@ pub enum Engine {
     Rootless,
     Stacklab,
     Native,
+    Podman,
 }
 
 impl Engine {
+    pub fn is_podman(self) -> bool {
+        matches!(self, Self::Native | Self::Podman)
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Self::Local => "Local Docker",
             Self::Rootless => "Rootless Docker",
             Self::Stacklab => "Private Docker",
             Self::Native => "StackLab Engine",
+            Self::Podman => "Rootless Podman",
         }
     }
 }

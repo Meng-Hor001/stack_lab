@@ -82,6 +82,25 @@ impl Docker {
     }
 }
 
+pub(crate) fn allowed_event(action: &str) -> bool {
+    matches!(
+        action,
+        "create"
+            | "start"
+            | "stop"
+            | "kill"
+            | "die"
+            | "restart"
+            | "pause"
+            | "unpause"
+            | "rename"
+            | "update"
+            | "oom"
+            | "health_status: healthy"
+            | "health_status: unhealthy"
+            | "health_status: starting"
+    )
+}
 fn history(raw: &str, id: &str) -> Vec<Value> {
     raw.lines()
         .rev()
@@ -91,23 +110,7 @@ fn history(raw: &str, id: &str) -> Vec<Value> {
                 return None;
             }
             let action = v["Action"].as_str().or_else(|| v["status"].as_str())?;
-            if !matches!(
-                action,
-                "create"
-                    | "start"
-                    | "stop"
-                    | "kill"
-                    | "die"
-                    | "restart"
-                    | "pause"
-                    | "unpause"
-                    | "rename"
-                    | "update"
-                    | "oom"
-                    | "health_status: healthy"
-                    | "health_status: unhealthy"
-                    | "health_status: starting"
-            ) {
+            if !allowed_event(action) {
                 return None;
             }
             Some(json!({"time":v["time"].as_u64()?,"action":action}))
@@ -159,7 +162,7 @@ fn missing_cpuset(controllers: &str) -> bool {
 impl Docker {
     // Only a known absence blocks edits. Other runtimes may manage their own cgroups.
     pub(super) fn affinity_unavailable(&self) -> bool {
-        if self.engine != Engine::Native {
+        if !self.engine.is_podman() {
             return false;
         }
         let Some(uid) = self

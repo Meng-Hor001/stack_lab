@@ -11,7 +11,6 @@ type Props = {
   focus: () => void;
   metrics: () => void;
   test: (port: string) => void;
-  openPort?: (port:string) => void;
   show: (action: Action | "resume") => void;
   tell: (message: string) => void;
   fail: (message: string) => void;
@@ -24,7 +23,7 @@ function Timestamp({ value }: {value: string}) {
     date.toLocaleString(undefined, {dateStyle:"medium", timeStyle:"short"})}</time>;
 }
 
-export function ContainerDetails({ row, busy, focus, metrics, test, show, tell, fail, openPort, children }: Props) {
+export function ContainerDetails({ row, busy, focus, metrics, test, show, tell, fail, children }: Props) {
   const active = row.state === "running";
   async function copy(value: string, label: string) {
     try { await navigator.clipboard.writeText(value); tell(label + " copied."); }
@@ -45,16 +44,13 @@ export function ContainerDetails({ row, busy, focus, metrics, test, show, tell, 
     </div>
     <div className="port-cards" role="group" aria-label="Published ports">
       {row.ports.map((p,i) => {
-        const open = active && healthPort(p) && openPort;
+        const open = active && healthPort(p);
         return <div className="port-mapping" key={i}>
           <button disabled={!open || busy} title={open ? "Test this port here" : undefined} aria-label={"Test port " + p.host} onClick={() => test(p.host)}>
             <span><small>Host</small><b>{p.host}</b></span><i/><Icon name="arrow" size={16}/>
             <span><small>Container</small><b>{p.target.replace("/tcp", "")}</b></span>
           </button>
-          <div><small>Bound to {p.ip || "all interfaces"}</small>
-            {open && <button className="link" disabled title="API client is locked"
-              aria-label={"API client locked for port " + p.host} onClick={() => openPort(p.host)}>
-              <Icon name="lock" size={13}/>API client locked</button>}</div>
+          <div><small>Bound to {p.ip || "all interfaces"}</small></div>
         </div>;
       })}
       {!row.ports.length && <p>No published ports</p>}

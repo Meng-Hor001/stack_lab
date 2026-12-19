@@ -188,6 +188,7 @@ fn orders_service() -> crate::domain::Result<()> {
     let id = std::env::var("STACKLAB_ORDERS_ID").map_err(|_| "Missing fixture ID")?;
     let host = std::env::var("STACKLAB_ORDERS_PORT").map_err(|_| "Missing port")?;
     let engine = match std::env::var("STACKLAB_TEST_ENGINE").as_deref() {
+        Ok("podman") => Engine::Podman,
         Ok("native") => Engine::Native,
         Ok("local") => Engine::Local,
         _ => return Err("Select an engine.".into()),

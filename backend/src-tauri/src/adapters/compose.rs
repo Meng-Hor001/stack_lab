@@ -1,9 +1,9 @@
-use super::{execute_input, Docker, Engine};
+use super::{execute_input, Docker};
 use crate::domain::{Result, CANCELLED, UNCERTAIN};
 use serde_json::Value;
 use std::{path::Path, process::Command, time::Duration};
 
-const UNSUPPORTED: &str = "Use a local image, default bridge network, named volumes and loopback ports. Builds, host mounts, profiles, privileged settings and external resources aren't supported.";
+const UNSUPPORTED: &str = "Use a local image, project bridge networks, named volumes and loopback ports. Builds, host mounts, profiles, privileged settings and external resources aren't supported.";
 fn safe(s: &str) -> bool {
     (1..=128).contains(&s.len())
         && s.as_bytes()[0].is_ascii_alphanumeric()
@@ -25,10 +25,13 @@ fn review(model: &Value) -> Result<(String, Vec<String>, String)> {
         if let Some(resources) = model.get(kind) {
             for (key, spec) in resources.as_object().ok_or(UNSUPPORTED)? {
                 if !safe(key)
-                    || (kind == "networks" && key != "default")
+                    || (kind == "networks" && spec.get("driver").is_some_and(|d| d != "bridge"))
                     || spec["name"] != format!("{project}_{key}")
                     || spec.as_object().is_none_or(|map| {
-                        map.keys().any(|k| !matches!(k.as_str(), "name" | "ipam"))
+                        map.keys().any(|k| {
+                            !matches!(k.as_str(), "name" | "ipam")
+                                && !(kind == "networks" && k == "driver")
+                        })
                     })
                     || spec
                         .get("ipam")
@@ -89,6 +92,16 @@ fn review(model: &Value) -> Result<(String, Vec<String>, String)> {
                 line.push_str(&format!(" → {dep}"));
             }
         }
+        if let Some(networks) = service.get("networks") {
+            for (key, opts) in networks.as_object().ok_or(UNSUPPORTED)? {
+                if model["networks"].get(key).is_none()
+                    || !(opts.is_null() || opts.as_object().is_some_and(|o| o.is_empty()))
+                {
+                    return Err(UNSUPPORTED.into());
+                }
+                line.push_str(&format!(" · network {key}"));
+            }
+        }
         for p in service["ports"].as_array().into_iter().flatten() {
             if p["host_ip"] != "127.0.0.1" {
                 return Err(UNSUPPORTED.into());
@@ -143,6 +156,18 @@ fn compose(socket: &str, dir: &Path, action: &[&str], input: String) -> Result<S
     execute_input(cmd, false, Duration::from_secs(90), Some(input))
 }
 
+fn matching_ids<'a>(output: &str, expected: impl Iterator<Item = &'a str>) -> bool {
+    let mut actual: Vec<_> = output
+        .lines()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .collect();
+    let mut expected: Vec<_> = expected.collect();
+    actual.sort_unstable();
+    expected.sort_unstable();
+    actual == expected && actual.iter().all(|id| crate::domain::valid_id(id))
+}
+
 impl Docker {
     pub fn project(
         &self,
@@ -150,9 +175,6 @@ impl Docker {
         up: bool,
         confirm: impl FnOnce(String) -> bool,
     ) -> Result<String> {
-        if self.engine == Engine::Native {
-            return Err("Choose Docker for Compose projects.".into());
-        }
         let dir = file.parent().ok_or("Choose a project file.")?;
         let load = || -> Result<Value> {
             use std::io::Read;
@@ -194,6 +216,19 @@ impl Docker {
             Ok::<_, String>(rows)
         };
         let before = members()?;
+        let frozen = model.to_string().replace('$', "$$");
+        let verify_provider = || -> Result<()> {
+            if self.engine.is_podman() {
+                self.verify()?;
+                let output=compose(&self.socket,dir,&["ps","--all","--quiet"],frozen.clone())
+                    .map_err(|_|"Docker Compose cannot query this Podman socket. Check the Compose plugin and socket permissions.")?;
+                if !matching_ids(&output, before.iter().map(|r| r.0.as_str())) {
+                    return Err("Compose and Podman disagree about project containers. Refresh before retrying.".into());
+                }
+            }
+            Ok(())
+        };
+        verify_provider()?;
         if before.len() > 24 || before.iter().any(|r| !services.contains(&r.2)) {
             return Err(
                 "Unlisted or excess project containers. Check the project name and services."
@@ -225,9 +260,9 @@ impl Docker {
         if load()? != model || members()? != before {
             return Err("Project changed. Review again.".into());
         }
+        verify_provider()?;
         self.verify()?;
-        // Use the reviewed model, never reread YAML for the mutation. Escape dollar signs for Compose's second parse.
-        let frozen = model.to_string().replace('$', "$$");
+        // Submit only the frozen, reviewed project to the same socket.
         let action: &[&str] = if up {
             &[
                 "up",
@@ -302,11 +337,16 @@ services:
   api:
     image: alpine:3.21
     depends_on: [db]
+    networks: [backend]
     ports: ["127.0.0.1:18080:80"]
     volumes: ["data:/srv"]
     environment: { TEST: "fixture" }
   db:
     image: alpine:3.21
+    networks: [backend]
+networks:
+  backend:
+    driver: bridge
 volumes:
   data: {}
 "#;
@@ -315,6 +355,7 @@ volumes:
         assert!(
             summary.contains("127.0.0.1:18080")
                 && summary.contains("sample_data")
+                && summary.contains("sample_backend")
                 && !summary.contains("fixture")
         );
         assert_eq!(config(m.to_string().replace('$', "$$"))?, m);
@@ -332,7 +373,12 @@ fn live_compose_project() -> Result<()> {
     }
     let file = std::env::var_os("STACKLAB_PROJECT_FIXTURE").ok_or("Missing CI fixture")?;
     let path = Path::new(&file);
-    let docker = Docker::connect(Engine::Local)?;
+    let engine = match std::env::var("STACKLAB_TEST_ENGINE").as_deref() {
+        Ok("podman") => super::Engine::Podman,
+        Ok("local") | Err(std::env::VarError::NotPresent) => super::Engine::Local,
+        _ => return Err("Choose the disposable local or podman profile.".into()),
+    };
+    let docker = Docker::connect(engine)?;
     if !docker.list()?.is_empty() {
         return Err("Expected an empty Docker daemon.".into());
     }
@@ -348,4 +394,31 @@ fn live_compose_project() -> Result<()> {
     docker.project(path, false, |preview| preview.contains(&rows[0].id[..12]))?;
     assert!(docker.list()?.is_empty());
     Ok(())
+}
+
+#[test]
+fn project_bridge_networks() {
+    use serde_json::json;
+    let mut model = json!({"name":"demo","networks":{"db":{"name":"demo_db","driver":"bridge"}},"services":{"orders":{"image":"api:1","networks":{"db":null}}}});
+    assert!(review(&model).unwrap().2.contains("network db"));
+    for bad in [
+        json!({"name":"demo_db","driver":"host"}),
+        json!({"name":"shared","external":true}),
+        json!({"name":"demo_db","driver_opts":{"foo":"bar"}}),
+    ] {
+        model["networks"]["db"] = bad;
+        assert!(review(&model).is_err());
+    }
+}
+
+#[test]
+fn podman_membership_requires_exact_container_ids() {
+    let a = "a".repeat(64);
+    let b = "b".repeat(64);
+    let matches = |raw: &str| matching_ids(raw, [a.as_str(), b.as_str()].into_iter());
+    assert!(matches(&format!("{b}\r\n{a}\n")));
+    assert!(!matches(&format!("{a}\n{a}")));
+    assert!(!matches(&format!("{a}\n{}", &b[..12])));
+    assert!(!matches(&a));
+    assert!(matching_ids("", std::iter::empty()));
 }

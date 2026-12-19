@@ -51,9 +51,10 @@ test("Overview renders demo, empty, refreshing, stale and cleared states", async
     h(Sidebar, {page:"API client"})));
   assert.match(collapsedNav, /data-collapsed="true"/);
   assert.match(collapsedNav, /aria-label="Expand sidebar"/);
-  assert.match(collapsedNav, /<button[^>]*disabled="" aria-label="API client" title="API client is locked"/);
-  assert.match(collapsedNav, /class="side-lock"/);
-  assert.doesNotMatch(collapsedNav, /aria-current="page"/);
+  for (const menu of [nav,collapsedNav]) {
+    assert.match(menu, /<button class="side-link" disabled="" aria-label="API client" title="API client is locked"[^>]*>[^]*?class="side-lock"/);
+    assert.doesNotMatch(menu, /aria-label="API client"[^>]*aria-current/);
+  }
   const { SshProfile } = await vite.ssrLoadModule("/src/screens/SshProfile.tsx");
   window.localStorage = {getItem:key => key === "stacklab.ssh.v1.dev" ? JSON.stringify([
     {id:"db",name:"Test host",group:"QA",host:"qa-server.example.org",user:"dev",port:"",folder:"/srv/my project"}
@@ -136,6 +137,12 @@ test("Overview renders demo, empty, refreshing, stale and cleared states", async
   assert.match(list(""), /type="checkbox" class="sl-check"/);
   assert.match(list(""), /role="combobox" aria-label="Status" aria-expanded="false"[^>]*>.*?All statuses/s);
   assert.doesNotMatch(list(""), /<select(?![^>]*hidden)/);
+  const { ComposeProject } = await vite.ssrLoadModule("/src/components/ComposeProject.tsx");
+  for(const engine of ["native","podman","local"]){
+    const renderCompose=generation=>renderToStaticMarkup(h(ComposeProject,{state:{sources:[{engine,connection:{generation}}]}}));
+    assert.doesNotMatch(renderCompose("connected"),/disabled=""/);
+    assert.match(renderCompose(""),/disabled=""/);
+  }
   const { ContainerTable } = await vite.ssrLoadModule("/src/components/ContainerTable.tsx");
   const grouped = renderToStaticMarkup(h(ContainerTable, {
     visible: ["native","local","native"].map((engine, i) => ({
@@ -207,13 +214,14 @@ test("Overview renders demo, empty, refreshing, stale and cleared states", async
   assert.match(selected, /Container details/);
   assert.match(selected, /Copy image name/);
   assert.match(selected, /Published ports.*18080.*8000/s);
-  assert.match(selected,/API client locked for port 18080/);
+  assert.match(selected,/Test port 18080/);
+  assert.doesNotMatch(selected,/Open in API client/);
   assert.match(list("",{sources:[{engine:"local",label:"Docker"},{engine:"rootless",label:"Rootless"}]}),/Filter by runtime/);
   const multi = {...rows[0],ports:[...rows[0].ports,
     {host:"19090",target:"9090\/tcp",ip:"0.0.0.0"},{host:"18081",target:"8081\/udp",ip:"127.0.0.1"}]};
   const ports = list(rowKey(multi),{rows:[multi]});
-  assert.match(ports,/API client locked for port 19090/);
-  assert.doesNotMatch(ports,/API client locked for port 18081/);
+  assert.match(ports,/Test port 19090/);
+  assert.doesNotMatch(ports,/in API client/);
   assert.doesNotMatch(list(rowKey(multi),{rows:[{...multi,state:"exited"}]}),/Open port/);
   const opened = renderToStaticMarkup(h(WorkspaceContext.Provider,{value:{current,data}},
     h(ApiClient,{header,rows:[multi],selected:rowKey(multi),initialPort:"19090"})));
@@ -229,7 +237,7 @@ test("Overview renders demo, empty, refreshing, stale and cleared states", async
   assert.match(system, /8h 47m/);
   assert.equal(system.match(/<dt>/g).length,10);
   const { EnginePicker } = await vite.ssrLoadModule("/src/screens/EnginePicker.tsx");
-  assert.match(renderToStaticMarkup(h(EnginePicker)), /Connect an engine/);
+  assert.match(renderToStaticMarkup(h(EnginePicker)), /Connect an engine.*StackLab Engine.*Local Docker/s);
   assert.doesNotMatch(app, /Preview only/);
 
   const normal = show();
@@ -240,7 +248,7 @@ test("Overview renders demo, empty, refreshing, stale and cleared states", async
   assert.match(show({ header: { server, busy: true } }), /Refreshing overview/);
   assert.match(show({ header: { server: "", busy: false } }), /Stale snapshot/);
   const empty = show({ rows: [] });
-  for (const label of ["Docker resources", "Network activity", "View Docker networks", "Last request", "API client locked"]) {
+  for (const label of ["Docker resources", "Network activity", "View Docker networks", "Last request"]) {
     assert.ok(empty.includes(label), label);
   }
   assert.doesNotMatch(empty, /SSH/);

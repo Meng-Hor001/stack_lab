@@ -4,14 +4,15 @@ import {demoHistory} from "../demo/requests";
 import {commandError} from "../ipc/errors";
 import type {HistoryAction,HistoryEntry} from "../domain/requests";
 
-type History = {enabled:boolean;entries:HistoryEntry[]};
+export type WorkflowRun = {at:number;container:string;engine:string;report:{passed:boolean;started:boolean;steps:{index:number;expected:number;actual:number;ms:number;passed:boolean}[]}};
+type History = {timelines:import("../domain/requests").SavedEvents[];workflows:WorkflowRun[];enabled:boolean;entries:HistoryEntry[]};
 // Without the desktop store, keep one in-memory history so every screen sees the same entries.
-let memory:History = {enabled:true,entries:demo ? demoHistory() : []};
+let memory:History = {timelines:[],workflows:[],enabled:true,entries:demo ? demoHistory() : []};
 const listeners = new Set<(value:History)=>void>();
 const saved = new Event("stacklab-history");
 
 export function useRequestHistory(workspace?:string) {
-  const [history,set] = useState<History>(desktop ? {enabled:true,entries:[]} : memory);
+  const [history,set] = useState<History>(desktop ? {timelines:[],workflows:[],enabled:true,entries:[]} : memory);
   const [error,fail] = useState("");
   const queue = useRef(Promise.resolve());
   function apply(action:HistoryAction) {
@@ -24,7 +25,7 @@ export function useRequestHistory(workspace?:string) {
       return;
     }
     if (!workspace) return;
-    queue.current = queue.current.then(async () => {
+    return queue.current = queue.current.then(async () => {
       const next = await requestHistory(workspace,action);
       set(next);
       fail("");

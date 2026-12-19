@@ -16,9 +16,9 @@ const tabs = ["Params", "Headers", "Auth", "Body"] as const;
 const hints = { Params:"Parameters are appended to the URL", Headers:"Request headers", Auth:"Scope: this request", Body:"Sent as plain text" };
 
 /** Quick request to a published port, with the container's latest log lines beside the response. */
-export function RequestDock({ row, rows, port, close, openClient, openLogs, start }: {
+export function RequestDock({ row, rows, port, close, openLogs, start }: {
   row: Container; rows: Container[]; port: string; close: () => void;
-  openClient: () => void; openLogs: () => void; start: () => void;
+  openLogs: () => void; start: () => void;
 }) {
   const { current } = useWorkspaces();
   const { apply } = useRequestHistory(current?.id);
@@ -78,8 +78,6 @@ export function RequestDock({ row, rows, port, close, openClient, openLogs, star
     <div className="dock-head">
       <h2>Request</h2><code>{row.name}</code><div className="spacer"/>
       <button className="btn ghost" aria-expanded={details} onClick={() => show(!details)}>{details ? "Hide" : "Show"} request details</button>
-      <button className="btn" disabled title="API client is locked" onClick={openClient}>
-        <Icon name="lock" size={14}/>API client locked</button>
       <button className="icon-btn" aria-label="Close request" onClick={close}><Icon name="close" size={16}/></button>
     </div>
     <form className="request-line" onSubmit={e => { e.preventDefault(); void send(); }}>

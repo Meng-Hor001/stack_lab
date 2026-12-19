@@ -1,4 +1,4 @@
-// One opt-in Caddy child. Every proxied request must pass a live identity check.
+// Each opt-in route has an independent Caddy child. Every proxied request must pass a live identity check.
 use crate::domain::{requests::Link, Result, BUSY};
 use std::{
     io::{Read, Write},
@@ -29,7 +29,7 @@ impl Route {
             || !name
                 .bytes()
                 .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
-            || !matches!(self.port, 8443 | 443)
+            || !matches!(self.port, 8443..=8450 | 443)
             || !self.link.port.local_tcp()
             || self.link.port.host == self.port.to_string()
         {
@@ -41,7 +41,7 @@ impl Route {
         ))
     }
 }
-fn config(host: &str, port: u16, upstream: &str, guard: u16) -> String {
+fn config(host: &str, port: u16, upstream: &str, guard: u16, challenge: &str) -> String {
     format!(
         r#"{{
     admin off
@@ -58,6 +58,7 @@ https://{host}:{port} {{
     bind 127.0.0.1
     tls internal
     route {{
+        respond /.stacklab-ready-{challenge} "{challenge}" 200
         forward_auth 127.0.0.1:{guard} {{
             uri /check
             header_up -Authorization
@@ -68,6 +69,51 @@ https://{host}:{port} {{
 }}
 "#
     )
+}
+
+// Test SNI, hostname and the local CA without sending a request to the workload.
+fn tls_ready(dir: &Path, host: &str, port: u16, challenge: &str) -> Result<bool> {
+    let root = dir.join("data/pki/authorities/local/root.crt");
+    if !root.is_file() {
+        return Ok(false);
+    }
+    let mut curl = Command::new(if cfg!(windows) {
+        "curl.exe"
+    } else {
+        "/usr/bin/curl"
+    });
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        curl.creation_flags(0x08000000);
+    }
+    curl.args([
+        "-q",
+        "--silent",
+        "--fail",
+        "--noproxy",
+        "*",
+        "--proto",
+        "=https",
+        "--max-time",
+        "2",
+        "--max-filesize",
+        "128",
+        "--resolve",
+        &format!("{host}:{port}:127.0.0.1"),
+    ]);
+    if cfg!(windows) {
+        curl.arg("--ssl-no-revoke");
+    }
+    let result = curl
+        .arg("--cacert")
+        .arg(root)
+        .arg(format!("https://{host}:{port}/.stacklab-ready-{challenge}"))
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .map_err(|_| "Install curl to verify local HTTPS.")?;
+    Ok(result.status.success() && result.stdout == challenge.as_bytes())
 }
 
 struct Active {
@@ -83,22 +129,22 @@ impl Drop for Active {
     }
 }
 #[derive(Default, Clone)]
-pub struct Proxy(Arc<Mutex<Option<Active>>>);
+pub struct Proxy(Arc<Mutex<Vec<Active>>>);
 impl Proxy {
     pub fn stop(&self) {
         if let Ok(mut state) = self.0.lock() {
-            state.take();
+            state.clear();
         }
     }
-    pub fn status(&self) -> Result<Option<String>> {
+    pub fn status(&self) -> Result<Vec<String>> {
         let mut state = self.0.lock().map_err(|_| BUSY)?;
-        if let Some(r) = state.as_mut() {
-            if matches!(r.child.try_wait(), Ok(None)) {
-                return Ok(Some(r.url.clone()));
-            }
-            state.take();
-        }
-        Ok(None)
+        state.retain_mut(|r| matches!(r.child.try_wait(), Ok(None)));
+        Ok(state.iter().map(|r| r.url.clone()).collect())
+    }
+
+    pub fn remove(&self, url: &str) -> Result<()> {
+        self.0.lock().map_err(|_| BUSY)?.retain(|r| r.url != url);
+        Ok(())
     }
     pub fn start(
         &self,
@@ -108,8 +154,12 @@ impl Proxy {
     ) -> Result<String> {
         let (host, upstream) = route.address()?;
         let mut state = self.0.try_lock().map_err(|_| BUSY)?;
-        if state.is_some() {
-            return Err("Disable the active route first.".into());
+        state.retain_mut(|r| matches!(r.child.try_wait(), Ok(None)));
+        if state.iter().any(|r| {
+            r.url.ends_with(&format!(":{}", route.port))
+                || r.url.starts_with(&format!("https://{host}:"))
+        }) {
+            return Err("Choose a different HTTPS port and hostname for each route.".into());
         }
         if !host.ends_with(".localhost") {
             return Err("Local HTTPS hostnames must use the reserved .localhost domain.".into());
@@ -189,6 +239,7 @@ impl Proxy {
             .stderr(stderr)
             .spawn()
             .map_err(|_| "Cannot start Caddy.")?;
+        let challenge = uuid::Uuid::new_v4().simple().to_string();
         let mut active = Active {
             child,
             url: url.clone(),
@@ -199,28 +250,24 @@ impl Proxy {
             .stdin
             .take()
             .ok_or(BUSY)?
-            .write_all(config(&host, route.port, &upstream, guard).as_bytes())
+            .write_all(config(&host, route.port, &upstream, guard, &challenge).as_bytes())
             .map_err(|_| "Caddy rejected the route.")?;
         let start = Instant::now();
         loop {
             if !matches!(active.child.try_wait(), Ok(None))
-                || start.elapsed() > Duration::from_secs(5)
+                || start.elapsed() > Duration::from_secs(12)
             {
                 return Err(
-                    "Caddy startup failed. Check the installed version, storage and port.".into(),
+                    "Local HTTPS verification failed. Check Caddy, the port and local certificate storage.".into(),
                 );
             }
-            if std::net::TcpStream::connect_timeout(
-                &([127, 0, 0, 1], route.port).into(),
-                Duration::from_millis(100),
-            )
-            .is_ok()
-            {
+            if tls_ready(dir, &host, route.port, &challenge)? {
+                check()?;
                 break;
             }
-            thread::sleep(Duration::from_millis(50));
+            thread::sleep(Duration::from_millis(200));
         }
-        *state = Some(active);
+        state.push(active);
         let slot = self.clone();
         thread::spawn(move || {
             let mut last = Instant::now();
@@ -232,7 +279,7 @@ impl Proxy {
                         }
                     }
                     last = Instant::now();
-                    if slot.status().ok().flatten().is_none() {
+                    if slot.status().is_err() || stop.load(Ordering::Acquire) {
                         break;
                     }
                 }
@@ -273,9 +320,7 @@ impl Proxy {
                 }
             }
             if let Ok(mut active) = slot.0.lock() {
-                if active.as_ref().is_some_and(|r| Arc::ptr_eq(&r.stop, &stop)) {
-                    active.take();
-                }
+                active.retain(|r| !Arc::ptr_eq(&r.stop, &stop));
             }
         });
         Ok(url)
@@ -286,8 +331,9 @@ impl Proxy {
 fn only_local_routes() {
     let mut route:Route=serde_json::from_value(serde_json::json!({"label":"orders","port":8443,"link":{"engine":"local","server":"test","generation":"test","container":"test","port":{"ip":"127.0.0.1","host":"18080","target":"8000/tcp"}}})).unwrap();
     let (host, upstream) = route.address().unwrap();
-    let file = config(&host, 8443, &upstream, 12345);
+    let file = config(&host, 8443, &upstream, 12345, "probe");
     for required in [
+        "respond /.stacklab-ready-probe \"probe\" 200",
         "admin off",
         "bind 127.0.0.1",
         "skip_install_trust",
@@ -339,7 +385,7 @@ fn live_route_trust_conflict_and_cleanup() -> Result<()> {
     let upstream_stop = Arc::new(AtomicBool::new(false));
     let stop_server = upstream_stop.clone();
     let server = thread::spawn(move || {
-        let deadline = Instant::now() + Duration::from_secs(15);
+        let deadline = Instant::now() + Duration::from_secs(60);
         while !stop_server.load(Ordering::Acquire) && Instant::now() < deadline {
             match upstream.accept() {
                 Ok((mut stream, _)) => {
@@ -465,10 +511,10 @@ fn live_route_trust_conflict_and_cleanup() -> Result<()> {
         "A stale route must reject proxy requests."
     );
     let shutdown_start = Instant::now();
-    while proxy.status()?.is_some() && shutdown_start.elapsed() < Duration::from_secs(5) {
+    while !proxy.status()?.is_empty() && shutdown_start.elapsed() < Duration::from_secs(5) {
         thread::sleep(Duration::from_millis(50));
     }
-    assert!(proxy.status()?.is_none(), "A stale route must shut down.");
+    assert!(proxy.status()?.is_empty(), "A stale route must shut down.");
 
     allowed.store(true, Ordering::Release);
     let restart_port = [8443, 443]
@@ -486,9 +532,19 @@ fn live_route_trust_conflict_and_cleanup() -> Result<()> {
             "port":{"ip":"127.0.0.1","host":upstream_port.to_string(),"target":"8000/tcp"}}
     }))
     .map_err(|error| error.to_string())?;
-    proxy.start(&dir, route, || Ok(()))?;
+    let first = proxy.start(&dir, route, || Ok(()))?;
+    let second: Route = serde_json::from_value(serde_json::json!({
+        "label":"another","port":8444,
+        "link":{"engine":"local","server":"test","generation":"test","container":"test",
+            "port":{"ip":"127.0.0.1","host":upstream_port.to_string(),"target":"8000/tcp"}}
+    }))
+    .map_err(|e| e.to_string())?;
+    let other = proxy.start(&dir, second, || Ok(()))?;
+    assert_eq!(proxy.status()?.len(), 2);
+    proxy.remove(&other)?;
+    assert_eq!(proxy.status()?, vec![first]);
     proxy.stop();
-    assert!(proxy.status()?.is_none());
+    assert!(proxy.status()?.is_empty());
     let address = std::net::SocketAddr::from(([127, 0, 0, 1], restart_port));
     let deadline = Instant::now() + Duration::from_secs(5);
     while std::net::TcpStream::connect_timeout(&address, Duration::from_millis(100)).is_ok()
@@ -542,6 +598,7 @@ fn caddy_adapter() {
                 8443,
                 "http://127.0.0.1:18080",
                 18081,
+                "probe",
             )
             .as_bytes(),
         )

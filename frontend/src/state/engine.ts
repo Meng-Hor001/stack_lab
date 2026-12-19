@@ -3,6 +3,7 @@ import type { EngineReport } from "../domain/containers";
 export const engines = {
   native: "StackLab Engine",
   local: "Local Docker",
+  podman: "Rootless Podman",
   rootless: "Rootless Docker",
   stacklab: "Private Docker",
 };

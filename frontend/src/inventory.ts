@@ -55,6 +55,6 @@ export async function allContainers(): Promise<Fleet> {
     const snapshot = await inventory();
     return { rows: snapshot.rows, failures: [], sources: [{ ...snapshot, label: engineLabel, engine }] };
   }
-  return collect(multiRuntime ? ["native", "local", "rootless", "stacklab"] : [engine],
+  return collect(multiRuntime ? ["native", "local", "rootless", "stacklab", "podman"] : [engine],
     engines, target => runtimeClient(target).inventory());
 }

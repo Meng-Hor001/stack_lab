@@ -37,14 +37,16 @@ impl Engine {
     fn endpoint(self, runtime: Option<&str>) -> Result<String> {
         let path = match self {
             Self::Local => "/var/run/docker.sock".to_owned(),
-            Self::Rootless | Self::Stacklab | Self::Native => {
+            Self::Rootless | Self::Stacklab | Self::Native | Self::Podman => {
                 let dir = runtime
                     .filter(|d| Path::new(d).is_absolute())
                     .ok_or("A Linux user runtime directory is required.")?;
                 if self == Self::Native {
                     return Ok(stacklab_engine::endpoint(dir));
                 }
-                let suffix = if self == Self::Stacklab {
+                let suffix = if self == Self::Podman {
+                    "podman/podman.sock"
+                } else if self == Self::Stacklab {
                     "stacklab-engine/docker.sock"
                 } else {
                     "docker.sock"
@@ -310,6 +312,12 @@ mod tests {
             Engine::Native.endpoint(dir).unwrap(),
             "unix:///run/user/123/stacklab-runtime/docker.sock"
         );
+        assert_eq!(
+            Engine::Podman.endpoint(dir).unwrap(),
+            "unix:///run/user/123/podman/podman.sock"
+        );
+        assert!(Engine::Podman.endpoint(None).is_err());
+        assert!(Engine::Podman.endpoint(Some("relative")).is_err());
         assert!(Engine::Native.endpoint(None).is_err());
         assert!(Engine::Stacklab.endpoint(None).is_err());
         assert!(Engine::Rootless.endpoint(Some("relative")).is_err());

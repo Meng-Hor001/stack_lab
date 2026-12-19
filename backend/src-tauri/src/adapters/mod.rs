@@ -346,7 +346,7 @@ impl Docker {
             return self.control(edit, confirm, check);
         }
         self.check_affinity(&edit.changes)?;
-        let flags = edit.changes.flags(matches!(self.engine, Engine::Native))?;
+        let flags = edit.changes.flags(self.engine.is_podman())?;
         if flags.is_empty() {
             return Err("Choose at least one change.".into());
         }
@@ -530,6 +530,7 @@ mod live {
     fn container_lifecycle() -> Result<()> {
         let engine = match std::env::var("STACKLAB_TEST_ENGINE").as_deref() {
             Ok("local") => Engine::Local,
+            Ok("podman") => Engine::Podman,
             Ok("native") => Engine::Native,
             _ => return Err("Select local or native with STACKLAB_TEST_ENGINE.".into()),
         };
@@ -594,6 +595,7 @@ fn timed_out_command_reports_uncertain_result() {
 #[ignore = "Requires disposable Alpine and STACKLAB_TEST_ENGINE"]
 fn live_limits() -> Result<()> {
     let engine = match std::env::var("STACKLAB_TEST_ENGINE").as_deref() {
+        Ok("podman") => Engine::Podman,
         Ok("native") => Engine::Native,
         Ok("local") => Engine::Local,
         _ => return Err("Choose native or local.".into()),
@@ -748,7 +750,7 @@ fn live_limits() -> Result<()> {
         if docker.configure(&edit, |_| true).is_ok() {
             return Err("Stale settings were accepted.".into());
         }
-        if matches!(engine, Engine::Native) {
+        if engine.is_podman() {
             let actual = run(
                 &docker.socket,
                 &[

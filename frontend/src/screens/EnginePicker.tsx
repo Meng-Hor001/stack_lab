@@ -1,20 +1,23 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "../components/Icon";
-import { demo, installed, switchDemo, dockerDesktop, firstLaunch, engines, engineState, inspectEngine, installRuntime, manageStacklab, selectEngine, type EngineReport } from "../inventory";
+import { demo, installed, switchDemo, dockerDesktop, engine, engines, engineState, inspectEngine, installRuntime, manageStacklab, selectEngine, type EngineReport } from "../inventory";
 import { commandError } from "../ipc/errors";
 import "./EngineCenter.css";
 
 const profiles = [
   ["native", "Managed rootless engine"],
+  ["podman", "Existing user socket"],
+  ["rootless", "User Docker socket"],
+  ["stacklab", "Private Docker service"],
   ["local", dockerDesktop ? "Docker Desktop" : "Local Unix socket"],
 ] as const;
 const options = dockerDesktop ? profiles.filter(([key]) => key === "local") :
-  firstLaunch ? profiles.filter(([key]) => key === "native") : profiles;
+  profiles;
 type Choice = typeof profiles[number][0];
 
 /** First launch, or a lost connection when `lost` holds the time of the last good snapshot. */
 export function EnginePicker({ lost, reconnect, dismiss }: { lost?: string; reconnect?: () => void; dismiss?: () => void }) {
-  const [selected, choose] = useState<Choice>(dockerDesktop ? "local" : "native");
+  const [selected, choose] = useState<Choice>(engine);
   const [reports, update] = useState<Partial<Record<Choice, EngineReport | null>>>({});
   const [canceled, cancel] = useState(false);
   const [setupProgress, setSetupProgress] = useState("");
@@ -38,7 +41,7 @@ export function EnginePicker({ lost, reconnect, dismiss }: { lost?: string; reco
   const setup = selected === "native" && !state?.reachable;
   const title = lost ? "Reconnect to " + engines[selected] : "Connect an engine";
   async function continueWithEngine() {
-    if (lost && reconnect) { reconnect(); return; }
+    if (lost && selected === engine && reconnect) { reconnect(); return; }
     if (selected !== "native" || !setup) { selectEngine(selected); return; }
     setSetupError("");
     setSetupProgress("Preparing StackLab Engine…");
@@ -70,7 +73,7 @@ export function EnginePicker({ lost, reconnect, dismiss }: { lost?: string; reco
       <span className="subtitle">{lost ? "Connection lost" : "Choose a profile to inspect containers and test their APIs"}</span></div>
     <section className="connect-profiles" aria-label="Engine profiles">
       <h2>Profiles</h2>
-      {options.map(([key, description]) => <button key={key} className="connect-profile" aria-pressed={selected === key} onClick={() => choose(key)}>
+      {options.map(([key, description]) => <button key={key} className="connect-profile" aria-pressed={selected === key} disabled={!!setupProgress} onClick={() => { setSetupError(""); choose(key); }}>
         <Icon name="server" size={20}/><span><b>{engines[key]}</b><small>{description}</small></span></button>)}
       {!demo && <><h3>No engine running?</h3>
         <p>The demo uses sample containers, isolated from your engines.</p>
@@ -95,7 +98,7 @@ export function EnginePicker({ lost, reconnect, dismiss }: { lost?: string; reco
         </div>
         <div>
           <button className="btn primary" disabled={checking || !!setupProgress} onClick={() => void continueWithEngine()}>
-            {lost ? "Reconnect" : setup && report !== undefined ? "Set up StackLab Engine" : "Connect"}</button>
+            {lost && selected === engine ? "Reconnect" : setup && report !== undefined ? "Set up StackLab Engine" : "Connect"}</button>
           <button className="btn" disabled={!!setupProgress} onClick={() => retry(n => n + 1)}>Retry</button>
           <button className="btn ghost" disabled={!!setupProgress || (!checking && !dismiss)} onClick={() => { revision.current++; if (dismiss) dismiss(); else cancel(true); }}>Cancel</button>
         </div>

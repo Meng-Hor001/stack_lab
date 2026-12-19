@@ -142,6 +142,7 @@ jobs:
           dpkg-deb -x "${deb[0]}" "$RUNNER_TEMP/stacklab-deb"
           desktop-file-validate "$RUNNER_TEMP/stacklab-deb/usr/share/applications/StackLab.desktop"
           test -x "$RUNNER_TEMP/stacklab-deb/usr/bin/stacklab"
+          bash scripts/check-workflow-cli.sh "$RUNNER_TEMP/stacklab-deb/usr/bin/stacklab"
           bash scripts/package-arch.sh --container
       - uses: actions/upload-artifact@v4
         if: runner.os == 'Linux'
@@ -177,9 +178,14 @@ jobs:
           pnpm audit --audit-level high
           cargo install cargo-audit --locked
           cargo audit
+  container-checks:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/Main' && startsWith(github.event.head_commit.message, 'Release StackLab v')
+    uses: ./.github/workflows/container-verification.yml
+    with:
+      log_stress: true
   release:
     name: Publish verified desktop installers
-    needs: [macos, desktop, dependencies]
+    needs: [macos, desktop, dependencies, container-checks]
     if: github.event_name == 'push' && github.ref == 'refs/heads/Main' && startsWith(github.event.head_commit.message, 'Release StackLab v')
     permissions:
       contents: write

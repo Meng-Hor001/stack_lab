@@ -290,14 +290,32 @@ pub async fn run_workflow(
     id: String,
     generation: String,
     document: String,
-) -> Reply<crate::application::workflow::Report> {
+) -> Reply<serde_json::Value> {
     work(move || {
-        crate::application::workflow::run(
+        use crate::{adapters::sqlite::Sqlite, domain::workspace::Store};
+        let path = app
+            .path()
+            .app_data_dir()
+            .map_err(|_| "Workspace unavailable.")?
+            .join("workspaces.sqlite3");
+        let workspace = Sqlite::begin(&path)?.finish()?.active;
+        let report = crate::application::workflow::run(
             &app.state::<Session>(),
             &document,
             Some((engine, &id, &generation)),
             |message| confirm(&app, "Run local workflow", message),
-        )
+        )?;
+        let saved =
+            Sqlite::begin(&path).and_then(|db| db.save_run(&workspace, &id, engine, &report));
+        let mut value =
+            serde_json::to_value(report).map_err(|_| "Cannot serialize workflow result.")?;
+        value["history"] = match saved {
+            Ok(true) => "saved",
+            Ok(false) => "disabled",
+            Err(_) => "unavailable",
+        }
+        .into();
+        Ok(value)
     })
     .await
 }
@@ -307,11 +325,22 @@ pub async fn local_https(
     app: AppHandle,
     action: String,
     route: Option<crate::adapters::https::Route>,
-) -> Reply<Option<String>> {
+) -> Reply<Vec<String>> {
     work(move||{
         let proxy=app.state::<crate::adapters::https::Proxy>().inner().clone();
         match action.as_str(){
-            "stop"=>{proxy.stop();Ok(None)}
+            "stop"=>{proxy.stop();Ok(vec![])}
+            "export_ca"=>{
+                let root=app.path().app_local_data_dir().map_err(|_|"Local storage unavailable.")?.join("local-https/data/pki/authorities/local/root.crt");
+                let pem=std::fs::read_to_string(root).map_err(|_|"Enable HTTPS first and wait for Caddy to issue its root certificate.")?;
+                let body=pem.trim().strip_prefix("-----BEGIN CERTIFICATE-----").and_then(|s| s.strip_suffix("-----END CERTIFICATE-----")).ok_or("Invalid root certificate.")?;
+                if body.is_empty() || body.len()>32768 || !body.bytes().all(|c| c.is_ascii_alphanumeric() || b"+/=\r\n".contains(&c)) { return Err("Invalid certificate data.".into()); }
+                let file=app.dialog().file().set_file_name("stacklab-root.crt").blocking_save_file().ok_or(CANCELLED)?.into_path().map_err(|_|"Choose a local file.")?;
+                use std::io::Write;
+                std::fs::OpenOptions::new().write(true).create_new(true).open(file).and_then(|mut f|f.write_all(pem.as_bytes())).map_err(|_|"Choose a new writable certificate file.")?;
+                proxy.status()
+            }
+            _ if action.starts_with("remove:https://")=>{proxy.remove(&action[7..])?;proxy.status()}
             "status"=>proxy.status(),
             "start"=>{
                 let route=route.ok_or("Choose a route.")?;
@@ -320,7 +349,7 @@ pub async fn local_https(
                 if !confirm(&app,"Enable local HTTPS",format!("https://{host}:{} → {upstream}\nContainer {} on {}\nRun Caddy on loopback with a local certificate authority? No trust entries will be installed. Only trust the CA manually if you understand that it can sign other domains.",route.port,route.link.container,route.link.engine.label())){return Err(CANCELLED.into());}
                 let dir=app.path().app_local_data_dir().map_err(|_|"Local storage unavailable.")?.join("local-https");
                 let link=crate::domain::requests::Link{engine:route.link.engine,server:route.link.server.clone(),generation:route.link.generation.clone(),container:route.link.container.clone(),port:Port{host:route.link.port.host.clone(),ip:route.link.port.ip.clone(),target:route.link.port.target.clone()}};
-                proxy.start(&dir,route,move||app.state::<Session>().verify_link(&link,&upstream)).map(Some)
+                proxy.start(&dir,route,move||app.state::<Session>().verify_link(&link,&upstream))?;proxy.status()
             }
             _=>Err("Invalid route action.".into())
         }

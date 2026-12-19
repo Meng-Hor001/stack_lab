@@ -3,7 +3,7 @@
 StackLab is a desktop application for managing local containers. It uses Rust,
 Tauri and React. The working tree opens Containers on the selected runtime. Multi-runtime inventory is optional on Linux.
 
-See [local tools and limitations](docs/local-tools.md) for Compose, HTTPS, Bruno exchange, workflows and diagnostics. These changes are unreleased.
+See [local tools and limitations](docs/local-tools.md) for Compose, HTTPS, workflows and diagnostics. See the [1.0.0 release notes](docs/releases/v1.0.0.md) for installation and platform limitations.
 
 ## Install or remove StackLab
 
@@ -13,8 +13,8 @@ on Linux, `shasum -a 256` on macOS or `Get-FileHash` in PowerShell.
 
 | Platform | Install | Remove |
 | --- | --- | --- |
-| Arch Linux x86-64 | `sudo pacman -U ./stacklab-0.1.10-1-x86_64.pkg.tar.zst` | `sudo pacman -R stacklab` |
-| Ubuntu x86-64 | `sudo apt install ./StackLab_0.1.10_amd64.deb` | `sudo apt remove stack-lab` |
+| Arch Linux x86-64 | `sudo pacman -U ./stacklab-1.0.0-1-x86_64.pkg.tar.zst` | `sudo pacman -R stacklab` |
+| Ubuntu x86-64 | `sudo apt install ./StackLab_1.0.0_amd64.deb` | `sudo apt remove stack-lab` |
 | Linux AppImage | Grant execute permission and open the file. FUSE 2 may be required. | Delete the AppImage |
 | Windows x64 | Run the unsigned setup executable | Settings → Apps → Installed apps → StackLab → Uninstall |
 | macOS | Drag StackLab from the DMG to Applications. This build is ad hoc signed and may be blocked by Gatekeeper. | Move StackLab from Applications to Trash |
@@ -24,6 +24,8 @@ lifecycle actions and logs. On Windows and macOS, start Docker Desktop with Linu
 containers. Removing the desktop app leaves workspace data and independent engines intact.
 
 ## Navigation
+
+**API client** is locked in the Docker build. The lock remains visible when the sidebar is collapsed.
 
 Open **Containers** for the full list. Compose projects are grouped in it; choose **Compose** in the status menu to show only those.
 Press Ctrl+K to find containers. Use the refresh icon on the inventory page for a new snapshot.
@@ -147,7 +149,10 @@ for stopped or running container references, incomplete scans, images with
 multiple tags and volumes without a creation time. StackLab never requests
 forced removal from these pages.
 
-When multiple runtimes are connected, filter **Containers** by runtime. In a running container’s details, choose **Open in API client** beside a supported local TCP port. StackLab opens a GET draft for `http://127.0.0.1:<port>/health`. Edit the path for your service and click **Send** when ready.
+When multiple runtimes are connected, filter **Containers** by runtime. In a running container’s details, select a published local TCP port to test that container in the request dock.
+
+<details>
+<summary>Standalone API client reference (locked in this build)</summary>
 
 ### API client
 
@@ -261,7 +266,9 @@ disabled. Cancelling a request cannot undo a server-side write. Leaving this
 screen or switching workspaces clears the editor and session authentication.
 The browser demo simulates responses without network traffic.
 
-Only StackLab Engine, Local Docker, Rootless Docker and Private Docker are
+</details>
+
+StackLab Engine, Local Docker, Rootless Docker, Rootless Podman and Private Docker are
 supported on Linux. Redirects into unsupported runtime sockets are rejected.
 Removing a runtime profile from the app does not uninstall system services.
 

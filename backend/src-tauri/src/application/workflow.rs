@@ -34,13 +34,13 @@ struct Workflow {
     wait_ms: u64,
     checks: Vec<Check>,
 }
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize, Clone)]
 pub struct Report {
     pub passed: bool,
     started: bool,
     steps: Vec<Step>,
 }
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize, Clone)]
 struct Step {
     index: usize,
     expected: u16,

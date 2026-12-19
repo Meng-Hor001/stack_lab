@@ -28,7 +28,7 @@ function Section({ title, hint, children }: { title: string; hint: string; child
 
 export function Settings({ header, containers, rows=[] }: { header: Session; containers: number; rows?:import("../inventory").Container[] }) {
   const { current } = useWorkspaces();
-  const { enabled, entries, error, apply } = useRequestHistory(current?.id);
+  const { enabled, entries, workflows, timelines, error, apply } = useRequestHistory(current?.id);
   const [store, setStore] = useState<Store>(sessionOnly() ? "session" : desktop ? "checking" : "locked");
   const [problem, report] = useState("");
   const [dialog, open] = useState<"diagnostics" | "history" | null>(null);
@@ -78,13 +78,19 @@ export function Settings({ header, containers, rows=[] }: { header: Session; con
         </div>
         <button className="btn" onClick={() => open("diagnostics")}>Preview diagnostics</button>
       </Section>
-      <Section title="Request history" hint="Saved entries show method, sanitized route, time and outcome.">
+      <Section title="Request history" hint="Keep up to 100 requests and 50 workflow reports in this workspace.">
         <div className="settings-card">
           <div><strong>{enabled ? "History enabled" : "History disabled"}</strong>
-            <small>{error || "Keeps the latest 100 entries in this workspace"}</small></div>
+            <small>{error || `${entries.length} requests · ${workflows.length} reports · ${timelines.length} saved timelines`}</small></div>
           <button className="switch" role="switch" aria-checked={enabled} aria-label="Keep request history" onClick={() => apply({ kind: "enable", enabled: !enabled })}/>
         </div>
-        <button className="btn danger" disabled={!entries.length} onClick={() => open("history")}>Clear history</button>
+        {!!workflows.length && <details><summary>Workflow reports ({workflows.length})</summary>
+          {workflows.map(({at,container,engine,report},i)=><details key={i}>
+            <summary>{new Date(at*1000).toLocaleString()} · {engine} · {container.slice(0,12)} · {report.passed?"Passed":"Failed"}</summary>
+            {report.steps.map(s=><p key={s.index}>{s.index}. HTTP {s.actual} · expected {s.expected} · {s.ms} ms</p>)}
+          </details>)}
+        </details>}
+        <button className="btn danger" disabled={!entries.length && !workflows.length && !timelines.length} onClick={() => open("history")}>Clear history</button>
       </Section>
       <Section title="Workspace" hint="Collections, environments and history belong to the active workspace.">
         <div className="settings-engine"><WorkspacePicker/>
@@ -98,7 +104,7 @@ export function Settings({ header, containers, rows=[] }: { header: Session; con
         open(null);
       }}><pre className="settings-preview">{diagnostics}</pre></ConfirmDialog>
     <ConfirmDialog open={dialog === "history"} danger title="Clear request history" confirm="Clear history"
-      description="Remove the sanitized request history. Saved templates stay available." onClose={() => open(null)} onConfirm={() => {
+      description="Remove sanitized requests, workflow reports and saved lifecycle events. Saved templates stay available." onClose={() => open(null)} onConfirm={() => {
         apply({ kind: "clear" });
         open(null);
         notify({ title: "Request history cleared", detail: "Saved templates are still available" });

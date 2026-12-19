@@ -82,14 +82,18 @@ function RuntimeSummary({ info }: { info: Navigation }) {
 export function Sidebar({ page, navigate }: { page: Page; navigate: (page: Page) => void }) {
   const info = useContext(NavigationContext);
   function item(n: Page) {
+    if (n === "API client") return <button key={n} className="side-link" disabled
+      aria-label={n} title="API client is locked" aria-description="Locked in this Docker build">
+      <Icon name="api" size={18}/>
+      <span className="side-label">{n}</span>
+      <Icon name="lock" size={15} className="side-lock"/>
+    </button>;
     const count = info?.counts[n];
-    const locked = n === "API client";
-    return <button key={n} className="side-link" disabled={locked}
-      aria-label={n} title={locked ? "API client is locked" : n}
-      aria-current={!locked && page === n ? "page" : undefined} onClick={() => navigate(n)}>
+    return <button key={n} className="side-link"
+      aria-label={n} title={n}
+      aria-current={page === n ? "page" : undefined} onClick={() => navigate(n)}>
       <Icon name={glyph[n]} size={18}/>
       <span className="side-label">{n}</span>
-      {locked && <Icon name="lock" size={14} className="side-lock"/>}
       {count != null && <small>{count}</small>}
     </button>;
   }

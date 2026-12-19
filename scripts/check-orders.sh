@@ -2,9 +2,10 @@
 # Run with an already built image and an explicit local daemon socket.
 set -euo pipefail
 case "${STACKLAB_TEST_ENGINE:-}" in
+  podman) socket="unix://${XDG_RUNTIME_DIR:?}/podman/podman.sock" ;;
   native) socket="unix://${XDG_RUNTIME_DIR:?}/stacklab-runtime/docker.sock" ;;
   local) socket="unix:///var/run/docker.sock" ;;
-  *) echo 'Set STACKLAB_TEST_ENGINE to local or native.' >&2; exit 2 ;;
+  *) echo 'Set STACKLAB_TEST_ENGINE to local, podman or native.' >&2; exit 2 ;;
 esac
 image=${1:?Pass the built orders image}
 run="stacklab-orders-$(date +%s)-$$"

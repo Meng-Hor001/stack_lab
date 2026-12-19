@@ -27,4 +27,6 @@ cp downloads/StackLab-dependencies/stacklab.cdx.json "$out/StackLab-$version.cdx
 if [[ ${2:-} == --check ]]; then exit 0; fi
 tag="v$version"
 git push origin "HEAD:refs/tags/$tag"
-gh release create "$tag" --verify-tag --title "StackLab $tag" --notes-file "$notes" "$out"/*
+flags=()
+if [[ $version == 0.9.* ]]; then flags+=(--prerelease --latest=false); fi
+gh release create "$tag" "${flags[@]}" --verify-tag --title "StackLab $tag" --notes-file "$notes" "$out"/*

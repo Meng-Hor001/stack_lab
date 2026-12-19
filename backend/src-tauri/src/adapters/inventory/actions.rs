@@ -379,6 +379,7 @@ mod tests {
     #[ignore = "requires the selected runtime, creates only temporary empty resources"]
     fn temporary_resources() -> Result<()> {
         let engine = match std::env::var("STACKLAB_TEST_ENGINE").as_deref() {
+            Ok("podman") => Engine::Podman,
             Ok("native") => Engine::Native,
             Ok("local") => Engine::Local,
             _ => return Err("Select a test runtime.".into()),
@@ -470,6 +471,7 @@ fn membership_and_tag_previews_require_current_resources() {
 fn live_management() -> Result<()> {
     use crate::domain::{engine::Engine, CopySource, Draft};
     let engine = match std::env::var("STACKLAB_TEST_ENGINE").as_deref() {
+        Ok("podman") => Engine::Podman,
         Ok("native") => Engine::Native,
         Ok("local") => Engine::Local,
         _ => return Err("Choose test engine.".into()),

@@ -9,7 +9,7 @@ import { Select } from "./Select";
 const identity = (s: Runtime) => JSON.stringify([s.engine,s.server,s.connection?.generation]);
 
 export function ComposeProject({state}:{state: ReturnType<typeof useInventory>}) {
-  const choices = state.sources.filter(s=>s.engine !== "native" && s.connection?.generation);
+  const choices = state.sources.filter(s=>s.connection?.generation);
   const [selected,select] = useState<string>();
   const [up,start] = useState(true);
   const [pending,wait] = useState(false);
@@ -38,7 +38,7 @@ export function ComposeProject({state}:{state: ReturnType<typeof useInventory>})
   }
   return <>
     <button className="btn" disabled={state.busy || !choices.length}
-      title={choices.length ? "Manage a Docker Compose project" : "Connect a Docker runtime to use Compose"}
+      title={choices.length ? "Manage a Docker Compose project" : "Connect a local runtime to use Compose"}
       onClick={()=>{start(true);select(choices.length===1 ? identity(choices[0]) : "");}}>Compose</button>
     <ConfirmDialog open={selected!==undefined} title="Docker Compose" confirm="Choose YAML…"
       description="Select a trusted local file. Review the resolved services, dependencies and affected containers before confirming."
@@ -46,10 +46,11 @@ export function ComposeProject({state}:{state: ReturnType<typeof useInventory>})
       danger={!up} onClose={()=>select(undefined)} onConfirm={()=>void choose()}>
       <label>Runtime
         <Select aria-label="Compose runtime" disabled={pending} value={selected ?? ""} onChange={e=>select(e.target.value)}>
-          <option value="">Choose Docker runtime</option>
+          <option value="">Choose runtime</option>
           {choices.map(s=><option key={identity(s)} value={identity(s)}>{s.label} · {s.connection?.socket}</option>)}
         </Select>
       </label>
+      {(source?.engine==="podman" || source?.engine==="native") && <p>Requires the Docker Compose plugin. StackLab checks project membership against the selected Podman socket before making changes.</p>}
       <label>Action
         <Select aria-label="Compose action" disabled={pending} value={up?"up":"down"} onChange={e=>start(e.target.value==="up")}>
           <option value="up">Up · start services</option>

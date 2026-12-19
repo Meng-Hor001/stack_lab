@@ -28,10 +28,6 @@ export function EmptyInventory({ busy, connected, compose, filtered, total, sour
 
   const source = sources[0];
   const images = source?.images ?? [];
-  const hint = <div className="empty-hint"><Icon name="api" size={18}/><div><strong>Test an endpoint without a container</strong>
-    <small>The API client can call any address you enter.</small></div>
-    <button className="btn" disabled title="API client is locked" onClick={() => navigate("API client")}>
-      <Icon name="lock" size={14}/>API client locked</button></div>;
   if (first && source) return <><div className="first-container">
     {images.length ? <form onSubmit={submit}>
       <h2>Create from a local image</h2><p>Choose an image already available on this engine.</p>
@@ -49,12 +45,12 @@ export function EmptyInventory({ busy, connected, compose, filtered, total, sour
       <label className="field">Local image<Select name="image" disabled><option>No local images</option></Select></label>
       <div><button className="btn primary" onClick={() => navigate("Images")}>View images</button>
         <button className="btn" onClick={() => setFirst(false)}>Cancel</button></div></div>}
-  </div>{hint}</>;
+  </div></>;
   return <>
     <PageState icon="cube" title="No containers yet" actions={<>
         <button className="btn primary" onClick={() => setFirst(true)}>Create container</button>
         <button className="btn" onClick={retry}>Refresh</button></>}>
       Create a container from a local image or start one outside StackLab and refresh.</PageState>
-    {hint}
+
   </>;
 }

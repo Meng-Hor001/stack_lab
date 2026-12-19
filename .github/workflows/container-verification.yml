@@ -1,5 +1,10 @@
 name: Container management verification
 on:
+  workflow_call:
+    inputs:
+      log_stress:
+        type: boolean
+        default: false
   push:
     branches: [Main, verify/stacklab-containers]
   workflow_dispatch:
@@ -32,7 +37,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libsqlite3-dev libdbus-1-dev
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libsqlite3-dev libdbus-1-dev podman uidmap slirp4netns
       - name: Run backend regression tests
         run: cargo test --locked --workspace
       - name: Verify Docker lifecycle and CPU affinity on a disposable Linux host
@@ -76,6 +81,11 @@ jobs:
           test "$("${engine[@]}" network ls --quiet --no-trunc | sort)" = "$networks_before"
           test "$("${engine[@]}" image ls --digests --no-trunc --format '{{.ID}} {{.Repository}}:{{.Tag}}' | sort)" = "$images_before"
           echo "Verified live Docker limits, CPU pinning to CPU $cpu, image tagging, volume and network lifecycle, membership changes, and cleanup without changing pre-existing resources." >> "$GITHUB_STEP_SUMMARY"
+      - name: Verify rootless Podman resources, terminal, Compose and requests
+        if: runner.os == 'Linux'
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: bash scripts/verify-disposable-podman.sh
       - name: Check sustained log load
         if: runner.os == 'Linux' && inputs.log_stress
         env:

@@ -59,7 +59,8 @@ export function findOffsets(text: string, query: string) {
 
 /** `path` is a template such as /orders/:id. It stays in memory and is never sent to desktop history. */
 export type HistoryEntry = Omit<Entry,"time"> & {start:number;ms:number;container?:string|null;path?:string};
-export type HistoryAction = {kind:"list"|"clear"} | {kind:"enable";enabled:boolean} | {kind:"append";entry:HistoryEntry};
+export type SavedEvents = {container:string; engine:import("./runtimes").Profile;events:import("./containers").HistoryEntry[]};
+export type HistoryAction = ({kind:"events"} & SavedEvents) | {kind:"list"|"clear"} | {kind:"enable";enabled:boolean} | {kind:"append";entry:HistoryEntry};
 
 export type Credential = {id:string; origin:string; binding:Omit<Link,"generation">|null};
 export type CredentialAction = {kind:"list"} | {kind:"remove";id:string} | {kind:"save";auth:Auth;link?:Link};

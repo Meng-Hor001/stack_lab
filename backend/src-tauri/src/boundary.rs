@@ -84,7 +84,10 @@ fn valid(command: &str, payload: &Value) -> bool {
                     )
                     .is_ok()
             }
-            Some("status" | "stop") => args["route"].is_null(),
+            Some("status" | "stop" | "export_ca") => args["route"].is_null(),
+            Some(s) if s.starts_with("remove:https://") && s.len() <= 128 => {
+                args["route"].is_null()
+            }
             _ => false,
         },
         "run_workflow" => {
@@ -151,7 +154,7 @@ fn valid(command: &str, payload: &Value) -> bool {
             args["workspace"]
                 .as_str()
                 .is_some_and(|w| !w.is_empty() && w.len() <= 128)
-                && args["action"].to_string().len() <= 4096
+                && args["action"].to_string().len() <= 8192
                 && serde_json::from_value::<crate::adapters::sqlite::history::Action>(
                     args["action"].clone(),
                 )

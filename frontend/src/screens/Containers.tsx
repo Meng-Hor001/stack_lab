@@ -32,7 +32,6 @@ import { ContainerDialog } from "../components/ContainerDialog";
 type Props = {
   links?:Omit<React.ComponentProps<typeof ResourceLinks>,"row">;
   notify?: (notice: Notice) => void;
-  openPort?: (port:string) => void;
   page: Page;
   navigate: (page: Page) => void;
   state: ReturnType<typeof useInventory>;
@@ -40,7 +39,7 @@ type Props = {
 
 const connectedSources = (sources: { images: string[] }[]) => sources.length === 1;
 
-export function Containers({ links,page, navigate, state, openPort }: Props) {
+export function Containers({ links,page, navigate, state }: Props) {
   const {
     rows, sources, server, time, stale, busy, lock, error, fail, notice, tell,
     id, select, q, search, status, filter, refresh,
@@ -426,7 +425,7 @@ export function Containers({ links,page, navigate, state, openPort }: Props) {
               <button disabled={!removable || busy} className="text-danger" onClick={() => { toggle(false); show("remove"); }}>Remove</button>
               {!removable && <p>Stop the container before removing it</p>}
             </div>}
-            <ContainerDetails openPort={openPort} row={row} busy={busy || !actionable} focus={focus} show={show} tell={tell} fail={fail}
+            <ContainerDetails row={row} busy={busy || !actionable} focus={focus} show={show} tell={tell} fail={fail}
               metrics={() => setMonitor(true)} test={test}>
               {links && !stale && <ResourceLinks row={row} {...links}/>}
             </ContainerDetails>
@@ -438,7 +437,7 @@ export function Containers({ links,page, navigate, state, openPort }: Props) {
           <Splitter side={false} size={height} onResize={resize} />
         </div>
         {docked && row ? <div className="dock-frame"><RequestDock key={row.id} row={row} rows={rows} port={request} close={() => test("")}
-          openClient={() => openPort?.(request)} openLogs={focus} start={() => show("start")}/></div> :
+          openLogs={focus} start={() => show("start")}/></div> :
         page === "Containers" && monitor && row ? <div className="dock-frame"><Monitor
             key={JSON.stringify([id, row.state, row.started, row.restarts])}
             row={row} back={() => { setMonitor(false); focus(); }} close={() => setMonitor(false)}/></div> : null}

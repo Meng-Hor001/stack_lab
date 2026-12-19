@@ -70,6 +70,15 @@ def exercise(session):
     wait("demo session", lambda: js("sessionStorage.getItem('stacklab.simulated') === 'yes'"))
     # Only the in-memory workspace renders this control. Never reset it.
     element('[aria-label="Reset demo"]')
+    for toggle in ("Collapse sidebar", "Expand sidebar"):
+        assert js("""(() => {
+            const api = document.querySelector('.side-link[aria-label="API client"]');
+            if (!api?.disabled || !api.querySelector('.side-lock')?.getClientRects().length) return false;
+            api.click();
+            return !document.querySelector('.api-client') &&
+                !!document.querySelector('.side-link[aria-label="Containers"][aria-current="page"]');
+        })()"""), "API client must stay locked in both sidebar layouts"
+        click(f'[aria-label="{toggle}"]')
     click('.inventory-row b[title="stacklab-qa-api"]')
     menu("Rename")
     wait("rename focus", lambda: js("document.activeElement.name === 'newName'"))

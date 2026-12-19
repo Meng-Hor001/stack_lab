@@ -1,6 +1,6 @@
 import type { Container, Snapshot } from "./containers.ts";
 
-export type Profile = "native" | "local" | "stacklab" | "rootless";
+export type Profile = "native" | "local" | "stacklab" | "rootless" | "podman";
 export type Runtime = Pick<Snapshot, "server" | "connection" | "images" | "images_unavailable" | "network_names"> & {
   engine: Profile;
   label: string;

@@ -10,7 +10,7 @@ import { useRequestHistory } from "./state/useRequestHistory";
 import { useWorkspaces } from "./state/Workspaces";
 import { ResourceView } from "./screens/ResourceView";
 import { About } from "./components/About";
-import { lazy, Suspense, useState, useEffect } from "react";
+import { useState, useEffect } from "react";
 import { demo, desktop, engine, resetDemo } from "./inventory";
 import { rowKey } from "./domain/runtimes";
 import type { Page } from "./domain/resources";
@@ -20,14 +20,13 @@ import { useInventory } from "./state/useInventory";
 import { Containers } from "./screens/Containers";
 import { EngineCenter } from "./screens/EngineCenter";
 
-const ApiClient = lazy(() => import("./screens/ApiClient").then(({ApiClient}) => ({default:ApiClient})));
 
 export function App() {
   const [page, setPage] = useState<Page>(() =>
     desktop && engine === "native" && window.sessionStorage.getItem("stacklab.setup") === "native"
       ? "Engine Center" : "Containers"
   );
-  const { beforeLeave, current } = useWorkspaces();
+  const { current } = useWorkspaces();
   const [sidebarPreference, setSidebarPreference] = useState<boolean | undefined>(() => {
     try {
       const mode = window.localStorage?.getItem("stacklab.sidebar");
@@ -49,7 +48,6 @@ export function App() {
   }
   const state = useInventory(page);
   const [resourceKey,focusResource]=useState("");
-  const [apiPort,setApiPort] = useState("");
   const inventory = useResourceSummary(state.sources);
   const resources = inventory?.data;
   const { metrics, history } = useOverview();
@@ -61,13 +59,10 @@ export function App() {
   useEffect(() => { if (!state.stale) setReconnecting(true); }, [state.stale]);
   async function navigate(next: Page) {
     if (next === "API client") return false;
-    if (page === "API client" && beforeLeave?.current && !await beforeLeave.current())
-      return false;
     if (desktop && page === "Engine Center" && next !== page && !["Containers","Overview"].includes(next)) void state.refresh();
     if (desktop && page === "Containers" && next === page && !state.busy) void state.refresh();
     state.toggle(false);
     state.setMonitor(false);
-    setApiPort("");
     focusResource("");
     setPage(next);
     return true;
@@ -122,8 +117,6 @@ export function App() {
           header={header} navigate={navigate} inventory={inventory} metrics={metrics} history={history} latest={entries[0]}
           inspect={id => { void navigate("Containers"); state.filter(""); state.search(""); state.select(id); }}
           containers={status => { void navigate("Containers"); state.search(""); state.filter(status); }}/>}
-        {page === "API client" && <Suspense fallback={<p role="status">Opening API client…</p>}><ApiClient refresh={() => state.refresh()} header={header} rows={state.stale ? [] : state.rows}
-          selected={state.id} initialPort={apiPort} navigate={navigate} notify={notify} /></Suspense>}
         {(page === "Images" || page === "Networks" || page === "Volumes") &&
           <ResourceView initialKey={resourceKey} inspectContainer={inspectContainer} inventory={inventory} page={page} navigate={navigate} header={header} />}
         {page === "Engine Center" && (state.stale && reconnecting ?
@@ -133,10 +126,7 @@ export function App() {
         <Containers links={{groups:inventory?.groups,inspect:(page,key)=>{
           void navigate(page);
           focusResource(key);
-        }}} openPort={port => {
-          setApiPort(port);
-          void navigate("API client");
-        }} page={page} navigate={navigate} state={state} notify={notify} />
+        }}} page={page} navigate={navigate} state={state} notify={notify} />
       </div>
       <ConfirmDialog open={resetting} title="Reset demo data" confirm="Reset demo"
         description="Restore the sample containers and clear demo history." onClose={() => askReset(false)} onConfirm={async () => {

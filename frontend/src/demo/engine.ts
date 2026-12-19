@@ -12,7 +12,7 @@ export function demoEngine() {
         version: running ? "5.6.2" : null, socket: "$XDG_RUNTIME_DIR/stacklab-runtime/docker.sock" };
       if (target === "local") return { ...report, server: "Local Docker", version: "28.5.1", socket: "unix:///var/run/docker.sock" };
       return { ...report, active: false, error: "This sample engine is not running.",
-        socket: "$XDG_RUNTIME_DIR/" + (target === "rootless" ? "docker.sock" : "stacklab/docker.sock") };
+        socket: "$XDG_RUNTIME_DIR/" + (target === "podman" ? "podman/podman.sock" : target === "rootless" ? "docker.sock" : "stacklab/docker.sock") };
     },
     async manageStacklab(start: boolean, target = "native") {
       if (target !== "native") throw Error("The demo only includes StackLab Engine.");

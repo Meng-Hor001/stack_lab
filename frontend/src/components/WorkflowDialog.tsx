@@ -24,7 +24,11 @@ export function WorkflowDialog({row,close,refresh}:{row:Container;close:()=>void
       const document=JSON.stringify({engine:runtime.engine,server:runtime.server,container:row.id,name:row.name,
         port:ports[port],start,wait_ms:1000,checks},null,2);
       if (save) await exportCollection(document);
-      else show(await runtimeClient(runtime.engine).runWorkflow(row.id,runtime.connection.generation,document));
+      else {
+        const report=await runtimeClient(runtime.engine).runWorkflow(row.id,runtime.connection.generation,document);
+        show(report);
+        if(report.history==="saved") window.dispatchEvent(new Event("stacklab-history"));
+      }
     } catch(e) {
       const problem=commandError(e);
       if (problem.code!=="cancelled") fail(problem.message);
@@ -58,6 +62,7 @@ export function WorkflowDialog({row,close,refresh}:{row:Container;close:()=>void
       <small>Workflow files include the target ID and paths. Leave out secrets, query strings and fragments.</small>
     </fieldset>
     {result && <div role="status"><strong>{result.passed?"Checks passed":"Check failed"}</strong>
+      <p>{result.history==="saved"?"Saved in Settings → Request history":result.history==="disabled"?"History disabled":"Report could not be saved. The checks already ran."}</p>
       {result.steps.map(step=><p key={step.index}>{step.index}. HTTP {step.actual} · expected {step.expected} · {step.ms} ms</p>)}</div>}
   </ConfirmDialog>;
 }

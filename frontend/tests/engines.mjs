@@ -12,7 +12,7 @@ test("browser is disconnected by default and never supplies fixtures", async () 
 });
 
 test("desktop always requests the selected engine and preserves empty results", async () => {
-  for (const engine of ["local", "rootless", "stacklab", "native"]) {
+  for (const engine of ["local", "rootless", "stacklab", "native", "podman"]) {
     const calls = [];
     let selected = engine;
     let reloads = 0;

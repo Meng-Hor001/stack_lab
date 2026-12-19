@@ -91,18 +91,50 @@ fn info(socket: &str) -> Result<Info> {
     Ok(data)
 }
 
-// Podman's Docker-compatible /info can generate a fresh UUID on every read.
-// Only our dedicated rootless runtime may use a verified local identity.
 #[cfg(target_os = "linux")]
-fn normalize_native(engine: Engine, path: &Path, mut data: Info) -> Result<Info> {
+fn podman_storage(home: &Path, data: Option<&Path>) -> std::path::PathBuf {
+    data.filter(|p| p.is_absolute())
+        .map(Path::to_owned)
+        .unwrap_or_else(|| home.join(".local/share"))
+        .join("containers/storage")
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn podman_data_location() {
+    let home = Path::new("/home/user");
+    for data in [None, Some(Path::new("relative"))] {
+        assert_eq!(
+            podman_storage(home, data),
+            home.join(".local/share/containers/storage")
+        );
+    }
+    assert_eq!(
+        podman_storage(home, Some(Path::new("/data"))),
+        Path::new("/data/containers/storage")
+    );
+}
+
+// Podman's Docker-compatible /info can generate a fresh UUID on every read.
+// Bind rootless profiles to the verified socket and storage directory.
+#[cfg(target_os = "linux")]
+fn normalize_podman(engine: Engine, path: &Path, mut data: Info) -> Result<Info> {
     use std::os::unix::fs::MetadataExt;
-    if engine != Engine::Native {
+    if !engine.is_podman() {
         return Ok(data);
     }
     let home = std::env::var_os("HOME").ok_or("Missing HOME.")?;
-    let expected = Path::new(&home).join(".local/share/stacklab-runtime/storage");
+    let external = engine == Engine::Podman;
+    let expected = if external {
+        podman_storage(
+            Path::new(&home),
+            std::env::var_os("XDG_DATA_HOME").as_deref().map(Path::new),
+        )
+    } else {
+        Path::new(&home).join(".local/share/stacklab-runtime/storage")
+    };
     if Path::new(&data.root) != expected {
-        return Err("Unexpected StackLab storage directory. Check the runtime service.".into());
+        return Err("Unexpected Podman storage directory. Check the selected profile and storage configuration.".into());
     }
     let uid = std::fs::metadata("/proc/self")
         .map_err(|_| "Cannot verify user.")?
@@ -116,19 +148,26 @@ fn normalize_native(engine: Engine, path: &Path, mut data: Info) -> Result<Info>
         .ok_or("Missing runtime directory.")?;
     let storage = expected
         .symlink_metadata()
-        .map_err(|_| "Missing StackLab storage.")?;
+        .map_err(|_| "Missing Podman storage.")?;
     if !socket.file_type().is_socket()
         || !dir.is_dir()
         || !storage.is_dir()
-        || dir.mode() & 0o077 != 0
+        || dir.mode() & (if external { 0o022 } else { 0o077 }) != 0
+        || (external
+            && !path
+                .parent()
+                .and_then(Path::parent)
+                .and_then(|p| p.symlink_metadata().ok())
+                .is_some_and(|m| m.is_dir() && m.uid() == uid && m.mode() & 0o077 == 0))
         || storage.uid() != uid
         || socket.uid() != uid
         || dir.uid() != uid
     {
-        return Err("StackLab runtime ownership or permissions changed.".into());
+        return Err("Podman runtime ownership or permissions changed.".into());
     }
     data.id = format!(
-        "native-{}-{}-{}-{}-{}-{}",
+        "{}-{}-{}-{}-{}-{}-{}",
+        if external { "podman" } else { "native" },
         storage.dev(),
         storage.ino(),
         socket.dev(),
@@ -316,9 +355,9 @@ impl Docker {
                 "Unsupported socket redirect. Connect a Docker or StackLab runtime.".into(),
             );
         }
-        if engine == Engine::Native && resolved != file {
+        if engine.is_podman() && resolved != file {
             return Err(
-                "StackLab Engine requires its own socket. Refusing a redirected endpoint.".into(),
+                "Rootless Podman requires its own socket. Refusing a redirected endpoint.".into(),
             );
         }
         if !resolved.metadata().is_ok_and(|m| m.file_type().is_socket()) {
@@ -330,7 +369,7 @@ impl Docker {
         let socket = format!("unix://{}", resolved.display());
         let data = info(&socket)?;
         #[cfg(target_os = "linux")]
-        let data = normalize_native(engine, &resolved, data)?;
+        let data = normalize_podman(engine, &resolved, data)?;
         Ok(Self {
             socket,
             server: data.id,
@@ -355,7 +394,7 @@ impl Docker {
         }
         let data = info(&self.socket)?;
         #[cfg(target_os = "linux")]
-        let data = normalize_native(self.engine, Path::new(&self.connection.socket), data)?;
+        let data = normalize_podman(self.engine, Path::new(&self.connection.socket), data)?;
         if data.id != self.server {
             return Err("Docker identity changed. Restart StackLab.".into());
         }

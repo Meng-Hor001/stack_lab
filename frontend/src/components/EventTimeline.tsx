@@ -12,7 +12,9 @@ export function EventTimeline({row,events}:{row:Container;events:HistoryEntry[]}
   const [filter,select]=useState("");
   const [message,report]=useState("");
   const [busy,wait]=useState(false);
-  const {requests,report:preview}=timeline(row,events,history.entries,filter===""?undefined:history.entries[Number(filter)]);
+  const saved=history.timelines.find(t=>t.engine===row.runtime?.engine && t.container===row.id);
+  const merged=[...events,...(saved?.events??[]).filter(e=>!events.some(r=>r.time===e.time && r.action===e.action))].sort((a,b)=>b.time-a.time);
+  const {requests,report:preview}=timeline(row,merged,history.entries,filter===""?undefined:history.entries[Number(filter)]);
   async function download() {
     wait(true); report("");
     try {
@@ -42,6 +44,11 @@ export function EventTimeline({row,events}:{row:Container;events:HistoryEntry[]}
       </Select>
     </label>
     <p>{preview.correlation}</p>
+    {desktop && row.runtime && <div>
+      <button type="button" className="btn" disabled={!current || !history.enabled || !events.length || busy}
+        onClick={async()=>{if(!row.runtime)return;wait(true);try {await history.apply({kind:"events",container:row.id,engine:row.runtime.engine,events});}finally{wait(false);}}}>Save lifecycle events</button>
+      <small> {saved?.events.length??0} saved for this container. Keep up to 100 events for each of 20 containers.</small>
+    </div>}
     {history.error && <p role="alert">{history.error}</p>}
     <div className="event-list">
       {!preview.entries.length && <p>No retained events in this window.</p>}
