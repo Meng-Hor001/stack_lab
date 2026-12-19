@@ -31,25 +31,26 @@ function Meter({ value, max, name }: { value: number; max: number; name: string 
   </div>;
 }
 
-export function StopEngineDialog({ open, engine, close }: { open: boolean; engine: EngineControl; close: () => void }) {
-  return <ConfirmDialog open={open} danger title="Stop StackLab Engine"
-    description="Containers may continue running. Stop them individually first if needed."
-    confirm="Stop engine" pending={engine.pending ? "Stopping…" : undefined} error={engine.error}
-    onClose={close} onConfirm={async () => { if (await engine.manage(false)) close(); }}/>;
+export function EngineActionDialog({ open, start, engine, close }: { open: boolean; start: boolean; engine: EngineControl; close: () => void }) {
+  return <ConfirmDialog open={open} danger={!start} title={start ? "Start StackLab Engine" : "Stop StackLab Engine"}
+    description={start ? "Start the StackLab API service for your Linux user? It can keep running after this window closes."
+      : "Containers may continue running. Stop them individually first if needed."}
+    confirm={start ? "Start engine" : "Stop engine"} pending={engine.pending ? (start ? "Starting…" : "Stopping…") : undefined} error={engine.error}
+    onClose={close} onConfirm={async () => { if (await engine.manage(start)) close(); }}/>;
 }
 
 function EngineSwitch({ engine }: { engine: EngineControl }) {
-  const [asking, ask] = useState(false);
+  const [asking, ask] = useState<"start" | "stop" | null>(null);
   const { status, running, pending } = engine;
   return <div className="engine-switch">
     <div>
       <strong>StackLab Engine</strong>
       <span className="dot" data-tone={running ? "mint" : pending ? "amber" : "muted"} role="status">{status}{pending && "…"}</span>
     </div>
-    {running ? <button disabled={!!pending} onClick={() => ask(true)}><Icon name="stop" size={12}/>Stop</button> :
-      <button className="start" disabled={!!pending || status !== "Stopped"} onClick={() => void engine.manage(true)}>
+    {running ? <button disabled={!!pending} onClick={() => ask("stop")}><Icon name="stop" size={12}/>Stop</button> :
+      <button className="start" disabled={!!pending || status !== "Stopped"} onClick={() => ask("start")}>
         <Icon name="start" size={12}/>Start</button>}
-    <StopEngineDialog open={asking} engine={engine} close={() => ask(false)}/>
+    <EngineActionDialog open={asking !== null} start={asking === "start"} engine={engine} close={() => ask(null)}/>
   </div>;
 }
 
