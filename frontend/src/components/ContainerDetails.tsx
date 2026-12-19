@@ -52,7 +52,9 @@ export function ContainerDetails({ row, busy, focus, metrics, test, show, tell, 
             <span><small>Container</small><b>{p.target.replace("/tcp", "")}</b></span>
           </button>
           <div><small>Bound to {p.ip || "all interfaces"}</small>
-            {open && <button className="link" disabled={busy} aria-label={"Open port " + p.host + " in API client"} onClick={() => openPort(p.host)}>Open in API client</button>}</div>
+            {open && <button className="link" disabled title="API client is locked"
+              aria-label={"API client locked for port " + p.host} onClick={() => openPort(p.host)}>
+              <Icon name="lock" size={13}/>API client locked</button>}</div>
         </div>;
       })}
       {!row.ports.length && <p>No published ports</p>}

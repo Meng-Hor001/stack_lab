@@ -60,6 +60,7 @@ export function App() {
   const [toast, notify] = useState<Notice | null>(null);
   useEffect(() => { if (!state.stale) setReconnecting(true); }, [state.stale]);
   async function navigate(next: Page) {
+    if (next === "API client") return false;
     if (page === "API client" && next !== page && beforeLeave?.current && !await beforeLeave.current())
       return false;
     if (desktop && page === "Engine Center" && next !== page && !["Containers","Overview"].includes(next)) void state.refresh();

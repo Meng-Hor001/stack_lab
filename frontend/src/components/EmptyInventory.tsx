@@ -28,7 +28,8 @@ export function EmptyInventory({ busy, connected, compose, filtered, total, sour
   const images = source?.images ?? [];
   const hint = <div className="empty-hint"><Icon name="api" size={18}/><div><strong>Test an endpoint without a container</strong>
     <small>The API client can call any address you enter.</small></div>
-    <button className="btn" onClick={() => navigate("API client")}>Open API client</button></div>;
+    <button className="btn" disabled title="API client is locked" onClick={() => navigate("API client")}>
+      <Icon name="lock" size={14}/>API client locked</button></div>;
   if (first && source) return <><div className="first-container">
     {images.length ? <form onSubmit={submit}>
       <h2>Create from a local image</h2><p>Choose an image already available on this engine.</p>

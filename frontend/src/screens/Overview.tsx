@@ -112,7 +112,8 @@ export function Overview(props: Props) {
           })}
           <div className="overview-last">
             <div className="overview-title"><h2>Last request</h2>
-              <button className="link" aria-label="Open API client" onClick={() => navigate("API client")}>API client<Icon name="chevron" size={14}/></button></div>
+              <button className="link" disabled title="API client is locked" aria-label="API client (locked)"
+                onClick={() => navigate("API client")}><Icon name="lock" size={14}/>API client locked</button></div>
             {latest ? <>
               <div><strong data-failed={!latest.status || latest.status >= 400}>{latest.status || "Failed"}</strong><small>{latest.ms} ms</small></div>
               <p><b>{latest.method}</b><span title={latest.origin}>{latest.origin.replace(/^https?:\/\//, "")}</span></p>

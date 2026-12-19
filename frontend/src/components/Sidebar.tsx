@@ -82,10 +82,13 @@ export function Sidebar({ page, navigate }: { page: Page; navigate: (page: Page)
   const info = useContext(NavigationContext);
   function item(n: Page) {
     const count = info?.counts[n];
-    return <button key={n} className="side-link" aria-label={n} title={n}
+    const locked = n === "API client";
+    return <button key={n} className="side-link" disabled={locked}
+      aria-label={locked ? "API client (locked)" : n} title={locked ? "API client is locked" : n}
       aria-current={page === n ? "page" : undefined} onClick={() => navigate(n)}>
       <Icon name={glyph[n]} size={18}/>
       <span className="side-label">{n}</span>
+      {locked && <Icon name="lock" size={14} className="side-lock"/>}
       {count != null && <small>{count}</small>}
     </button>;
   }
