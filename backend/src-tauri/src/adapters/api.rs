@@ -299,6 +299,10 @@ impl Docker {
         let socket = engine.socket()?;
         let file = Path::new(socket.trim_start_matches("unix://"));
         let resolved = file.canonicalize().map_err(|err| match err.kind() {
+            ErrorKind::NotFound if engine == Engine::Local => format!(
+                "Local Docker socket is missing at {}. Start Docker or select StackLab Engine in Settings.",
+                file.display()
+            ),
             ErrorKind::NotFound => format!(
                 "{} socket is missing at {}. Start the engine and refresh.",
                 engine.label(),
