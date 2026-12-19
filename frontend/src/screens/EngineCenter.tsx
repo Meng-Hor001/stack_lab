@@ -26,7 +26,7 @@ export function EngineCenter({ navigate, control }: { navigate: (page: Page) => 
   const [error, fail] = useState("");
   const [action, setAction] = useState("");
   const [checked, stamp] = useState("");
-  const [asking, ask] = useState(false);
+  const [asking, ask] = useState<"start" | "stop" | null>(null);
   const busy = !!action || !!control?.pending || (available && !report && !error);
 
   function refresh() {
@@ -60,8 +60,7 @@ export function EngineCenter({ navigate, control }: { navigate: (page: Page) => 
       return failure.code === "cancelled";
     } finally { setAction(""); }
   }
-  const manage = (start: boolean) => start
-    ? void perform("Starting…", () => manageStacklab(true, target)) : ask(true);
+  const manage = (start: boolean) => ask(start ? "start" : "stop");
 
   return <main className="screen">
     <div className="page-head">
@@ -73,7 +72,7 @@ export function EngineCenter({ navigate, control }: { navigate: (page: Page) => 
       <section aria-label="Available engines">
         <h2>Local engines</h2>
         {(Object.keys(engines) as Engine[]).filter(key => !dockerDesktop || key === "local").map(key =>
-          <button key={key} className="engine-card" disabled={!!action} aria-pressed={target === key}
+          <button key={key} className="engine-card" disabled={!!action || asking !== null} aria-pressed={target === key}
             onClick={() => { if (target !== key) { choose(key); refresh(); } }}>
             <span><b>{engines[key]}</b>{available && engine === key && <small>Setup default</small>}</span>
             <em>{descriptions[key]}</em>
@@ -96,11 +95,13 @@ export function EngineCenter({ navigate, control }: { navigate: (page: Page) => 
           !error && <p className="engine-wait" role="status">Checking the local socket and service…</p>}
       </section>
     </div>
-    <ConfirmDialog open={asking} danger title={"Stop " + engines[target]}
-      description={target === "native" ? "Containers may continue running. Stop them individually first if needed."
+    <ConfirmDialog open={asking !== null} danger={asking === "stop"}
+      title={(asking === "start" ? "Start " : "Stop ") + engines[target]}
+      description={asking === "start" ? "Start this engine for your Linux user? It can keep running after this window closes."
+        : target === "native" ? "Containers may continue running. Stop them individually first if needed."
         : "This interrupts its running containers. Stored data is retained."}
-      confirm="Stop engine" pending={action || undefined} onClose={() => ask(false)}
-      onConfirm={async () => { await perform("Stopping…", () => manageStacklab(false, target)); ask(false); }}/>
+      confirm={asking === "start" ? "Start engine" : "Stop engine"} pending={action || undefined} onClose={() => ask(null)}
+      onConfirm={async () => { if (asking) await perform(asking === "start" ? "Starting…" : "Stopping…", () => manageStacklab(asking === "start", target)); ask(null); }}/>
   </main>;
 }
 
