@@ -136,6 +136,22 @@ fn keys(raw: &str) -> Vec<&str> {
     ids
 }
 
+// Podman may put a network name (or an empty value) in NetworkID.
+// Resolve only an exact, unique name from this socket's inspected network list.
+fn resolve_podman_endpoints(networks: &[Network], rows: &mut [Reference]) {
+    for row in rows {
+        for (name, endpoint) in &mut row.networks {
+            if !endpoint.network_id.is_empty() && endpoint.network_id != *name {
+                continue;
+            }
+            let mut matching = networks.iter().filter(|n| n.name == *name);
+            if let (Some(network), None) = (matching.next(), matching.next()) {
+                endpoint.network_id.clone_from(&network.id);
+            }
+        }
+    }
+}
+
 impl Docker {
     fn references(&self) -> Result<Vec<Reference>> {
         let list = || run(&self.socket, &["ps", "-aq", "--no-trunc"]);
@@ -187,7 +203,12 @@ impl Docker {
             &keys(&names),
             |r: &Volume| &r.name,
         )?;
-        let references = self.references().ok();
+        let mut references = self.references().ok();
+        if self.engine.is_podman() {
+            if let Some(rows) = &mut references {
+                resolve_podman_endpoints(&networks, rows);
+            }
+        }
         self.verify()?;
         Ok(Inventory {
             server: self.server.clone(),

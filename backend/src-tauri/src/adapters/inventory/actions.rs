@@ -284,6 +284,21 @@ impl Docker {
             RunImage { .. } => unreachable!(),
         };
         if !verified {
+            #[cfg(test)]
+            if let ConnectNetwork { container, .. } | DisconnectNetwork { container, .. } = action {
+                eprintln!(
+                    "Observed endpoint IDs: {:?}",
+                    after
+                        .references
+                        .as_ref()
+                        .and_then(|rows| rows.iter().find(|r| r.id == *container))
+                        .map(|r| r
+                            .networks
+                            .iter()
+                            .map(|(n, e)| (n, &e.network_id))
+                            .collect::<Vec<_>>())
+                );
+            }
             return Err(UNVERIFIED.into());
         }
         self.verify().map_err(|_| UNVERIFIED.into())
@@ -321,6 +336,22 @@ mod tests {
             references: Some(vec![reference]),
         }
     }
+    #[test]
+    fn podman_resolves_only_unambiguous_network_names() {
+        for (reported, expected) in [("", "bbb"), ("qa", "bbb"), ("other", "other")] {
+            let mut inventory = sample();
+            let rows = inventory.references.as_mut().unwrap();
+            rows[0].networks.get_mut("qa").unwrap().network_id = reported.into();
+            super::super::resolve_podman_endpoints(&inventory.networks, rows);
+            assert_eq!(rows[0].networks["qa"].network_id, expected);
+        }
+        let mut inventory = sample();
+        inventory.networks.extend(sample().networks);
+        let rows = inventory.references.as_mut().unwrap();
+        super::super::resolve_podman_endpoints(&inventory.networks, rows);
+        assert!(rows[0].networks["qa"].network_id.is_empty());
+    }
+
     #[test]
     fn refuses_deletion_for_stopped_or_unknown_references() {
         for action in [
@@ -514,6 +545,9 @@ fn live_management() -> Result<()> {
                 "run",
                 "-d",
                 "--pull=never",
+                // A rootless slirp/pasta-only container cannot join another bridge.
+                "--network",
+                "bridge",
                 "--label",
                 &format!("stacklab.test={name}"),
                 "--name",
