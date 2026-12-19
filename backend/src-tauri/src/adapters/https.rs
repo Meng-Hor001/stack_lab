@@ -407,7 +407,6 @@ fn live_route_trust_conflict_and_cleanup() -> Result<()> {
         "5",
         "--resolve",
         &resolve,
-        "--cacert",
     ]);
     if cfg!(windows) {
         // GitHub's Windows runner cannot reach the revocation endpoints for
@@ -415,6 +414,7 @@ fn live_route_trust_conflict_and_cleanup() -> Result<()> {
         trusted.arg("--ssl-no-revoke");
     }
     let trusted = trusted
+        .arg("--cacert")
         .arg(&ca)
         .arg(&url)
         .output()
@@ -440,12 +440,12 @@ fn live_route_trust_conflict_and_cleanup() -> Result<()> {
         "5",
         "--resolve",
         &resolve,
-        "--cacert",
     ]);
     if cfg!(windows) {
         stale.arg("--ssl-no-revoke");
     }
     let stale = stale
+        .arg("--cacert")
         .arg(&ca)
         .arg(&url)
         .output()
