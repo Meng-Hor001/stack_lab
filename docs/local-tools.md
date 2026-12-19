@@ -24,14 +24,14 @@ The initial supported subset includes one trusted YAML file up to 1 MiB, 1–24 
 
 ## Local HTTPS (experimental)
 
-This option requires Caddy 2 with support for the generated [global options](https://caddyserver.com/docs/caddyfile/options). StackLab looks for a system installation in `/usr/bin`, `/usr/local/bin`, `/opt/homebrew/bin` or `C:\Program Files\Caddy\caddy.exe`. Direct ports work independently.
+This option requires Caddy 2 with support for the generated [global options](https://caddyserver.com/docs/caddyfile/options). StackLab checks common system install paths and then searches `PATH` for `caddy` (or `caddy.exe`). Direct ports work independently.
 
 1. Select **Settings → Local HTTPS**, choose a running service and review the suggested workspace and service hostname. Choose 8443 or an available 443. Do not run the app as administrator to obtain a port.
 2. Review the loopback destination and full container ID. Only a single route can be active. The hostname must resolve locally to IPv4 loopback, optionally alongside IPv6 loopback. The listener uses IPv4.
 3. Approving starts a dedicated Caddy child with its management API and automatic trust installation disabled. A local authorization check verifies the engine generation, container ID and binding before proxying. Stale bindings close the route. The engine and network cannot provide an atomic guarantee against port reuse.
 4. Use **Disable HTTPS** to stop it. Switching workspaces or reloading also stops it. If the app crashes, check for a remaining Caddy child before restarting. Avoid stopping unrelated Caddy instances.
 
-Caddy stores its CA under `local-https/data/pki/authorities/local` inside StackLab's local app data directory for `dev.stacklab.desktop`. Keep private keys private. The root can sign other domains. Prefer per-client trust of only `root.crt` for testing, such as `curl --cacert /path/to/root.crt https://orders.stacklab.localhost:8443/health`. No OS trust entry is installed by StackLab. If you manually imported a root, compare its fingerprint against this installation's certificate and remove only that entry from the same certificate manager before deleting local CA files. Browser trust, renewal, port conflicts and cleanup still require native testing.
+Caddy stores its CA under `local-https/data/pki/authorities/local` inside StackLab's local app data directory for `dev.stacklab.desktop`. Keep private keys private. The root can sign other domains. Prefer per-client trust of only `root.crt` for testing, such as `curl --cacert /path/to/root.crt https://orders.stacklab.localhost:8443/health`. No OS trust entry is installed by StackLab. If you manually imported a root, compare its fingerprint against this installation's certificate and remove only that entry from the same certificate manager before deleting local CA files. The cross-platform CI lifecycle check verifies loopback routing, explicit CA trust, rejection of an occupied port, stale-route shutdown and listener cleanup. Browser trust, app reload and sleep/wake behavior still need installed-app checks on each OS.
 
 ## Bruno exchange
 

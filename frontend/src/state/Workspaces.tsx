@@ -2,6 +2,7 @@ import { commandError } from "../ipc/errors";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import type { Action, Snapshot } from "../domain/workspaces";
 
+import { demo, desktop, localHttps } from "../inventory";
 import { workspace } from "../ipc/workspaces";
 function useStore() {
   const [data, update] = useState<Snapshot>();
@@ -17,6 +18,7 @@ function useStore() {
     try {
       if (["create","select","delete"].includes(action.kind) && beforeLeave.current &&
           !await beforeLeave.current()) return false;
+      if (desktop && !demo && ["create","select","delete"].includes(action.kind)) await localHttps("stop");
       update(await workspace(action));
       return true;
     } catch (e) {

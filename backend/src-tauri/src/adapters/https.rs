@@ -2,7 +2,7 @@
 use crate::domain::{requests::Link, Result, BUSY};
 use std::{
     io::{Read, Write},
-    net::{TcpListener, ToSocketAddrs},
+    net::{TcpListener, TcpStream, ToSocketAddrs},
     path::Path,
     process::{Child, Command, Stdio},
     sync::{
@@ -165,6 +165,16 @@ impl Proxy {
         let program = programs
             .iter()
             .find(|p| Path::new(p).is_file())
+            .copied()
+            .or_else(|| {
+                let command = if cfg!(windows) { "caddy.exe" } else { "caddy" };
+                Command::new(command)
+                    .arg("version")
+                    .output()
+                    .ok()
+                    .filter(|output| output.status.success())
+                    .map(|_| command)
+            })
             .ok_or("Caddy 2 is required for local HTTPS. Direct ports are still available.")?;
         check()?;
         let url = format!("https://{host}:{}", route.port);
@@ -294,6 +304,165 @@ fn only_local_routes() {
         route.label = invalid.into();
         assert!(route.address().is_err());
     }
+}
+
+#[test]
+#[ignore = "requires Caddy 2 and curl; starts a temporary loopback proxy"]
+fn live_route_trust_conflict_and_cleanup() -> Result<()> {
+    use std::sync::atomic::AtomicBool;
+
+    let hostname = format!("sl{}", uuid::Uuid::new_v4().simple());
+    let route: Route = serde_json::from_value(serde_json::json!({
+        "label": hostname,
+        "port": 8443,
+        "link": {"engine":"local","server":"test","generation":"test","container":"test",
+            "port":{"ip":"127.0.0.1","host":"18080","target":"8000/tcp"}}
+    }))
+    .map_err(|error| error.to_string())?;
+    let dir = std::env::temp_dir().join(format!("stacklab-https-{}", uuid::Uuid::new_v4()));
+    let proxy = Proxy::default();
+    let occupied = TcpListener::bind(("127.0.0.1", route.port))
+        .map_err(|_| "Port 8443 must be available to run the HTTPS integration check.")?;
+    let conflict = proxy.start(&dir, route, || Ok(())).unwrap_err();
+    assert!(conflict.to_string().contains("HTTPS port unavailable"));
+    drop(occupied);
+
+    let upstream = TcpListener::bind(("127.0.0.1", 0)).map_err(|_| "Cannot bind test upstream.")?;
+    upstream
+        .set_nonblocking(true)
+        .map_err(|_| "Cannot start test upstream.")?;
+    let upstream_port = upstream.local_addr().map_err(|_| BUSY)?.port();
+    let upstream_stop = Arc::new(AtomicBool::new(false));
+    let stop_server = upstream_stop.clone();
+    let server = thread::spawn(move || {
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while !stop_server.load(Ordering::Acquire) && Instant::now() < deadline {
+            match upstream.accept() {
+                Ok((mut stream, _)) => {
+                    let _ = stream.set_read_timeout(Some(Duration::from_secs(1)));
+                    let mut request = [0; 4096];
+                    let _ = stream.read(&mut request);
+                    let _ = stream.write_all(
+                        b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok",
+                    );
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                    thread::sleep(Duration::from_millis(20));
+                }
+                Err(_) => break,
+            }
+        }
+    });
+
+    let route: Route = serde_json::from_value(serde_json::json!({
+        "label":hostname,"port":8443,
+        "link":{"engine":"local","server":"test","generation":"test","container":"test",
+            "port":{"ip":"127.0.0.1","host":upstream_port.to_string(),"target":"8000/tcp"}}
+    }))
+    .map_err(|error| error.to_string())?;
+    let allowed = Arc::new(AtomicBool::new(true));
+    let check_allowed = allowed.clone();
+    route.address()?;
+    let url = proxy.start(&dir, route, move || {
+        if check_allowed.load(Ordering::Acquire) {
+            Ok(())
+        } else {
+            Err("The test route is stale.".into())
+        }
+    })?;
+    let ca = dir
+        .join("data")
+        .join("pki")
+        .join("authorities")
+        .join("local")
+        .join("root.crt");
+    let wait_start = Instant::now();
+    while !ca.is_file() && wait_start.elapsed() < Duration::from_secs(5) {
+        thread::sleep(Duration::from_millis(50));
+    }
+    if !ca.is_file() {
+        proxy.stop();
+        return Err("Caddy did not create its local root certificate.".into());
+    }
+    let untrusted = Command::new("curl")
+        .args([
+            "--silent",
+            "--show-error",
+            "--noproxy",
+            "*",
+            "--max-time",
+            "5",
+            &url,
+        ])
+        .output()
+        .map_err(|_| "curl is required for the HTTPS integration check.")?;
+    assert!(
+        !untrusted.status.success(),
+        "The local CA must not be trusted automatically."
+    );
+    let trusted = Command::new("curl")
+        .args([
+            "--silent",
+            "--show-error",
+            "--noproxy",
+            "*",
+            "--max-time",
+            "5",
+            "--cacert",
+        ])
+        .arg(&ca)
+        .arg(&url)
+        .output()
+        .map_err(|_| "curl is required for the HTTPS integration check.")?;
+    if !trusted.status.success() || trusted.stdout != b"ok" {
+        proxy.stop();
+        return Err("The local hostname did not route over HTTPS with its explicit CA.".into());
+    }
+
+    allowed.store(false, Ordering::Release);
+    let stale = Command::new("curl")
+        .args([
+            "--silent",
+            "--fail",
+            "--noproxy",
+            "*",
+            "--max-time",
+            "5",
+            "--cacert",
+        ])
+        .arg(&ca)
+        .arg(&url)
+        .output()
+        .map_err(|_| "curl is required for the HTTPS integration check.")?;
+    assert!(
+        !stale.status.success(),
+        "A stale route must reject proxy requests."
+    );
+    let shutdown_start = Instant::now();
+    while proxy.status()?.is_some() && shutdown_start.elapsed() < Duration::from_secs(5) {
+        thread::sleep(Duration::from_millis(50));
+    }
+    assert!(proxy.status()?.is_none(), "A stale route must shut down.");
+
+    allowed.store(true, Ordering::Release);
+    let route: Route = serde_json::from_value(serde_json::json!({
+        "label":hostname,"port":8443,
+        "link":{"engine":"local","server":"test","generation":"test","container":"test",
+            "port":{"ip":"127.0.0.1","host":upstream_port.to_string(),"target":"8000/tcp"}}
+    }))
+    .map_err(|error| error.to_string())?;
+    proxy.start(&dir, route, || Ok(()))?;
+    proxy.stop();
+    assert!(proxy.status()?.is_none());
+    assert!(
+        TcpListener::bind(("127.0.0.1", 8443)).is_ok(),
+        "Stopping must release the HTTPS port."
+    );
+    upstream_stop.store(true, Ordering::Release);
+    let _ = TcpStream::connect(("127.0.0.1", upstream_port));
+    let _ = server.join();
+    let _ = std::fs::remove_dir_all(dir);
+    Ok(())
 }
 
 #[test]
