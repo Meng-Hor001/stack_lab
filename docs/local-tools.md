@@ -4,7 +4,7 @@ These changes are in the working tree. See [acceptance results](acceptance.md) f
 
 ## Selecting an engine
 
-On launch, choose a local profile or **Explore demo**. A failed profile stays disconnected. On Linux, **Settings → Engine → Include other local runtimes** opts into an aggregate inventory. Changing this preference reloads the app. Save drafts first. Each action uses the resource's own runtime. Disabling this setting returns to the selected profile.
+On first launch on Linux, StackLab Engine is the only live profile offered. **Set up StackLab Engine** installs missing supported requirements and starts the engine; the technical checklist stays out of the first-run flow. Package installation is currently automatic only on Arch Linux and still requires administrator authentication. Other Linux distributions open Engine Center for manual setup. On macOS and Windows, choose Docker Desktop. A failed profile stays disconnected. On Linux, **Settings → Engine → Include other local runtimes** opts into an aggregate inventory. Changing this preference reloads the app. Save drafts first. Each action uses the resource's own runtime. Disabling this setting returns to the selected profile.
 
 | Runtime | Container and resource actions | Compose file actions | Evidence still needed |
 | --- | --- | --- | --- |
