@@ -28,6 +28,8 @@ jobs:
       - name: Install Caddy for local HTTPS acceptance
         run: brew install caddy
       - name: Verify local HTTPS lifecycle on macOS
+        env:
+          STACKLAB_CADDY_TEST_LOGS: "1"
         run: cargo test --locked --workspace adapters::https::live_route_trust_conflict_and_cleanup -- --ignored --exact --nocapture
       - run: bash scripts/build-mac.sh
       - uses: actions/upload-artifact@v4
@@ -88,6 +90,8 @@ jobs:
       - run: pnpm build:web
       - name: Verify local HTTPS lifecycle on Windows
         if: runner.os == 'Windows'
+        env:
+          STACKLAB_CADDY_TEST_LOGS: "1"
         run: cargo test --locked --workspace adapters::https::live_route_trust_conflict_and_cleanup -- --ignored --exact --nocapture
       - if: runner.os == 'Linux'
         run: |
@@ -96,6 +100,8 @@ jobs:
       - run: cargo test --locked --workspace
       - name: Verify local HTTPS lifecycle on Linux
         if: runner.os == 'Linux'
+        env:
+          STACKLAB_CADDY_TEST_LOGS: "1"
         run: cargo test --locked --workspace adapters::https::live_route_trust_conflict_and_cleanup -- --ignored --exact --nocapture
       - name: Verify Docker lifecycle on the Linux runner
         env:

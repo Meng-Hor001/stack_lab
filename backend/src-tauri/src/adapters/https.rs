@@ -169,6 +169,11 @@ impl Proxy {
         let url = format!("https://{host}:{}", route.port);
         let stop = Arc::new(AtomicBool::new(false));
         drop(probe);
+        let stderr = if std::env::var_os("STACKLAB_CADDY_TEST_LOGS").is_some() {
+            Stdio::inherit()
+        } else {
+            Stdio::null()
+        };
         let child = Command::new(program)
             .args(["run", "--config", "-", "--adapter", "caddyfile"])
             .current_dir(dir)
@@ -178,7 +183,7 @@ impl Proxy {
             .env("NO_PROXY", "*")
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stderr(stderr)
             .spawn()
             .map_err(|_| "Cannot start Caddy.")?;
         let mut active = Active {
@@ -392,18 +397,24 @@ fn live_route_trust_conflict_and_cleanup() -> Result<()> {
         !untrusted.status.success(),
         "The local CA must not be trusted automatically."
     );
-    let trusted = Command::new("curl")
-        .args([
-            "--silent",
-            "--show-error",
-            "--noproxy",
-            "*",
-            "--max-time",
-            "5",
-            "--resolve",
-            &resolve,
-            "--cacert",
-        ])
+    let mut trusted = Command::new("curl");
+    trusted.args([
+        "--silent",
+        "--show-error",
+        "--noproxy",
+        "*",
+        "--max-time",
+        "5",
+        "--resolve",
+        &resolve,
+        "--cacert",
+    ]);
+    if cfg!(windows) {
+        // GitHub's Windows runner cannot reach the revocation endpoints for
+        // this deliberately local CA, so keep chain validation but skip CRL.
+        trusted.arg("--ssl-no-revoke");
+    }
+    let trusted = trusted
         .arg(&ca)
         .arg(&url)
         .output()
@@ -419,18 +430,22 @@ fn live_route_trust_conflict_and_cleanup() -> Result<()> {
     }
 
     allowed.store(false, Ordering::Release);
-    let stale = Command::new("curl")
-        .args([
-            "--silent",
-            "--fail",
-            "--noproxy",
-            "*",
-            "--max-time",
-            "5",
-            "--resolve",
-            &resolve,
-            "--cacert",
-        ])
+    let mut stale = Command::new("curl");
+    stale.args([
+        "--silent",
+        "--fail",
+        "--noproxy",
+        "*",
+        "--max-time",
+        "5",
+        "--resolve",
+        &resolve,
+        "--cacert",
+    ]);
+    if cfg!(windows) {
+        stale.arg("--ssl-no-revoke");
+    }
+    let stale = stale
         .arg(&ca)
         .arg(&url)
         .output()
