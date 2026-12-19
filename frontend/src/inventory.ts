@@ -1,5 +1,6 @@
 // Choose one session per page load. A desktop failure never selects demo data.
 import { demoInventory } from "./demo/containers.ts";
+import { demoEngine } from "./demo/engine.ts";
 import { matches as matchesContainer, type Container } from "./domain/containers.ts";
 import { desktopBridge, desktopClient } from "./ipc/client.ts";
 import { engineSession } from "./state/engine.ts";
@@ -8,12 +9,20 @@ export * from "./domain/containers.ts";
 export { engines, engineState, type Engine } from "./state/engine.ts";
 
 const bridge = desktopBridge(window);
-export const { engine, desktop, demo, firstLaunch, dockerDesktop, engineLabel, selectEngine } =
+export const { engine, desktop, demo, firstLaunch, dockerDesktop, engineLabel, selectEngine, disconnect } =
   engineSession(window, Boolean(bridge));
-const live = desktopClient(bridge, engine, dockerDesktop);
+export const installed = Boolean(bridge);
+export function switchDemo(enabled:boolean) {
+  if (enabled) window.sessionStorage.setItem("stacklab.simulated","yes");
+  else window.sessionStorage.removeItem("stacklab.simulated");
+  window.location.reload();
+}
+export const { windowAction, isMaximized, resizeWindow } = desktopClient(bridge, engine, dockerDesktop);
+const live = desktopClient(demo ? undefined : bridge, engine, dockerDesktop);
 const preview = demo ? demoInventory() : undefined;
-export const { inventory, resourceInventory, create, change } = preview ?? live;
-export const { aboutSystem, openProject, windowAction, isMaximized, resizeWindow, checkUpdate, hostMetrics, sendRequest, cancelRequest, recentLogs, health, containerStats, inspectEngine, installRuntime, manageStacklab, workspace } = live;
+export const { inventory, resourceInventory, create, change, configure } = preview ?? live;
+export const { localHttps, sshImport, sshKeys, sshIdentities, apiLibrary, exportCollection, aboutSystem, openProject, checkUpdate, hostMetrics, apiCredentials, requestHistory, requestLogs, sendRequest, cancelRequest, recentLogs, health, containerStats, installRuntime, workspace } = live;
+export const { inspectEngine, manageStacklab } = demo ? demoEngine() : live;
 
 export function resetDemo() {
   if (!preview) throw Error("Only the demo workspace can be reset.");
@@ -28,7 +37,17 @@ import { collect, type Fleet } from "./domain/runtimes.ts";
 import { engines, type Engine } from "./state/engine.ts";
 
 export function runtimeClient(target: Engine) {
-  return desktopClient(bridge, target, dockerDesktop);
+  const client = desktopClient(demo ? undefined : bridge, target, dockerDesktop);
+  if (!preview) return client;
+  // Demo actions are simulated. Reading a named runtime still fails, so sample data never stands in for one.
+  const { inventory: _, ...actions } = preview;
+  return { ...client, ...actions };
+}
+
+export const multiRuntime = desktop && !dockerDesktop && window.localStorage?.getItem("stacklab.multiRuntime")==="enabled";
+export function setMultiRuntime(enabled:boolean) {
+  window.localStorage.setItem("stacklab.multiRuntime",enabled?"enabled":"disabled");
+  window.location.reload();
 }
 
 export async function allContainers(): Promise<Fleet> {
@@ -36,6 +55,6 @@ export async function allContainers(): Promise<Fleet> {
     const snapshot = await inventory();
     return { rows: snapshot.rows, failures: [], sources: [{ ...snapshot, label: engineLabel, engine }] };
   }
-  return collect(dockerDesktop ? ["local"] : ["native", "local", "rootless", "stacklab"],
+  return collect(multiRuntime ? ["native", "local", "rootless", "stacklab"] : [engine],
     engines, target => runtimeClient(target).inventory());
 }

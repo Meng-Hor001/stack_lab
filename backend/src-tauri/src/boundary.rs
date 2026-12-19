@@ -24,18 +24,34 @@ fn valid(command: &str, payload: &Value) -> bool {
             &[]
         }
         "open_stacklab_project" => &["releases"],
+        "inventory_events" => &["engine", "since"],
         "list_containers" | "engine_report" | "resource_inventory" => &["engine"],
         "resource_action" => &["engine", "server", "action"],
+        "configure_container" => &["engine", "edit"],
+        "local_https" => &["action", "route"],
+        "run_workflow" => &["engine", "id", "generation", "document"],
+        "compose_project" => &["engine", "server", "generation", "up"],
         "create_container" => &["engine", "draft"],
         "change_container" => &["engine", "id", "name", "action"],
         "manage_stacklab" => &["engine", "start"],
+        "follow_logs" => &["engine", "id", "server", "generation"],
+        "read_logs" => &["token", "close"],
         "recent_logs" | "container_stats" => &["engine", "id"],
+        "ssh_import" | "ssh_keys" => &[],
+        "api_credentials" => &["workspace", "action"],
+        "request_history" => &["workspace", "action"],
+        "ssh_identities" => &["workspace", "action"],
+        "ssh_key_open" => &["task", "cols", "rows", "output"],
+        "ssh_terminal_open" => &["target", "cols", "rows", "output"],
         "local_terminal_open" => &["cols", "rows", "output"],
         "terminal_open" => &["engine", "id", "spec", "output"],
         "terminal_control" => &["session", "action"],
         "container_tool" => &["engine", "id", "server", "operation", "path"],
         "health" => &["engine", "id", "url"],
+        "api_library" => &["workspace", "revision", "document"],
+        "export_collection" => &["document"],
         "workspace" => &["action"],
+        "request_logs" => &["link", "start", "end", "margin"],
         "send_request" => &["draft"],
         "cancel_request" => &["id"],
         _ => return false,
@@ -60,6 +76,31 @@ fn valid(command: &str, payload: &Value) -> bool {
         }
     }
     match command {
+        "local_https" => match args["action"].as_str() {
+            Some("start") => {
+                args["route"].to_string().len() <= 4096
+                    && serde_json::from_value::<crate::adapters::https::Route>(
+                        args["route"].clone(),
+                    )
+                    .is_ok()
+            }
+            Some("status" | "stop") => args["route"].is_null(),
+            _ => false,
+        },
+        "run_workflow" => {
+            args["generation"]
+                .as_str()
+                .is_some_and(|s| !s.is_empty() && s.len() <= 128)
+                && args["document"].as_str().is_some_and(|s| s.len() <= 16384)
+        }
+        "compose_project" => {
+            args["up"].is_boolean()
+                && ["server", "generation"].iter().all(|k| {
+                    args[*k]
+                        .as_str()
+                        .is_some_and(|s| !s.is_empty() && s.len() <= 1024)
+                })
+        }
         "resource_action" => {
             args["server"]
                 .as_str()
@@ -68,8 +109,23 @@ fn valid(command: &str, payload: &Value) -> bool {
                 && serde_json::from_value::<domain::resources::ResourceAction>(
                     args["action"].clone(),
                 )
-                .is_ok()
+                .is_ok_and(|action| action.validate().is_ok())
         }
+        "follow_logs" => {
+            args["server"]
+                .as_str()
+                .is_some_and(|s| !s.is_empty() && s.len() <= 1024)
+                && args["generation"]
+                    .as_str()
+                    .is_some_and(|s| uuid::Uuid::parse_str(s).is_ok())
+        }
+        "read_logs" => {
+            args["close"].is_boolean()
+                && args["token"]
+                    .as_str()
+                    .is_some_and(|s| uuid::Uuid::parse_str(s).is_ok())
+        }
+        "inventory_events" => args["since"].is_u64(),
         "change_container" => {
             args["name"].as_str().is_some_and(|s| {
                 !s.is_empty() && s.len() <= 512 && !s.chars().any(char::is_control)
@@ -81,6 +137,42 @@ fn valid(command: &str, payload: &Value) -> bool {
         "open_stacklab_project" => args["releases"].is_boolean(),
         "health" => args["url"].as_str().is_some_and(|url| url.len() <= 128),
         "manage_stacklab" => args["start"].is_boolean(),
+        "api_credentials" => {
+            args["workspace"]
+                .as_str()
+                .is_some_and(|w| !w.is_empty() && w.len() <= 128)
+                && args["action"].to_string().len() <= 16384
+                && serde_json::from_value::<crate::adapters::sqlite::credentials::Action>(
+                    args["action"].clone(),
+                )
+                .is_ok()
+        }
+        "request_history" => {
+            args["workspace"]
+                .as_str()
+                .is_some_and(|w| !w.is_empty() && w.len() <= 128)
+                && args["action"].to_string().len() <= 4096
+                && serde_json::from_value::<crate::adapters::sqlite::history::Action>(
+                    args["action"].clone(),
+                )
+                .is_ok()
+        }
+        "api_library" | "export_collection" => {
+            let document = args["document"].as_str().is_some_and(|s| {
+                s.len() <= 4_194_304
+                    && serde_json::from_str::<Value>(s).is_ok_and(|v| v.is_object())
+            });
+            if command == "export_collection" {
+                return document;
+            }
+            (document || args["document"].is_null())
+                && args["revision"]
+                    .as_u64()
+                    .is_some_and(|v| v <= u32::MAX as u64)
+                && args["workspace"]
+                    .as_str()
+                    .is_some_and(|s| uuid::Uuid::parse_str(s).is_ok())
+        }
         "workspace" => {
             if matches!(
                 args["action"]["kind"].as_str(),
@@ -95,8 +187,34 @@ fn valid(command: &str, payload: &Value) -> bool {
             }) && serde_json::from_value::<domain::workspace::Action>(args["action"].clone())
                 .is_ok()
         }
-        "local_terminal_open" | "terminal_open" => {
-            let valid_target = if command == "local_terminal_open" {
+        "ssh_import" | "ssh_keys" => true,
+        "ssh_identities" => {
+            args["workspace"]
+                .as_str()
+                .is_some_and(|s| uuid::Uuid::parse_str(s).is_ok())
+                && serde_json::from_value::<crate::adapters::sqlite::identities::IdentityAction>(
+                    args["action"].clone(),
+                )
+                .is_ok_and(|a| a.valid())
+        }
+        "ssh_key_open" | "ssh_terminal_open" | "local_terminal_open" | "terminal_open" => {
+            let valid_target = if command != "terminal_open" {
+                if command == "ssh_key_open"
+                    && !serde_json::from_value::<crate::adapters::keychain::Task>(
+                        args["task"].clone(),
+                    )
+                    .is_ok_and(|t| t.valid())
+                {
+                    return false;
+                }
+                if command == "ssh_terminal_open"
+                    && !serde_json::from_value::<crate::adapters::terminal::SshTarget>(
+                        args["target"].clone(),
+                    )
+                    .is_ok_and(|t| t.valid())
+                {
+                    return false;
+                }
                 let dimension = |key: &str| args[key].as_u64().and_then(|n| u16::try_from(n).ok());
                 dimension("cols")
                     .zip(dimension("rows"))
@@ -136,9 +254,20 @@ fn valid(command: &str, payload: &Value) -> bool {
                     .as_str()
                     .is_some_and(crate::adapters::tools::valid_path)
         }
+        "configure_container" => {
+            args["edit"].to_string().len() <= 4096
+                && serde_json::from_value::<domain::Edit>(args["edit"].clone()).is_ok()
+        }
         "create_container" => {
             args["draft"].to_string().len() <= 32768
                 && serde_json::from_value::<domain::Draft>(args["draft"].clone()).is_ok()
+        }
+        "request_logs" => {
+            args["link"].to_string().len() <= 4096
+                && serde_json::from_value::<domain::requests::Link>(args["link"].clone()).is_ok()
+                && args["start"].is_u64()
+                && args["end"].is_u64()
+                && matches!(args["margin"].as_u64(), Some(1 | 5 | 30))
         }
         "send_request" => valid_request(&args["draft"]),
         _ => true,
@@ -149,7 +278,11 @@ fn valid_request(value: &Value) -> bool {
     let Some(d) = value.as_object() else {
         return false;
     };
-    if d.len() > 8 {
+    if d.len() > 10
+        || d.get("credential")
+            .is_some_and(|v| v.to_string().len() > 512)
+        || d.get("link").is_some_and(|v| v.to_string().len() > 4096)
+    {
         return false;
     }
     let string = |field: &str, max: usize| {
@@ -193,6 +326,7 @@ fn released(command: &str) -> bool {
         command,
         "list_containers"
             | "engine_doctor"
+            | "inventory_events"
             | "check_update"
             | "host_metrics"
             | "about_system"
@@ -204,14 +338,30 @@ fn released(command: &str) -> bool {
             | "engine_report"
             | "install_runtime"
             | "manage_stacklab"
+            | "api_library"
+            | "api_credentials"
+            | "request_history"
+            | "export_collection"
             | "workspace"
+            | "configure_container"
+            | "local_https"
+            | "run_workflow"
+            | "compose_project"
             | "create_container"
             | "change_container"
+            | "ssh_import"
+            | "ssh_keys"
+            | "ssh_identities"
+            | "ssh_key_open"
+            | "ssh_terminal_open"
             | "local_terminal_open"
             | "terminal_open"
             | "terminal_control"
             | "container_tool"
+            | "request_logs"
             | "recent_logs"
+            | "follow_logs"
+            | "read_logs"
             | "container_stats"
             | "health"
     )
@@ -289,6 +439,13 @@ mod tests {
         ));
         let mut req = json!({"draft":{"method":"GET","url":"http://localhost","format":"none","params":[],"headers":[],"auth":null,"body":"","id":uuid::Uuid::new_v4().to_string()}});
         assert!(valid("send_request", &req));
+        req["draft"]["link"] = json!({"engine":"local","server":"server","generation":"first",
+            "container":"a".repeat(64),"port":{"host":"80","target":"80/tcp","ip":"127.0.0.1"}});
+        assert!(valid("send_request", &req));
+        let mut window = json!({"link":req["draft"]["link"],"start":1000,"end":1100,"margin":1});
+        assert!(released("request_logs") && valid("request_logs", &window));
+        window["margin"] = json!(100);
+        assert!(!valid("request_logs", &window));
         req["draft"]["extra"] = json!(true);
         assert!(!valid("send_request", &req));
     }
@@ -304,6 +461,32 @@ fn resource_commands_are_strictly_typed() {
         )
     };
     assert!(released("resource_action"));
+    assert!(released("inventory_events"));
+    assert!(valid(
+        "inventory_events",
+        &json!({"engine":"local","since":123})
+    ));
+    assert!(!valid(
+        "inventory_events",
+        &json!({"engine":"local","since":-1})
+    ));
+    for kind in ["connect_network", "disconnect_network"] {
+        assert!(allowed(
+            json!({"kind":kind,"name":"test-net","id":"a".repeat(64),"container":"b".repeat(64)})
+        ));
+        assert!(!allowed(
+            json!({"kind":kind,"name":"bridge","id":"a".repeat(64),"container":"b".repeat(64)})
+        ));
+        assert!(!allowed(
+            json!({"kind":kind,"name":"test-net","id":"a".repeat(64),"container":"short"})
+        ));
+    }
+    assert!(allowed(
+        json!({"kind":"tag_image","id":"a".repeat(64),"reference":"localhost:5000/team/api:dev"})
+    ));
+    assert!(!allowed(
+        json!({"kind":"tag_image","id":"a".repeat(64),"reference":"localhost:5000/team/api"})
+    ));
     assert!(allowed(
         json!({"kind":"delete_image","id":"a".repeat(64),"tag":null})
     ));
@@ -351,4 +534,57 @@ fn terminals_require_an_exact_target_and_known_shell() {
         "terminal_control",
         &json!({"session":"invalid","action":{"kind":"close"}})
     ));
+}
+
+#[test]
+fn ssh_terminal_requires_a_structured_target() {
+    let mut args = serde_json::json!({"cols":80,"rows":24,"output":"__CHANNEL__:9",
+        "target":{"host":"dev","port":null,"user":"","folder":"/srv/project"}});
+    assert!(released("ssh_terminal_open"));
+    assert!(valid("ssh_terminal_open", &args));
+    assert!(!valid("local_terminal_open", &args));
+    args["target"]["command"] = "sh".into();
+    assert!(!valid("ssh_terminal_open", &args));
+}
+
+#[test]
+fn key_operations_reject_paths_and_passphrases() {
+    use serde_json::json;
+    let mut args = json!({"task":{"kind":"generate","name":"dev","algorithm":"ed25519"},"cols":80,"rows":24,"output":"__CHANNEL__:1"});
+    assert!(valid("ssh_key_open", &args));
+    args["task"]["name"] = "../dev".into();
+    assert!(!valid("ssh_key_open", &args));
+    args["task"]["name"] = "dev".into();
+    args["task"]["passphrase"] = "test".into();
+    assert!(!valid("ssh_key_open", &args));
+    assert!(!valid("ssh_import", &json!({"path":"/tmp/other"})));
+}
+
+#[test]
+fn workflow_compose_and_https_contracts() {
+    use serde_json::json;
+    let mut project = json!({"engine":"local","server":"s","generation":"g","up":true});
+    assert!(valid("compose_project", &project));
+    project["file"] = "/tmp/other.yaml".into();
+    assert!(!valid("compose_project", &project));
+    let mut workflow =
+        json!({"engine":"local","id":"a".repeat(64),"generation":"g","document":"{}"});
+    assert!(valid("run_workflow", &workflow));
+    workflow["document"] = "x".repeat(16385).into();
+    assert!(!valid("run_workflow", &workflow));
+    assert!(valid(
+        "local_https",
+        &json!({"action":"status","route":null})
+    ));
+    assert!(!valid(
+        "local_https",
+        &json!({"action":"start","route":null})
+    ));
+    assert!(!valid(
+        "local_https",
+        &json!({"action":"trust","route":null})
+    ));
+    for cmd in ["compose_project", "run_workflow", "local_https"] {
+        assert!(released(cmd));
+    }
 }

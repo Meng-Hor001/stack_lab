@@ -11,13 +11,14 @@ export function engineSession(win: Window, ipc: boolean) {
   const dockerDesktop = ipc && /Windows|Macintosh/.test(win.navigator?.userAgent ?? "");
   const key = "stacklab.engine";
   const saved = win.localStorage?.getItem(key) ?? win.sessionStorage?.getItem(key);
-  const firstLaunch = ipc && !(saved && (dockerDesktop ? saved === "local" : Object.hasOwn(engines, saved)));
+  const simulated = ipc && win.sessionStorage?.getItem("stacklab.simulated") === "yes";
+  const firstLaunch = ipc && !simulated && !(saved && (dockerDesktop ? saved === "local" : Object.hasOwn(engines, saved)));
   const engine: Engine = !dockerDesktop && saved && Object.hasOwn(engines, saved)
     ? saved as Engine
     : dockerDesktop ? "local" : "native";
-  const desktop = ipc;
-  const demo = !desktop && new URLSearchParams(win.location?.search).get("demo") === "1";
-  const engineLabel = demo ? "Demo workspace" : engines[engine];
+  const desktop = ipc && !simulated;
+  const demo = simulated || !ipc && new URLSearchParams(win.location?.search).get("demo") === "1";
+  const engineLabel = demo ? "Local Docker" : engines[engine];
 
   function selectEngine(next: Engine, setup = false) {
     if (setup && next === "native") win.sessionStorage?.setItem("stacklab.setup", "native");
@@ -26,7 +27,13 @@ export function engineSession(win: Window, ipc: boolean) {
     win.location.reload();
   }
 
-  return { engine, firstLaunch, desktop, dockerDesktop, demo, engineLabel, selectEngine };
+  function disconnect() {
+    win.localStorage?.removeItem(key);
+    win.sessionStorage?.removeItem(key);
+    win.location.reload();
+  }
+
+  return { engine, firstLaunch, desktop, dockerDesktop, demo, engineLabel, selectEngine, disconnect };
 }
 
 export function engineState(report: EngineReport) {

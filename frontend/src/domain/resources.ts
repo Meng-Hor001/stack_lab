@@ -1,5 +1,5 @@
 export type ResourcePage = "Images" | "Networks" | "Volumes";
-export type Page = "API client" | "Overview" | "Containers" | "Engine Center" | ResourcePage;
+export type Page = "API client" | "Overview" | "Containers" | "Engine Center" | "Settings" | ResourcePage;
 type Endpoint = { network_id: string; aliases: string[] | null; ipv4: string; ipv6: string };
 type Mount = { kind: string; name: string | null; destination: string; writable: boolean };
 export type Resources = {
@@ -21,11 +21,14 @@ export type DeleteResource =
   | { kind: "delete_volume"; name: string; created: string }
   | { kind: "delete_network"; id: string; name: string };
 export type ResourceAction = DeleteResource
+  | { kind:"tag_image"; id:string; reference:string }
+  | { kind:"connect_network"|"disconnect_network"; id:string; name:string; container:string }
   | { kind: "pull_image"; reference: string }
   | { kind: "run_image"; id: string; name: string }
   | { kind: "create_network" | "create_volume"; name: string };
 
 type Entry = {
+  candidates?: {id:string;name:string}[];
   target?: DeleteResource;
   protection?: string;
   key: string;
@@ -74,7 +77,9 @@ export function entries(data: Resources, page: ResourcePage): Entry[] {
       if (p.gateway) details.push(["Gateway", p.gateway]);
       if (p.range) details.push(["IP range", p.range]);
     }
-    return { target: {kind: "delete_network", id: n.id, name: n.name},
+    const candidates = !n.builtin && n.scope==="local" && n.driver==="bridge" && data.references ?
+      refs.filter(r=>r.state==="running" && !services.some(s=>s.id===r.id)).map(({id,name})=>({id,name})) : undefined;
+    return { candidates, target: {kind: "delete_network", id: n.id, name: n.name},
       protection: n.builtin || n.scope !== "local" ? "Built-in and non-local networks are protected." : undefined,
       key: n.id, title: n.name, subnet: n.pools?.find(p => p.subnet)?.subnet ?? undefined,
       cells: [n.name, n.driver, n.scope, count(services.length)], details, services };

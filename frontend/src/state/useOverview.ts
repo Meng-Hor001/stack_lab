@@ -1,10 +1,14 @@
 import { useEffect, useState } from "react";
 import { demo, desktop, dockerDesktop, hostMetrics } from "../inventory";
-import { sample } from "../demo/overview";
+import { sample, sampleHistory } from "../demo/overview";
 import type { HostMetrics } from "../domain/overview";
+
+export type HostPoint = { time: number; rx: number; tx: number };
+export const hostSample = { metrics: sample, history: sampleHistory };
 
 export function useOverview() {
   const [metrics, setMetrics] = useState<HostMetrics | undefined>(demo ? sample : undefined);
+  const [history, record] = useState<HostPoint[]>(demo ? sampleHistory : []);
   const [sampled, stamp] = useState("");
   useEffect(() => {
     if (!desktop || dockerDesktop) return;
@@ -16,6 +20,8 @@ export function useOverview() {
           const data = await hostMetrics();
           if (!active) return;
           setMetrics(data);
+          const { rx, tx } = data, time = Date.now();
+          record(old => rx == null || tx == null ? [] : [...old.filter(p => time - p.time <= 40000), { time, rx, tx }]);
           stamp(new Date().toLocaleTimeString());
         } catch {
           if (active) { setMetrics(undefined); stamp(""); }
@@ -29,7 +35,7 @@ export function useOverview() {
     void poll();
     return () => { active = false; window.clearTimeout(timer); };
   }, []);
-  return { metrics, sampled };
+  return { metrics, sampled, history };
 }
 
 import { resourceInventory, runtimeClient } from "../inventory";
@@ -37,6 +43,7 @@ import type { Runtime } from "../domain/runtimes";
 import type { Resources } from "../domain/resources";
 
 export type ResourceSnapshot = {
+  refreshing?: boolean;
   groups: {runtime: string; data: Resources}[];
   failed: string[];
 };
@@ -60,9 +67,12 @@ export function useResourceSummary(sources?: Runtime[]) {
     });
     return () => { active = false; };
   }, [sources]);
-  if (!summary || summary.sources !== sources) return;
+  if (!summary || !sources || summary.sources.length!==sources.length ||
+      summary.sources.some((previous,i)=>previous.server!==sources[i].server ||
+        previous.engine!==sources[i].engine || previous.connection?.generation!==sources[i].connection?.generation)) return;
   return {
     ...summary,
+    refreshing:summary.sources!==sources,
     data: summary.groups.length ? summary.groups.map(g => g.data) : undefined,
     issue: summary.failed.length ? "Unavailable · " + summary.failed.join(", ") : undefined,
   };

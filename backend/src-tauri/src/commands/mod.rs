@@ -32,7 +32,23 @@ pub async fn list_containers(app: AppHandle, engine: Engine) -> Reply<Snapshot> 
 }
 #[tauri::command]
 pub async fn create_container(app: AppHandle, engine: Engine, draft: Draft) -> Reply<String> {
-    work(move || app.state::<Session>().create(engine, &draft)).await
+    work(move || {
+        if !draft.binds.is_empty() {
+            draft.arguments()?;
+            let mounts = draft.binds.iter().map(|b| {
+                let access=if b.readonly {"read-only"} else {"READ AND WRITE"};
+                format!("{} → {} ({access})", b.name, b.destination)
+            }).collect::<Vec<_>>().join("\n");
+            let message = format!(
+                "Allow {} on {} to access these directories when started?\n{}\nThe container can read all accessible files and modify writable mounts.",
+                draft.name, engine.label(), mounts
+            );
+            if !confirm(&app, "Share host directories", message) {
+                return Err(CANCELLED.into());
+            }
+        }
+        app.state::<Session>().create(engine, &draft)
+    }).await
 }
 #[tauri::command]
 pub async fn change_container(
@@ -201,4 +217,127 @@ pub async fn resource_action(
         })
     })
     .await
+}
+
+#[tauri::command]
+pub async fn follow_logs(
+    app: AppHandle,
+    engine: Engine,
+    id: String,
+    server: String,
+    generation: String,
+) -> Reply<String> {
+    work(move || {
+        app.state::<Session>().access(engine, |docker| {
+            if !valid_id(&id)
+                || docker.server != server
+                || docker.connection.generation != generation
+            {
+                return Err(CONTAINER_GONE.into());
+            }
+            app.state::<crate::adapters::logs::Follow>()
+                .open(docker, &id)
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn read_logs(
+    app: AppHandle,
+    token: String,
+    close: bool,
+) -> Reply<crate::adapters::logs::Batch> {
+    work(move || {
+        app.state::<crate::adapters::logs::Follow>()
+            .read(&token, close)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn inventory_events(app: AppHandle, engine: Engine, since: u64) -> Reply<(u64, bool)> {
+    work(move || {
+        app.state::<Session>()
+            .reader(engine)?
+            .inventory_events(since)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn configure_container(
+    app: AppHandle,
+    engine: Engine,
+    edit: Edit,
+) -> Reply<serde_json::Value> {
+    work(move || {
+        app.state::<Session>().access(engine, |client| {
+            client.configure(&edit, |msg| confirm(&app, "Update container", msg))
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn compose_project(
+    app: AppHandle,
+    engine: Engine,
+    server: String,
+    generation: String,
+    up: bool,
+) -> Reply<String> {
+    work(move||{
+        let file=app.dialog().file().add_filter("Compose YAML",&["yaml","yml"]).blocking_pick_file()
+            .ok_or(CANCELLED)?.into_path().map_err(|_|"Choose a local file.")?;
+        if !confirm(&app,"Read trusted Compose project",format!("Resolve {}? Compose can read environment files and referenced resources. Continue only if you trust this project.", file.display())) {return Err(CANCELLED.into());}
+        app.state::<Session>().access(engine,|docker|{
+            if docker.server!=server || docker.connection.generation!=generation {return Err(CONTAINER_GONE.into());}
+            docker.project(&file,up,|message|confirm(&app,if up {"Compose up"} else {"Compose down"},message))
+        })
+    }).await
+}
+
+#[tauri::command]
+pub async fn run_workflow(
+    app: AppHandle,
+    engine: Engine,
+    id: String,
+    generation: String,
+    document: String,
+) -> Reply<crate::application::workflow::Report> {
+    work(move || {
+        crate::application::workflow::run(
+            &app.state::<Session>(),
+            &document,
+            Some((engine, &id, &generation)),
+            |message| confirm(&app, "Run local workflow", message),
+        )
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn local_https(
+    app: AppHandle,
+    action: String,
+    route: Option<crate::adapters::https::Route>,
+) -> Reply<Option<String>> {
+    work(move||{
+        let proxy=app.state::<crate::adapters::https::Proxy>().inner().clone();
+        match action.as_str(){
+            "stop"=>{proxy.stop();Ok(None)}
+            "status"=>proxy.status(),
+            "start"=>{
+                let route=route.ok_or("Choose a route.")?;
+                let (host,upstream)=route.address()?;
+                app.state::<Session>().verify_link(&route.link,&upstream)?;
+                if !confirm(&app,"Enable local HTTPS",format!("https://{host}:{} → {upstream}\nContainer {} on {}\nRun Caddy on loopback with a local certificate authority? No trust entries will be installed. Only trust the CA manually if you understand that it can sign other domains.",route.port,route.link.container,route.link.engine.label())){return Err(CANCELLED.into());}
+                let dir=app.path().app_local_data_dir().map_err(|_|"Local storage unavailable.")?.join("local-https");
+                let link=crate::domain::requests::Link{engine:route.link.engine,server:route.link.server.clone(),generation:route.link.generation.clone(),container:route.link.container.clone(),port:Port{host:route.link.port.host.clone(),ip:route.link.port.ip.clone(),target:route.link.port.target.clone()}};
+                proxy.start(&dir,route,move||app.state::<Session>().verify_link(&link,&upstream)).map(Some)
+            }
+            _=>Err("Invalid route action.".into())
+        }
+    }).await
 }

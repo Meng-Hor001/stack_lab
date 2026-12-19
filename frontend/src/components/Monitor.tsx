@@ -6,12 +6,13 @@ import {
   rate,
   type Point,
 } from "../domain/history";
-import { demo, runtimeClient, engine, engineLabel, type Container } from "../inventory";
+import { demo, runtimeClient, engine, type Container } from "../inventory";
+import { Icon } from "./Icon";
 import { Chart } from "./Chart";
 
 const mib = (v: number | null | undefined) =>
   v == null ? "Unavailable" : (v / 1048576).toFixed(1) + " MiB";
-export function Monitor({ row, close }: { row: Container; close: () => void }) {
+export function Monitor({ row, back, close }: { row: Container; back: () => void; close: () => void }) {
   const [points, update] = useState<Point[]>(() =>
     demo && row.state === "running"
       ? Array.from({ length: 149 }, (_, i) => {
@@ -40,7 +41,7 @@ export function Monitor({ row, close }: { row: Container; close: () => void }) {
       } catch (e) {
         if (active) {
           update((old) => append(old, null));
-          report("Data gap · " + commandError(e).message);
+          report("Data gap: " + commandError(e).message);
         }
       } finally {
         busy = false;
@@ -56,45 +57,29 @@ export function Monitor({ row, close }: { row: Container; close: () => void }) {
     };
   }, [paused, row.id, row.state]);
   const last = points.at(-1)?.sample;
-  return (
-    <section className="overflow-auto border-t border-edge bg-field">
-      <div className="panel-bar overflow-auto whitespace-nowrap">
-        <h2>Metrics · {row.name}</h2>
-        <code>{demo ? "Simulated" : row.runtime?.label ?? engineLabel} · 5 min · 2 s</code>
-        <span role="status">
-          {row.state !== "running"
-            ? "Unavailable while stopped"
-            : paused ? "Paused" : error ||
-              (last
-                ? new Date(last.read).toLocaleTimeString()
-                : "Waiting for sample…")}
-        </span>
-        <button
-          className="ml-auto"
-          disabled={row.state !== "running"}
-          onClick={() => pause(!paused)}
-        >
-          {paused ? "Resume" : "Pause"}
-        </button>
-        <button onClick={close}>Back to logs</button>
-      </div>
-      <div className="grid h-[calc(100%-48px)] auto-rows-[minmax(180px,1fr)] grid-cols-[repeat(auto-fit,minmax(300px,1fr))] gap-px bg-line max-[1051px]:h-auto max-[1051px]:grid-cols-[repeat(2,minmax(240px,1fr))]">
-        <Chart points={points} values={points.map((p) => p.sample?.cpu ?? null)}
-          name="CPU" unit="%" detail="100% = one CPU core" />
-        <Chart points={points}
-          values={points.map((p) => p.sample?.memory == null ? null : p.sample.memory / 1048576)}
-          name="Memory" unit="MiB" detail={"Limit · " + mib(last?.limit)} />
-        {(["rx", "tx", "disk_read", "disk_write"] as const).map((key, i) => (
-          <Chart key={key} points={points}
-            values={points.map((p, j) => {
-              const n = rate(points[j - 1], p, key);
-              return n === null ? null : n / 1024;
-            })}
-            name={["Network received", "Network sent", "Disk read", "Disk written"][i]}
-            unit="KiB/s" detail={"Cumulative · " + mib(last?.[key])}
-          />
-        ))}
-      </div>
-    </section>
-  );
+  const running = row.state === "running";
+  const cards = [
+    { name: "Memory", value: last?.memory == null ? null : last.memory / 1048576, unit: "MiB", detail: last?.limit ? "Limit " + mib(last.limit) : "No limit set" },
+    ...(["rx", "tx", "disk_read", "disk_write"] as const).map((key, i) => {
+      const n = points.length > 1 ? rate(points[points.length - 2], points[points.length - 1], key) : null;
+      return { name: ["Network received", "Network sent", "Disk read", "Disk written"][i], unit: "KiB/s",
+        value: n === null ? null : n / 1024, detail: last?.[key] == null ? "No reading returned" : mib(last[key]) + " total" };
+    }),
+  ];
+  return <section className="dock" aria-label={"Metrics for " + row.name}>
+    <div className="dock-head">
+      <h2>Metrics</h2><code>{row.name}</code><small>Last 5 min, every 2 s{demo && ", simulated"}</small>
+      <small role="status" className={error ? "text-amber" : ""}>{!running ? "Unavailable while stopped" : error || (paused ? "Paused" : last ? "" : "Waiting for sample…")}</small>
+      <div className="spacer"/>
+      <button className="btn ghost" disabled={!running} data-resume={paused} onClick={() => pause(!paused)}>{paused ? "Resume" : "Pause"}</button>
+      <button className="btn ghost" onClick={back}>Back to logs</button>
+      <button className="icon-btn" aria-label="Close metrics" onClick={close}><Icon name="close" size={16}/></button>
+    </div>
+    <div className="metrics-body">
+      <div><div className="metrics-figure"><strong>{last?.cpu == null ? <em>Unavailable</em> : last.cpu.toFixed(1) + "%"}</strong>CPU, where 100% is one core</div>
+        <Chart points={points} values={points.map(p => p.sample?.cpu ?? null)}/></div>
+      <div>{cards.map(card => <div key={card.name}><div><b>{card.name}</b><small>{card.detail}</small></div>
+        {card.value === null ? <em>Unavailable</em> : <span><strong>{card.value.toFixed(1)}</strong>{card.unit}</span>}</div>)}</div>
+    </div>
+  </section>;
 }

@@ -1,0 +1,7 @@
+.json-key { color: var(--color-ink); }
+.json-string { color: var(--color-mint); }
+.json-number { color: var(--color-blue); }
+.json-boolean { color: var(--color-blue); }
+.json-null { color: var(--color-danger); }
+.json-bracket { color: var(--color-soft); }
+.json-separator { color: var(--color-soft); }

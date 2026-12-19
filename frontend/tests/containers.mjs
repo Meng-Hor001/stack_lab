@@ -98,3 +98,132 @@ test("Compose actions separate running and removable members", async () => {
   assert.deepEqual(batchTargets(rows,"remove").map(r=>r.id), [1,2,4,5,6]);
   assert.deepEqual(batchTargets([rows[0]],"remove"), []);
 });
+
+test("duplicate names avoid collisions and fit Docker limits",async()=>{
+  const {duplicateName}=await import("../src/domain/containers.ts");
+  assert.equal(duplicateName("worker",[{name:"worker-copy"},{name:"worker-copy-2"}]),"worker-copy-3");
+  assert.ok(duplicateName("x".repeat(128),[]).length<=128);
+});
+
+test("multiple bindings and resource edits preserve unchanged settings",async()=>{
+  const { readPorts,readLimits,configure }=await import("../src/inventory.ts");
+  const form=new FormData();
+  for(const protocol of ["tcp","udp"]){
+    form.append("host","17553");
+    form.append("target","53");
+    form.append("protocol",protocol);
+  }
+  form.set("cpu","0.375");
+  form.set("memory","128");
+  form.set("restart","on-failure");
+  form.set("retries","4");
+  const limits=readLimits(form);
+  assert.deepEqual(limits,{cpu:375,memory:128,restart:"on-failure:4"});
+  const id=await create({name:"dns-test",image:"postgres:16",ports:readPorts(form),limits});
+  const row=async()=>(await inventory()).rows.find(r=>r.id===id);
+  assert.deepEqual((await row()).ports.map(p=>p.target),["53/tcp","53/udp"]);
+  form.set("cpu","");
+  form.set("memory","96");
+  const changes=readLimits(form,limits);
+  assert.deepEqual(changes,{memory:96});
+  await configure({source:{id},changes});
+  assert.deepEqual((await row()).limits,{...limits,memory:96});
+  await change(await row(),"remove");
+  form.set("protocol","tcp");
+  form.append("protocol","tcp");
+  assert.throws(()=>readPorts(form),/Duplicate/);
+});
+
+test("container controls, settings and timeline",async()=>{
+  const {configure,readExtras,readLimits}=await import("../src/inventory.ts");
+  const form=new FormData();
+  for(const [k,v] of Object.entries({affinity:"0,2-3",memory:"64",swap:"128",pids:"30",binds:"/tmp/project:/app",labels:"stage=test",probe:"true",interval:"5",timeout:"3",grace:"1",healthRetries:"2",restart:"on-failure",retries:"7"})) form.set(k,v);
+  assert.deepEqual(readLimits(form),{affinity:"0,2-3",pids:30,memory:64,swap:128,restart:"on-failure:7"});
+  const extra=readExtras(form);
+  assert.deepEqual(extra.binds,[{name:"/tmp/project",destination:"/app",readonly:true}]);
+  assert.equal(extra.probe.interval,5);
+  assert.equal(extra.probe.retries,2);
+  const id=await create({name:"controls-test",image:"postgres:16",environment:["MODE=test"],...extra});
+  const row=async()=>(await inventory()).rows.find(r=>r.id===id);
+  const control=(operation,new_name)=>configure({source:{id},changes:{},operation,new_name});
+  await control("rename","controls-new");
+  assert.equal((await row()).name,"controls-new");
+  await change(await row(),"start");
+  await control("pause");
+  assert.equal((await row()).state,"paused");
+  await control("resume");
+  assert.equal((await row()).state,"running");
+  assert.deepEqual((await control("settings")).environment,["MODE=test"]);
+  assert.deepEqual((await control("events")).map(e=>e.action),["resume","pause","start","rename","create"]);
+  await change(await row(),"stop");
+  await change(await row(),"remove");
+});
+
+test("isolated edits respect existing memory and swap limits",async()=>{
+  const {readLimits}=await import("../src/inventory.ts");
+  const previous={memory:96,swap:128,pids:32,affinity:"0"};
+  for(const [key,value,expected] of [["swap","96",96],["pids","48",48],["affinity","1","1"]]){
+    const form=new FormData();
+    form.set(key,value);
+    assert.deepEqual(readLimits(form,previous),{[key]:expected});
+  }
+  const form=new FormData();
+  form.set("memory","160");
+  assert.throws(()=>readLimits(form,previous),/swap/);
+  form.set("swap","192");
+  assert.deepEqual(readLimits(form,previous),{memory:160,swap:192});
+});
+
+test("recreation releases only the stopped source's port and preserves its name",async()=>{
+  const {checkConflicts}=await import("../src/domain/containers.ts");
+  const source={id:"source",name:"original",state:"exited",ports:[{host:"18080",ip:"127.0.0.1",target:"80/tcp"}]};
+  const check=(rows,name="copy",protocol="tcp")=>checkConflicts(rows,name,"18080",undefined,protocol,source);
+  assert.equal(check([{...source}]),"");
+  assert.match(check([source],"original"),/name/);
+  assert.match(check([{...source,state:"paused"}]),/18080/);
+  assert.match(check([source,{...source,id:"other"}]),/18080/);
+  assert.equal(check([{...source,state:"running"}],"copy","udp"),"");
+});
+
+test("demo recreation preserves the source and rejects stale controls and conflicts",async()=>{
+  const {demoInventory}=await import("../src/demo/containers.ts");
+  const demo=demoInventory();
+  const original={name:"source",image:"postgres:16",host:19001,target:5432,environment:["MODE=old"]};
+  const id=await demo.create(original);
+  const read=async key=>(await demo.inventory()).rows.find(r=>r.id===key);
+  const edit={source:{id},changes:{}};
+  await assert.rejects(demo.configure({...edit,operation:"pause"}),/changed/);
+  await demo.change(await read(id),"start");
+  const replacement={...original,name:"replacement",recreate:true,copy_from:{id},environment:["MODE=new"]};
+  await assert.rejects(demo.create(replacement),/port/);
+  await demo.configure({...edit,operation:"pause",state:"running"});
+  await assert.rejects(demo.configure({...edit,operation:"rename",state:"running",new_name:"stale"}),/changed/);
+  await assert.rejects(demo.create(replacement),/port/);
+  await demo.configure({...edit,operation:"resume",state:"paused"});
+  await demo.change(await read(id),"stop");
+  const before=structuredClone(await read(id));
+  await assert.rejects(demo.create({...replacement,name:"source"}),/name/);
+  const copy=await demo.create(replacement);
+  assert.deepEqual(await read(id),before);
+  assert.equal((await read(copy)).state,"created");
+  const env=async id=>(await demo.configure({source:{id},operation:"settings"})).environment;
+  assert.deepEqual(await env(id),["MODE=old"]);
+  assert.deepEqual(await env(copy),["MODE=new"]);
+  await demo.change(await read(id),"remove");
+  await assert.rejects(demo.create({...replacement,name:"another"}),/no longer exists/);
+  assert.deepEqual(await env(copy),["MODE=new"]);
+});
+
+test("drive letters do not split Windows mount sources",async()=>{
+  const {readExtras}=await import("../src/domain/containers.ts");
+  const form=new FormData();
+  form.set("binds","C:\\Projects\\my app:/work\nD:/data:/data:rw");
+  assert.deepEqual(readExtras(form).binds,[
+    {name:"C:\\Projects\\my app",destination:"/work",readonly:true},
+    {name:"D:/data",destination:"/data",readonly:false},
+  ]);
+  for(const bad of ["C:\\:/work","C:relative:/app","C:/../secret:/app","C:/work:/data:bad","\\\\host\\share:/app"]){
+    form.set("binds",bad);
+    assert.throws(()=>readExtras(form));
+  }
+});

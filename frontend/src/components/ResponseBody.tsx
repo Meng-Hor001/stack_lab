@@ -25,7 +25,7 @@ export function ResponseBody({ body, demo }: { body: string; demo: boolean }) {
         const pair = json && line.match(/^(\s*"[^"]+"):\s*(".*")(,?)$/);
         return <div key={index}>
           <i className="mr-[22px] inline-block text-muted not-italic">{index + 1}</i>
-          {pair ? <><em className="text-[#98bcff] not-italic">{pair[1]}</em>: <span className="text-mint">{pair[2]}</span>{pair[3]}</> : line}
+          {pair ? <><em className="text-blue not-italic">{pair[1]}</em>: <span className="text-mint">{pair[2]}</span>{pair[3]}</> : line}
         </div>;
       })}
     </pre>

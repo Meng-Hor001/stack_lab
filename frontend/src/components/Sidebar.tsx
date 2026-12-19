@@ -1,29 +1,27 @@
-import { createContext, useContext } from "react";
+import { createContext, useContext, useState } from "react";
 import { showAbout, version } from "./About";
+import { ConfirmDialog } from "./ConfirmDialog";
 import { Icon } from "./Icon";
-import { WorkspaceContext } from "../state/Workspaces";
-import { demo, desktop } from "../inventory";
-import { useOverview } from "../state/useOverview";
+import type { HostMetrics } from "../domain/overview";
 import type { Page } from "../domain/resources";
+import type { EngineControl } from "../state/useEngineControl";
 
-type Destination = Exclude<Page, "Overview"> | "Compose";
 type Navigation = {
-  counts: Partial<Record<Destination, number>>;
-  compose: boolean;
-  projects: () => void;
-  search: () => void;
+  counts: Partial<Record<Page, number>>;
+  collapsed: boolean;
+  toggleSidebar: () => void;
   connected: boolean;
   running: number;
   stale: boolean;
   busy: boolean;
+  metrics?: HostMetrics;
+  engine?: EngineControl;
 };
 export const NavigationContext = createContext<Navigation | null>(null);
-const docker: Destination[] = ["Containers", "Compose", "Images", "Volumes", "Networks"];
-const tools: Destination[] = ["API client"];
 
 const glyph = {
-  Containers:"cube", Compose:"compose", Images:"stacks", Volumes:"volume", Networks:"network",
-  "API client":"api", "Engine Center":"server",
+  Overview:"overview", Containers:"cube", Images:"stacks", Volumes:"volume", Networks:"network",
+  "API client":"api", "Engine Center":"server", Settings:"settings",
 } as const;
 
 function Meter({ value, max, name }: { value: number; max: number; name: string }) {
@@ -33,70 +31,85 @@ function Meter({ value, max, name }: { value: number; max: number; name: string 
   </div>;
 }
 
+export function StopEngineDialog({ open, engine, close }: { open: boolean; engine: EngineControl; close: () => void }) {
+  return <ConfirmDialog open={open} danger title="Stop StackLab Engine"
+    description="Containers may continue running. Stop them individually first if needed."
+    confirm="Stop engine" pending={engine.pending ? "Stopping…" : undefined} error={engine.error}
+    onClose={close} onConfirm={async () => { if (await engine.manage(false)) close(); }}/>;
+}
+
+function EngineSwitch({ engine }: { engine: EngineControl }) {
+  const [asking, ask] = useState(false);
+  const { status, running, pending } = engine;
+  return <div className="engine-switch">
+    <div>
+      <strong>StackLab Engine</strong>
+      <span className="dot" data-tone={running ? "mint" : pending ? "amber" : "muted"} role="status">{status}{pending && "…"}</span>
+    </div>
+    {running ? <button disabled={!!pending} onClick={() => ask(true)}><Icon name="stop" size={12}/>Stop</button> :
+      <button className="start" disabled={!!pending || status !== "Stopped"} onClick={() => void engine.manage(true)}>
+        <Icon name="start" size={12}/>Start</button>}
+    <StopEngineDialog open={asking} engine={engine} close={() => ask(false)}/>
+  </div>;
+}
+
 function RuntimeSummary({ info }: { info: Navigation }) {
-  const { metrics } = useOverview();
+  const { metrics } = info;
   const ram = metrics?.memory;
   const cpu = metrics?.cpu;
   const gib = (bytes: number) => (bytes / 2 ** 30).toFixed(1);
+  const state = info.connected ? "Online" : info.stale ? "Stale" : info.busy ? "Checking" : "Offline";
   return <div className="runtime-summary">
-    <div className="flex items-center justify-between">
-      <strong>{demo ? "Demo" : "Local runtimes"}</strong>
-      <span className={info.connected ? "text-mint" : "text-soft"}>
-        <i className="size-2 rounded-full bg-current"/>
-        {info.connected ? "Online" : info.stale ? "Stale" : info.busy ? "Checking" : "Offline"}
-      </span>
+    <div className="runtime-head">
+      <strong>Local runtimes</strong>
+      <span className="dot" data-tone={info.connected ? "mint" : "amber"}>{state}</span>
     </div>
-    <dl>
-      <dt>Running</dt><dd>{info.connected && info.counts.Containers != null ? info.running + " / " + info.counts.Containers : "—"}</dd>
-      {cpu != null && <><dt>Host CPU</dt><dd>{Math.round(cpu)}%</dd>
-        <dd className="host-usage"><Meter name="Host CPU usage" value={cpu} max={100}/></dd></>}
-      {ram && ram[1] > 0 && <><dt>Memory</dt><dd>{gib(ram[0])} / {gib(ram[1])} GiB</dd>
-        <dd className="host-usage"><Meter name="Host memory usage" value={ram[0]} max={ram[1]}/></dd></>}
-    </dl>
+    <div className="runtime-stat"><span>Running</span>
+      <b>{(info.connected || info.stale) && info.counts.Containers != null ? info.running + " / " + info.counts.Containers : "—"}</b></div>
+    {cpu != null && <>
+      <div className="runtime-stat"><span>Host CPU</span><b>{Math.round(cpu)}%</b></div>
+      <Meter name="Host CPU usage" value={cpu} max={100}/>
+    </>}
+    {ram && ram[1] > 0 && <>
+      <div className="runtime-stat"><span>Memory</span><b>{gib(ram[0])} / {gib(ram[1])} GiB</b></div>
+      <Meter name="Host memory usage" value={ram[0]} max={ram[1]}/>
+    </>}
+    {info.engine?.supported && <EngineSwitch engine={info.engine}/>}
   </div>;
 }
 
 export function Sidebar({ page, navigate }: { page: Page; navigate: (page: Page) => void }) {
   const info = useContext(NavigationContext);
-  const workspace = useContext(WorkspaceContext)?.current?.name ?? (demo ? "Demo" : "Local");
-  const active = page === "Containers" && info?.compose ? "Compose" : page;
-
-  function item(n: Destination) {
+  function item(n: Page) {
     const count = info?.counts[n];
-    const preview = n !== "Containers" && n !== "Compose";
-    return <button key={n} className="plain side-link"
-      aria-label={n} aria-current={active === n ? "page" : undefined}
-      onClick={() => n === "Compose" ? info?.projects() : navigate(n)}
-      title={preview ? n + " · Preview" : n}>
-      <Icon name={glyph[n]} size={19}/>
+    return <button key={n} className="side-link" aria-label={n} title={n}
+      aria-current={page === n ? "page" : undefined} onClick={() => navigate(n)}>
+      <Icon name={glyph[n]} size={18}/>
       <span className="side-label">{n}</span>
-      {count != null ? <small className="side-count">{count}</small> :
-        preview && <small className="side-preview">Preview</small>}
+      {count != null && <small>{count}</small>}
     </button>;
   }
-  return <nav className="stack-nav" aria-label="Main navigation">
-    <button className="plain workspace-link" aria-label="Workspace and runtimes" title={workspace + " · Workspace and runtimes"}
-      onClick={() => document.querySelector<HTMLDialogElement>("#stacklab-settings")?.showModal()}>
-      <span className="workspace-mark"><Icon name="stacks" size={21}/></span>
-      <span className="side-label"><small>Workspace</small><strong className="block truncate">{workspace}</strong></span>
-      <Icon name="switch" size={16}/>
-    </button>
-    {info && <button className="side-search" onClick={info.search} title="Search containers (Ctrl+K)" aria-label="Search containers">
-      <Icon name="search" size={16}/><span className="side-label">Find containers</span><kbd>Ctrl K</kbd>
-    </button>}
-    <h2>Docker</h2>
-    {docker.map(item)}
-    <h2>Tools</h2>
-    {tools.map(item)}
-    <div className="mt-auto shrink-0 pt-5">
+  const toggle = info?.collapsed ? "Expand sidebar" : "Collapse sidebar";
+  return <div className="nav-frame">
+    <nav className="stack-nav" data-collapsed={!!info?.collapsed} aria-label="Main navigation">
+      {item("Overview")}
+      <div className="side-group"><h2>Docker</h2>
+        {(["Containers","Images","Volumes","Networks"] as const).map(item)}
+      </div>
+      <div className="side-group"><h2>Tools</h2>{item("API client")}</div>
+      <div className="side-spacer"/>
       {info && <RuntimeSummary info={info}/>}
-      {desktop && <button className="plain side-link w-full" aria-label="Engine Center" title="Engine Center"
-        aria-current={page === "Engine Center" ? "page" : undefined} onClick={() => navigate("Engine Center")}>
-        <Icon name="server"/><span className="side-label">Engine Center</span>
-      </button>}
-      <button className="plain side-link w-full" onClick={showAbout} aria-label="About StackLab" title="About StackLab">
-        <Icon name="info"/><span className="side-label">About</span><small className="side-preview">v{version}</small>
-      </button>
-    </div>
-  </nav>;
+      <div className="side-foot">
+        {item("Engine Center")}
+        {item("Settings")}
+        <button className="side-link" onClick={showAbout} aria-label="About StackLab" title="About StackLab">
+          <Icon name="info" size={18}/><span className="side-label">About</span><small>v{version}</small>
+        </button>
+      </div>
+    </nav>
+    {info && <button className="side-toggle" aria-label={toggle} title={toggle}
+      aria-expanded={!info.collapsed} onClick={info.toggleSidebar}>
+      <Icon name={info.collapsed ? "chevron" : "chevronLeft"} size={14}/>
+    </button>}
+  </div>;
 }

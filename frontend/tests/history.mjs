@@ -27,3 +27,21 @@ test("rates require uninterrupted samples and a stable container generation", ()
   ])
     assert.equal(rate(first, next, "rx"), null);
 });
+
+import {logBuffer} from "../src/domain/logBuffer.ts";
+test("logs keep genuine duplicates and enforce count and UTF-8 byte limits",()=>{
+  const append=logBuffer();
+  const first=append(Array(5001).fill("repeat"),3);
+  assert.equal(first.lines.length,5000);
+  assert.equal(first.skipped,4);
+  const next=append(Array(1024).fill("😄".repeat(1024)));
+  assert.equal(next.lines.length,1023);
+  assert.equal(next.skipped,5005);
+});
+
+test("restart clears chart history even after a gap",()=>{
+  const old=append([], {...simulate(1000),started:"first"},1000);
+  const next=append(append(old,null,2000),{...simulate(3000),started:"new"},3000);
+  assert.equal(next.length,1);
+  assert.equal(next[0].sample.started,"new");
+});

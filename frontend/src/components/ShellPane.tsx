@@ -7,8 +7,10 @@ import { engine as defaultEngine, dockerDesktop, runtimeClient, type Container }
 import { connectShell } from "../ipc/terminal";
 import { commandError } from "../ipc/errors";
 
-type Props = {row:Container | null; shell:"sh" | "bash"; active:boolean};
-export default function ShellPane({row, shell, active}: Props) {
+import type { KeyTask, SshTarget } from "../ipc/client";
+
+type Props = {task?:KeyTask; ssh?:SshTarget; row:Container | null; shell:"sh" | "bash"; active:boolean};
+export default function ShellPane({row, shell, active, ssh, task}: Props) {
   const host = useRef<HTMLDivElement>(null);
   const find = useRef<HTMLInputElement>(null);
   const instance = useRef<{term:Terminal; fit:FitAddon; search:SearchAddon} | null>(null);
@@ -26,8 +28,8 @@ export default function ShellPane({row, shell, active}: Props) {
     const term = new Terminal({
       fontFamily:'"IBM Plex Mono", "Liberation Mono", monospace',
       fontSize:14, lineHeight:1.2, scrollback:4000, cursorBlink:true, disableStdin:true,
-      theme:{background:"#0d141c",foreground:"#e1eaf4",cursor:"#79e0c3",
-        selectionBackground:"#35536c",green:"#79e0c3",red:"#ffa5a1",blue:"#8abaff"},
+      theme:{background:"#0b121a",foreground:"#ecf2f7",cursor:"#6fe1c2",
+        selectionBackground:"#2a3c4b",green:"#6fe1c2",red:"#ffa5a1",blue:"#85baff"},
       linkHandler:{activate: () => {}},
     });
     const fit = new FitAddon(), search = new SearchAddon();
@@ -40,7 +42,7 @@ export default function ShellPane({row, shell, active}: Props) {
     tell("");
     const size = {cols:term.cols, rows:term.rows};
     const session = connectShell(runtimeClient(engine ?? defaultEngine), id,
-      local ? {...size, local:true} : {...size, server:server!, started:started!, shell}, {
+      task ? {...size,task} : ssh ? {...size, ssh} : local ? {...size, local:true} : {...size, server:server!, started:started!, shell}, {
         ready: () => {
           term.options.disableStdin = false;
           setStatus("Connected");
@@ -73,7 +75,7 @@ export default function ShellPane({row, shell, active}: Props) {
       instance.current = null;
       term.dispose();
     };
-  }, [local, engine, server, id, started, shell, attempt]);
+  }, [task, ssh, local, engine, server, id, started, shell, attempt]);
 
   useEffect(() => {
     if (!active || !instance.current) return;
@@ -110,10 +112,10 @@ export default function ShellPane({row, shell, active}: Props) {
     <div className="shell-controls">
       <span role="status" className={status === "Connected" ? "text-mint" : "text-soft"} title={message || status}>
         <i className="size-2 rounded-full bg-current shrink-0"/>
-        <b className="truncate">{message || status}</b>
+        <b className="truncate">{message || ((ssh || task) && status === "Connected" ? "SSH running" : status)}</b>
       </span>
-      {status !== "Connected" && status !== "Connecting…" && <button onClick={() => restart(n => n+1)}>Reconnect</button>}
-      {row ? <small title={row.name}>{row.runtime?.label} / {row.name}</small> : <small>This computer</small>}
+      {!task && status !== "Connected" && status !== "Connecting…" && <button onClick={() => restart(n => n+1)}>Reconnect</button>}
+      {row ? <small title={row.name}>{row.runtime?.label} / {row.name}</small> : <small>{task ? task.name : ssh ? ssh.host : "This computer"}</small>}
       <input type="search" aria-label="Search terminal" placeholder="Find in terminal" ref={find}
         onChange={e => { if (!e.target.value) instance.current?.search.clearDecorations(); }}
         onKeyDown={e => {

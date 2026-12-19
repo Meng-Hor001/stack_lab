@@ -1,43 +1,75 @@
-import { Header } from "./components/Header";
-import { NavigationContext } from "./components/Sidebar";
-import { ApiClient } from "./screens/ApiClient";
+import { NavigationContext, Sidebar } from "./components/Sidebar";
+import { PageBanner } from "./components/Banner";
+import { ConfirmDialog } from "./components/ConfirmDialog";
+import { Toast, type Notice } from "./components/Toast";
+import { Overview } from "./screens/Overview";
+import { Settings } from "./screens/Settings";
+import { EnginePicker } from "./screens/EnginePicker";
+import { useEngineControl } from "./state/useEngineControl";
+import { useRequestHistory } from "./state/useRequestHistory";
+import { useWorkspaces } from "./state/Workspaces";
 import { ResourceView } from "./screens/ResourceView";
 import { About } from "./components/About";
-import { useState, useEffect } from "react";
-import { desktop, engine } from "./inventory";
+import { lazy, Suspense, useState, useEffect } from "react";
+import { demo, desktop, engine, resetDemo } from "./inventory";
 import { rowKey } from "./domain/runtimes";
 import type { Page } from "./domain/resources";
 
-import { useResourceSummary } from "./state/useOverview";
+import { useOverview, useResourceSummary } from "./state/useOverview";
 import { useInventory } from "./state/useInventory";
 import { Containers } from "./screens/Containers";
 import { EngineCenter } from "./screens/EngineCenter";
+
+const ApiClient = lazy(() => import("./screens/ApiClient").then(({ApiClient}) => ({default:ApiClient})));
 
 export function App() {
   const [page, setPage] = useState<Page>(() =>
     desktop && engine === "native" && window.sessionStorage.getItem("stacklab.setup") === "native"
       ? "Engine Center" : "Containers"
   );
+  const { beforeLeave, current } = useWorkspaces();
+  const [sidebarPreference, setSidebarPreference] = useState<boolean | undefined>(() => {
+    try {
+      const mode = window.localStorage?.getItem("stacklab.sidebar");
+      return mode === "icons" ? true : mode === "full" ? false : undefined;
+    } catch { return undefined; }
+  });
+  const [narrow, setNarrow] = useState(() => window.matchMedia?.("(max-width: 1089px)").matches ?? false);
+  useEffect(() => {
+    const query = window.matchMedia("(max-width: 1089px)");
+    const update = () => setNarrow(query.matches);
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
+  const collapsed = sidebarPreference ?? narrow;
+  function toggleSidebar() {
+    setSidebarPreference(!collapsed);
+    try { window.localStorage.setItem("stacklab.sidebar", collapsed ? "full" : "icons"); }
+    catch { /* Keep this window's preference when storage is unavailable. */ }
+  }
   const state = useInventory(page);
-  const [compose, setCompose] = useState(false);
+  const [resourceKey,focusResource]=useState("");
+  const [apiPort,setApiPort] = useState("");
   const inventory = useResourceSummary(state.sources);
   const resources = inventory?.data;
-  const projects = new Set(state.rows.filter(r => r.compose_project).map(r =>
-    JSON.stringify([r.runtime?.engine, r.runtime?.server, r.compose_project])));
-  function navigate(next: Page, onlyProjects = false) {
-    if (next === "Containers") {
-      if (compose !== onlyProjects) {
-        state.filter("");
-        state.search("");
-        state.select("");
-      }
-      setCompose(onlyProjects);
-    }
-    if (desktop && page === "Engine Center" && next !== page && next !== "Containers") void state.refresh();
+  const { metrics, history } = useOverview();
+  const control = useEngineControl(() => void state.refresh());
+  const { entries } = useRequestHistory(current?.id);
+  const [reconnecting, setReconnecting] = useState(true);
+  const [resetting, askReset] = useState(false);
+  const [toast, notify] = useState<Notice | null>(null);
+  useEffect(() => { if (!state.stale) setReconnecting(true); }, [state.stale]);
+  async function navigate(next: Page) {
+    if (page === "API client" && next !== page && beforeLeave?.current && !await beforeLeave.current())
+      return false;
+    if (desktop && page === "Engine Center" && next !== page && !["Containers","Overview"].includes(next)) void state.refresh();
     if (desktop && page === "Containers" && next === page && !state.busy) void state.refresh();
     state.toggle(false);
     state.setMonitor(false);
+    if (next !== "API client") setApiPort("");
+    focusResource("");
     setPage(next);
+    return true;
   }
   function inspectContainer(server: string, runtime: string, id: string) {
     const source = state.sources.find(s => s.server === server && s.label === runtime);
@@ -47,8 +79,8 @@ export function App() {
     state.search("");
     state.select(rowKey({id, runtime: desktop ? source : undefined}));
   }
-  function searchContainers() {
-    navigate("Containers");
+  async function searchContainers() {
+    if (!await navigate("Containers")) return;
     state.filter("");
     requestAnimationFrame(() => {
       const input = document.querySelector<HTMLInputElement>("#container-query");
@@ -70,25 +102,51 @@ export function App() {
     openCenter: () => navigate("Engine Center"), onRefresh: () => void state.refresh() };
   return (
     <NavigationContext.Provider value={{
-      compose, projects: () => navigate("Containers", true), search: searchContainers,
+      collapsed, toggleSidebar, metrics, engine: control,
       busy: state.busy, connected: !!state.server, stale: state.stale,
       running: state.rows.filter(r => r.state === "running").length,
       counts: {
         Containers: state.time ? state.rows.length : undefined,
-        Compose: state.time ? projects.size : undefined,
         Images: resources?.reduce((n,r) => n + r.images.length,0),
         Volumes: resources?.reduce((n,r) => n + r.volumes.length,0),
         Networks: resources?.reduce((n,r) => n + r.networks.length,0),
       }
     }}>
-      {page === "API client" && <ApiClient header={header} rows={state.stale ? [] : state.rows}
-        selected={state.id} navigate={navigate} />}
-      {(page === "Images" || page === "Networks" || page === "Volumes") &&
-        <ResourceView inspectContainer={inspectContainer} inventory={inventory} page={page} navigate={navigate} header={header} />}
-      {page === "Engine Center" && <EngineCenter navigate={navigate} />}
-      <Containers compose={compose} page={page} navigate={navigate} state={state} />
-      <Header {...header} />
-      <About />
+      <Sidebar page={page} navigate={navigate}/>
+      <div className="app-main">
+        {demo && <PageBanner tone="mint" title="Demo data. Changes are isolated from Live" action={<button className="btn small" aria-label="Reset demo" disabled={state.busy} onClick={() => askReset(true)}>Reset demo</button>}/>}
+        {state.stale && page !== "Engine Center" && <PageBanner title={"Stale snapshot from " + state.time + ". Container actions are disabled"} action={<button className="btn small" disabled={state.busy} onClick={() => void state.refresh()}>
+          {state.busy ? "Reconnecting…" : "Reconnect"}</button>}/>}
+        {page === "Overview" && <Overview rows={state.rows} snapshotServer={state.snapshotServer} time={state.time} error={state.error}
+          header={header} navigate={navigate} inventory={inventory} metrics={metrics} history={history} latest={entries[0]}
+          inspect={id => { void navigate("Containers"); state.filter(""); state.search(""); state.select(id); }}
+          containers={status => { void navigate("Containers"); state.search(""); state.filter(status); }}/>}
+        {page === "API client" && <Suspense fallback={<p role="status">Opening API client…</p>}><ApiClient refresh={() => state.refresh()} header={header} rows={state.stale ? [] : state.rows}
+          selected={state.id} initialPort={apiPort} navigate={navigate} notify={notify} /></Suspense>}
+        {(page === "Images" || page === "Networks" || page === "Volumes") &&
+          <ResourceView initialKey={resourceKey} inspectContainer={inspectContainer} inventory={inventory} page={page} navigate={navigate} header={header} />}
+        {page === "Engine Center" && (state.stale && reconnecting ?
+          <EnginePicker lost={state.time} reconnect={() => void state.refresh()} dismiss={() => setReconnecting(false)}/> :
+          <EngineCenter navigate={navigate} control={control}/>)}
+        {page === "Settings" && <Settings header={header} containers={state.rows.length} rows={state.stale ? [] : state.rows}/>}
+        <Containers links={{groups:inventory?.groups,inspect:(page,key)=>{
+          void navigate(page);
+          focusResource(key);
+        }}} openPort={port => {
+          setApiPort(port);
+          void navigate("API client");
+        }} page={page} navigate={navigate} state={state} notify={notify} />
+      </div>
+      <ConfirmDialog open={resetting} title="Reset demo data" confirm="Reset demo"
+        description="Restore the sample containers and clear demo history." onClose={() => askReset(false)} onConfirm={async () => {
+          askReset(false);
+          resetDemo();
+          state.search(""); state.filter(""); state.select("");
+          await state.refresh("");
+          notify({ title: "Demo data restored", detail: "Sample containers are back to their first state" });
+        }}/>
+      <Toast notice={toast} dismiss={() => notify(null)}/>
+      <About openRuntimes={() => void navigate("Engine Center")}/>
     </NavigationContext.Provider>
   );
 }

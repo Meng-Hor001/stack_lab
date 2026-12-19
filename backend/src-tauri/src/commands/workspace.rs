@@ -28,22 +28,24 @@ fn execute(app: &tauri::AppHandle, dir: &std::path::Path, action: Action) -> Rep
     let mut target = None;
     let message = match &action {
         Action::Backup => Some(
-            "Replace the manual backup with the current workspace names and container references?".to_owned(),
+            "Replace the manual backup with the current workspaces, API libraries and container references?".to_owned(),
         ),
         Action::Restore => Some(
-            "Recover missing workspaces and references? Existing names, IDs and Docker data will stay unchanged.".to_owned(),
+            "Recover missing workspaces, their API libraries and references? Existing names, IDs and Docker data will stay unchanged.".to_owned(),
         ),
         Action::Delete { id } => {
-            let before = open()?.finish()?;
+            let preview = open()?;
+            let credentials = preview.credential_ids(id)?;
+            let before = preview.finish()?;
             if before.active != *id || before.items.len() < 2 {
                 return Err("Select a deletable workspace first.".into());
             }
             let item = before.items.into_iter().find(|w| w.id == *id).ok_or("Workspace missing.")?;
             let msg = format!(
-                "Delete workspace “{}” ({}) and all its references? Docker resources stay unchanged.",
-                item.name, item.id
+                "Delete workspace “{}” ({}) including its API library, history, {} saved API credentials and references? Docker resources stay unchanged.",
+                item.name, item.id, credentials.len()
             );
-            target = Some((item, before.pins));
+            target = Some((item, before.pins,credentials));
             Some(msg)
         }
         _ => None,
@@ -54,9 +56,10 @@ fn execute(app: &tauri::AppHandle, dir: &std::path::Path, action: Action) -> Rep
         }
     }
     let store = open()?;
-    if let Some((item, pins)) = target {
+    if let Some((item, pins, credentials)) = target {
         let snap = store.snapshot()?;
-        if snap.active != item.id
+        if store.credential_ids(&item.id)? != credentials
+            || snap.active != item.id
             || snap.pins != pins
             || !snap
                 .items
@@ -66,10 +69,104 @@ fn execute(app: &tauri::AppHandle, dir: &std::path::Path, action: Action) -> Rep
             return Err("Workspace changed. Refresh before deleting.".into());
         }
     }
+    let switch = matches!(
+        action,
+        Action::Select { .. } | Action::Create { .. } | Action::Delete { .. }
+    );
+    let cleanup = matches!(action, Action::List | Action::Delete { .. });
     let result = match action {
         Action::Backup => store.backup(&path).and_then(|_| store.finish()),
         Action::Restore => store.recover_missing(&path).and_then(|_| store.finish()),
         _ => apply(store, action),
     };
+    if switch && result.is_ok() {
+        app.state::<crate::adapters::https::Proxy>().stop();
+    }
+    if cleanup && result.is_ok() {
+        if let Ok(db) = open() {
+            let _ = db.retry_key_deletions();
+        }
+    }
     result.map_err(|msg| Failure::new(Code::Storage, msg))
+}
+
+#[tauri::command]
+pub async fn api_library(
+    app: tauri::AppHandle,
+    workspace: String,
+    revision: u32,
+    document: Option<String>,
+) -> Reply<(u32, Option<String>)> {
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|_| "App data folder unavailable.")?;
+    super::work(move || {
+        Sqlite::begin(&dir.join("workspaces.sqlite3"))?.library(&workspace, revision, document)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn export_collection(app: tauri::AppHandle, document: String) -> Reply<()> {
+    use std::io::Write;
+    use tauri_plugin_dialog::DialogExt;
+    super::work(move || {
+        let json: serde_json::Value =
+            serde_json::from_str(&document).map_err(|_| "Invalid export data.")?;
+        let filename = if json.get("_postman_variable_scope").and_then(|v| v.as_str())
+            == Some("environment")
+        {
+            "environment.postman_environment.json"
+        } else if json["checks"].is_array() && json["container"].is_string() {
+            "stacklab-workflow.json"
+        } else if json["format"] == "stacklab-diagnostics-v1" {
+            "stacklab-diagnostics.json"
+        } else if json["version"] == "1" && json["items"].is_array() {
+            "collection.bruno.json"
+        } else if json.pointer("/info/schema").is_some() {
+            "collection.postman_collection.json"
+        } else {
+            "collection.json"
+        };
+        let file = app
+            .dialog()
+            .file()
+            .add_filter("JSON", &["json"])
+            .set_file_name(filename)
+            .blocking_save_file()
+            .ok_or(CANCELLED)?
+            .into_path()
+            .map_err(|_| "Select a local JSON file.")?;
+        if file.extension().and_then(|s| s.to_str()) != Some("json") {
+            return Err("Choose a file ending in .json.".into());
+        }
+        let mut options = std::fs::OpenOptions::new();
+        options.create_new(true).write(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut out = options
+            .open(file)
+            .map_err(|_| "Choose a new filename in a writable folder.")?;
+        out.write_all(document.as_bytes())
+            .map_err(|_| "Could not write the JSON file.".into())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn request_history(
+    app: tauri::AppHandle,
+    workspace: String,
+    action: crate::adapters::sqlite::history::Action,
+) -> Reply<crate::adapters::sqlite::history::History> {
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|_| "App data folder unavailable.")?;
+    super::work(move || Sqlite::begin(&dir.join("workspaces.sqlite3"))?.history(&workspace, action))
+        .await
 }

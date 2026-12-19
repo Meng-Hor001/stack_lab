@@ -1,0 +1,108 @@
+import { LocalHttps } from "../components/LocalHttps";
+import { useEffect, useState, type ReactNode } from "react";
+import { multiRuntime, setMultiRuntime, apiCredentials, demo, desktop, disconnect, dockerDesktop, engine, engines, installed, selectEngine, switchDemo, type Engine } from "../inventory";
+import { commandError } from "../ipc/errors";
+import { version } from "../components/About";
+import { ConfirmDialog } from "../components/ConfirmDialog";
+import { Icon } from "../components/Icon";
+import { Select } from "../components/Select";
+import { Toast, type Notice } from "../components/Toast";
+import { WorkspacePicker } from "../components/WorkspacePicker";
+import { sessionOnly, setSessionOnly } from "../state/credentialMode";
+import { useRequestHistory } from "../state/useRequestHistory";
+import { useWorkspaces } from "../state/Workspaces";
+import type { Session } from "../state/session";
+import "./Settings.css";
+
+type Store = "locked" | "unlocked" | "session" | "checking";
+const stores: Record<Store, [string, string]> = {
+  checking: ["Checking credential store", "Waiting for the system keyring"],
+  locked: ["Credential store locked", "Unlock it to use saved credentials"],
+  unlocked: ["Credential store unlocked", "Saved credentials are available to requests"],
+  session: ["Session-only credentials", "Credentials clear when StackLab closes"],
+};
+
+function Section({ title, hint, children }: { title: string; hint: string; children: ReactNode }) {
+  return <section className="settings-section"><div><h2>{title}</h2><p>{hint}</p></div><div>{children}</div></section>;
+}
+
+export function Settings({ header, containers, rows=[] }: { header: Session; containers: number; rows?:import("../inventory").Container[] }) {
+  const { current } = useWorkspaces();
+  const { enabled, entries, error, apply } = useRequestHistory(current?.id);
+  const [store, setStore] = useState<Store>(sessionOnly() ? "session" : desktop ? "checking" : "locked");
+  const [problem, report] = useState("");
+  const [dialog, open] = useState<"diagnostics" | "history" | null>(null);
+  const [notice, notify] = useState<Notice | null>(null);
+  async function unlock() {
+    setSessionOnly(false);
+    report("");
+    if (!desktop) { setStore(demo ? "unlocked" : "locked"); return; }
+    if (!current) return;
+    setStore("checking");
+    try { await apiCredentials(current.id, { kind: "list" }); setStore("unlocked"); }
+    catch (reason) { setStore("locked"); report(commandError(reason).message); }
+  }
+  useEffect(() => { if (desktop && !sessionOnly() && current) void unlock(); }, [current?.id]);
+  const label = demo ? "Local Docker" : engines[engine];
+  const diagnostics = ["profile=" + label, "engine_status=" + (header.server ? "connected" : "disconnected"),
+    "app_version=" + version, "runtimes=" + (header.sources?.length ?? 0), "containers=" + containers].join("\n");
+  const [title, detail] = stores[store];
+  return <main className="screen">
+    <div className="page-head"><h1>Settings</h1></div>
+    <div className="settings-body">
+      <Section title="Engine" hint="The profile StackLab reads containers from.">
+        <div className="settings-engine">
+          <label className="field">Engine profile
+            <Select aria-label="Engine profile" value={demo ? "local" : engine} disabled={!desktop}
+              onChange={e => { if (e.target.value !== engine) selectEngine(e.target.value as Engine); }}>
+              {(Object.keys(engines) as Engine[]).filter(key => !dockerDesktop || key === "local").map(key => <option key={key} value={key}>{engines[key]}</option>)}
+            </Select></label>
+          {demo && !installed ? <a className="btn danger" href="?">Disconnect</a> :
+            <button className="btn danger" disabled={!installed} onClick={() => demo ? switchDemo(false) : disconnect()}>Disconnect</button>}
+        </div>
+        {desktop && !dockerDesktop && <label className="flex gap-2">
+          <input type="checkbox" checked={multiRuntime} onChange={e=>setMultiRuntime(e.target.checked)}/>
+          Include other local runtimes in inventory (reloads the app)
+        </label>}
+      </Section>
+      {desktop && <Section title="Local HTTPS · Experimental" hint="Optional Caddy 2 route on loopback. Direct published ports remain available.">
+        <LocalHttps rows={rows} workspace={current?.name ?? "local"}/>
+      </Section>}
+      <Section title="Privacy and credentials" hint="Credentials and request bodies are redacted from diagnostics.">
+        <div className="settings-card">
+          <Icon name={store === "unlocked" ? "check" : "info"} size={20} className={store === "unlocked" ? "text-mint" : "text-amber"}/>
+          <div role="status"><strong>{title}</strong><small>{problem || detail}</small></div>
+          <button className={store === "unlocked" ? "btn" : "btn ghost"} disabled={store === "session"}
+            onClick={() => { setSessionOnly(true); setStore("session"); report(""); }}>Use session only</button>
+          {store !== "unlocked" && <button className="btn primary" disabled={store === "checking" || (!desktop && !demo)} onClick={() => void unlock()}>Unlock store</button>}
+        </div>
+        <button className="btn" onClick={() => open("diagnostics")}>Preview diagnostics</button>
+      </Section>
+      <Section title="Request history" hint="Saved entries show method, sanitized route, time and outcome.">
+        <div className="settings-card">
+          <div><strong>{enabled ? "History enabled" : "History disabled"}</strong>
+            <small>{error || "Keeps the latest 100 entries in this workspace"}</small></div>
+          <button className="switch" role="switch" aria-checked={enabled} aria-label="Keep request history" onClick={() => apply({ kind: "enable", enabled: !enabled })}/>
+        </div>
+        <button className="btn danger" disabled={!entries.length} onClick={() => open("history")}>Clear history</button>
+      </Section>
+      <Section title="Workspace" hint="Collections, environments and history belong to the active workspace.">
+        <div className="settings-engine"><WorkspacePicker/>
+          {installed && !demo && <button className="btn" onClick={() => switchDemo(true)}>Explore demo</button>}</div>
+      </Section>
+    </div>
+    <ConfirmDialog open={dialog === "diagnostics"} title="Sanitized diagnostics" description="Review the content before copying it."
+      confirm="Copy preview" onClose={() => open(null)} onConfirm={async () => {
+        try { await navigator.clipboard.writeText(diagnostics); notify({ title: "Diagnostics copied", detail: "Credentials are never included" }); }
+        catch { notify({ title: "Clipboard unavailable", detail: "Select the preview text to copy it", tone: "amber" }); }
+        open(null);
+      }}><pre className="settings-preview">{diagnostics}</pre></ConfirmDialog>
+    <ConfirmDialog open={dialog === "history"} danger title="Clear request history" confirm="Clear history"
+      description="Remove the sanitized request history. Saved templates stay available." onClose={() => open(null)} onConfirm={() => {
+        apply({ kind: "clear" });
+        open(null);
+        notify({ title: "Request history cleared", detail: "Saved templates are still available" });
+      }}/>
+    <Toast notice={notice} dismiss={() => notify(null)}/>
+  </main>;
+}

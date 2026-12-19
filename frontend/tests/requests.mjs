@@ -48,3 +48,20 @@ test("send and cancel use the same request id and no Docker command", async () =
   await client.cancelRequest(draft.id);
   assert.deepEqual(calls, [["send_request", { draft }], ["cancel_request", { id: draft.id }]]);
 });
+
+test("response search is literal, case insensitive and bounded", async () => {
+  const { findOffsets } = await import("../src/domain/requests.ts");
+  assert.deepEqual(findOffsets("A.b a.b axb", "a.b"), [0,4]);
+  assert.deepEqual(findOffsets("[]()", "[]"), [0]);
+  assert.deepEqual(findOffsets("example", ""), []);
+  assert.equal(findOffsets("x".repeat(20000), "x").length, 1001);
+});
+
+import {matchesRequestId} from "../src/domain/requests.ts";
+test("request correlation requires the exact field and value",()=>{
+  const first=crypto.randomUUID(), second=crypto.randomUUID();
+  assert.ok(matchesRequestId("INFO X-Request-ID="+first+" [stdout]",first));
+  assert.ok(matchesRequestId(JSON.stringify({"x-request-id":second}),second));
+  for (const line of ["GET /"+first,"X-Request-ID="+second,"other-x-request-id="+first,"X-Request-ID="+first+"a"])
+    assert.ok(!matchesRequestId(line,first));
+});

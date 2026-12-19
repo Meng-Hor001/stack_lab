@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import { Icon } from "./Icon";
 import { desktop, runtimeClient, type Container } from "../inventory";
 import { commandError } from "../ipc/errors";
 
@@ -36,13 +35,13 @@ export function ContainerTools({ row, busy }: {row: Container; busy: boolean}) {
   const entries = result.entries?.filter(e => e.name.toLowerCase().includes(query.toLowerCase()))
     .sort((a,b) => Number(b.kind==="directory") - Number(a.kind==="directory") || a.name.localeCompare(b.name));
   return <>
-    <button disabled={disabled || pending} onClick={() => run("list")}
+    <button className="btn" disabled={disabled || pending} onClick={() => run("list")}
       title={!desktop ? "Files require the desktop app" : disabled ? "Start the container to browse files" : "Browse files"}>
-      <Icon name="files" size={16}/>Files
+      Files
     </button>
     {!path && error && <p role="alert" className="text-danger">{error}</p>}
     <dialog ref={dialog} aria-label="Container files" onClose={() => { revision.current++; wait(false); setPath(""); setResult({}); fail(""); }}
-      className="m-auto w-[800px] max-w-[94vw] rounded-2xl border border-edge bg-panel p-6 text-ink shadow-xl backdrop:bg-black/60">
+      className="m-auto w-[800px] max-w-[94vw] rounded-2xl border border-edge bg-panel p-7 text-ink shadow-xl backdrop:bg-[#060a0fb8]">
       <div className="flex items-center gap-3">
         <h2 className="truncate">Files · {row.name}</h2><small className="text-soft">Read only</small>
         <button className="ml-auto" onClick={() => dialog.current?.close()}>Close</button>

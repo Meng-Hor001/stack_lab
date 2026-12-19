@@ -56,7 +56,7 @@ jobs:
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libsqlite3-dev patchelf libfuse2 desktop-file-utils libarchive-tools
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libsqlite3-dev libdbus-1-dev patchelf libfuse2 desktop-file-utils libarchive-tools webkit2gtk-driver xvfb xauth
           cargo test --manifest-path backend/engine/Cargo.toml --locked
       - uses: pnpm/action-setup@v4
         with:
@@ -67,14 +67,24 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm test:web
       - run: pnpm build:web
-      - run: cargo test --workspace
+      - if: runner.os == 'Linux'
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --workspace --locked --all-targets -- -D warnings
+      - run: cargo test --locked --workspace
       - name: Verify Docker lifecycle on the Linux runner
         env:
           RUNNER_ENVIRONMENT: ${{ runner.environment }}
         if: runner.os == 'Linux'
         run: |
           cargo test --locked --workspace adapters::requests::tests::loopback_json_post -- --ignored --exact
+          cargo test --locked --workspace adapters::requests::transport_tests -- --ignored
+          python3 scripts/check-invalid-tls.py
           sh scripts/verify-disposable-docker.sh
+          cargo test --locked --workspace adapters::compose::local_config_roundtrip -- --ignored --exact
+          STACKLAB_CADDY_CONTAINER=1 cargo test --locked --workspace adapters::https::caddy_adapter -- --ignored --exact
+          docker build -t stacklab-orders:ci fixtures/orders-api
+          STACKLAB_TEST_ENGINE=local bash scripts/check-orders.sh stacklab-orders:ci
           pnpm engine:package
       - uses: actions/upload-artifact@v4
         if: runner.os == 'Linux'
@@ -88,6 +98,10 @@ jobs:
           name: StackLab-${{ matrix.os }}
           path: target/release/bundle/${{ matrix.file }}
           if-no-files-found: error
+      - name: Exercise container dialogs in the simulated Tauri workspace
+        if: runner.os == 'Linux'
+        timeout-minutes: 3
+        run: dbus-run-session -- xvfb-run -a -s "-screen 0 1600x1000x24" python3 scripts/check-container-dialogs.py
       - name: Validate Linux launchers and package Arch Linux
         if: runner.os == 'Linux'
         run: |
@@ -106,9 +120,35 @@ jobs:
             target/release/bundle/deb/*.deb
             dist/stacklab-*.pkg.tar.zst
           if-no-files-found: error
+  dependencies:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+          persist-credentials: false
+        env:
+          GIT_DEFAULT_HASH: sha256
+      - run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Inventory locked Cargo and pnpm dependencies
+        run: python3 scripts/sbom.py > stacklab.cdx.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: StackLab-dependencies
+          path: stacklab.cdx.json
+          if-no-files-found: error
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - name: Check dependencies before release
+        if: github.event_name == 'push' && startsWith(github.event.head_commit.message, 'Release StackLab v')
+        run: |
+          pnpm audit --audit-level high
+          cargo install cargo-audit --locked
+          cargo audit
   release:
     name: Publish verified desktop installers
-    needs: [macos, desktop]
+    needs: [macos, desktop, dependencies]
     if: github.event_name == 'push' && github.ref == 'refs/heads/Main' && startsWith(github.event.head_commit.message, 'Release StackLab v')
     permissions:
       contents: write

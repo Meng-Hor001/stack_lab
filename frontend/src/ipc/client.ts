@@ -8,6 +8,10 @@ import type { Sample } from "../domain/history";
 import type { Action as WorkspaceAction, Snapshot as Workspaces } from "../domain/workspaces";
 import { commandError } from "./errors.ts";
 
+export type SshIdentity = {id:string; name:string; user:string; key:string; fingerprint:string};
+export type KeyInventory = {agent:boolean; known:string[]; keys:{name:string; public:string; fingerprint:string; loaded:boolean}[]};
+export type KeyTask = {kind:"generate";name:string;algorithm:"ed25519"|"rsa"} | {kind:"load"|"unload";name:string;fingerprint:string};
+export type SshTarget = {key?:string; fingerprint?:string; host:string; user:string; port:number|null; folder:string};
 type TerminalSize = { cols: number; rows: number };
 type TerminalSpec = TerminalSize & { server: string; started: string; shell: "sh" | "bash" };
 type TerminalControl = {kind:"input"; data:string} | ({kind:"resize"} & TerminalSize) | {kind:"close" | "ack"};
@@ -44,23 +48,44 @@ export function desktopClient(bridge: ReturnType<typeof desktopBridge>, engine: 
     openProject: (releases: boolean) => call<void>("open_stacklab_project", { releases }),
     checkUpdate: () => call<string | null>("check_update"),
     hostMetrics: () => call<HostMetrics>("host_metrics"),
+    composeProject: (server:string,generation:string,up:boolean) => call<string>("compose_project",{engine,server,generation,up}),
+    localHttps: (action:"status"|"stop"|"start",route:{label:string;port:number;link:import("../domain/serviceLink").Link}|null=null)=>call<string|null>("local_https",{action,route}),
+    runWorkflow: (id:string,generation:string,document:string) => call<{passed:boolean;started:boolean;steps:{index:number;expected:number;actual:number;ms:number;passed:boolean}[]}>("run_workflow",{engine,id,generation,document}),
+    apiLibrary: (workspace: string, revision: number, document: string | null) =>
+      call<[number,string | null]>("api_library", {workspace,revision,document}),
+    exportCollection: (document: string) => call<void>("export_collection", {document}),
+    apiCredentials: (workspace:string,action:import("../domain/requests").CredentialAction) => call<import("../domain/requests").Credential[]>("api_credentials",{workspace,action}),
+    requestHistory: (workspace:string,action:import("../domain/requests").HistoryAction) => call<{enabled:boolean;entries:import("../domain/requests").HistoryEntry[]}>("request_history",{workspace,action}),
+    requestLogs: (link: import("../domain/serviceLink").Link, start:number, end:number, margin:number) => call<string[]>("request_logs", {link,start,end,margin}),
     sendRequest: (draft: HttpDraft) => call<HttpReply>("send_request", { draft }),
     cancelRequest: (id: string) => call<boolean>("cancel_request", { id }),
+    inventoryEvents: (since:number) => call<[number,boolean]>("inventory_events",{engine,since}),
     inventory: () => call<Snapshot>("list_containers", { engine }),
     resourceInventory: () => call<Resources>("resource_inventory", { engine }),
     resourceAction: (server: string, action: ResourceAction) =>
       call<void>("resource_action", { engine, server, action }),
+    configure: (edit: import("../domain/containers").Edit) => call<import("../domain/containers").Settings | import("../domain/containers").HistoryEntry[] | null>("configure_container", { engine, edit }),
     create: (draft: Draft) => call<string>("create_container", { engine, draft }),
     change: ({ id, name }: Pick<Container, "id" | "name">, action: Action) =>
       call<string>("change_container", { engine, id, name, action }),
-    terminalOpen: (id: string, spec: TerminalSpec | (TerminalSize & {local:true}), receive: (data: number[] | null) => void) =>
-      "local" in spec
+    sshImport: () => call<string>("ssh_import"),
+    sshKeys: () => call<KeyInventory>("ssh_keys"),
+    sshIdentities: (workspace:string,action:{kind:"list"}|{kind:"add";identity:SshIdentity}|{kind:"remove";id:string}) =>
+      call<SshIdentity[]>("ssh_identities",{workspace,action}),
+    terminalOpen: (id: string, spec: TerminalSpec | (TerminalSize & {task:KeyTask}) | (TerminalSize & {ssh:SshTarget}) | (TerminalSize & {local:true}), receive: (data: number[] | null) => void) =>
+      "task" in spec
+        ? call<string>("ssh_key_open", {task:spec.task,cols:spec.cols,rows:spec.rows,output:new Channel<number[] | null>(receive)})
+        : "ssh" in spec
+        ? call<string>("ssh_terminal_open", {target:spec.ssh, cols:spec.cols, rows:spec.rows, output:new Channel<number[] | null>(receive)})
+        : "local" in spec
         ? call<string>("local_terminal_open", {cols:spec.cols, rows:spec.rows, output:new Channel<number[] | null>(receive)})
         : call<string>("terminal_open", {engine, id, spec, output:new Channel<number[] | null>(receive)}),
     terminalControl: (session: string, action: TerminalControl) =>
       call<void>("terminal_control", {session,action}),
     containerTool: (id: string, server: string, operation: "terminal" | "list" | "preview", path = "/") =>
       call<{ entries?: { name: string; kind: string }[]; text?: string; truncated?: boolean }>("container_tool", { engine, id, server, operation, path }),
+    followLogs: (id:string,server:string,generation:string) => call<string>("follow_logs",{engine,id,server,generation}),
+    readLogs: (token:string,close=false) => call<{lines:string[];dropped:number;ended:boolean}>("read_logs",{token,close}),
     recentLogs: (id: string) => call<string[]>("recent_logs", { engine, id }),
     health: (id: string, url: string) => call<HealthResponse>("health", { engine, id, url }),
     containerStats: (id: string) => call<Sample>("container_stats", { engine, id }),

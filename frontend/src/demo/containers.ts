@@ -1,5 +1,6 @@
 import type { Action, Container, Draft, Snapshot } from "../domain/containers";
-import type { Resources } from "../domain/resources";
+import type { ResourceAction, Resources } from "../domain/resources";
+import { example } from "./requests.ts";
 
 export function demoInventory() {
   const binding = (host: number, target: number) => ({
@@ -24,18 +25,27 @@ export function demoInventory() {
     health: "No health check",
     networks: ["stacklab-qa"],
     mounts: [],
+    ...(i > 0 && i < 5 ? { compose_project: "orders", compose_service: ["", "db", "cache", "worker", "gateway"][i] } : {}),
     ports: i === 0 ? [binding(18080, 8000)] : i === 4 ? [binding(18081, 80)] : [],
   }));
+  const configs=new Map<string,Draft>();
+  const history=new Map<string,{time:number;action:string}[]>();
+  function record(id:string,action:string){
+    history.set(id,[{time:Date.now()/1000,action},...(history.get(id)??[])].slice(0,100));
+  }
   const images = rows.map((r) => r.image);
   async function inventory(): Promise<Snapshot> {
     return { rows, images, server: "Local Docker" };
   }
   async function create(draft: Draft) {
     const { name, image, host, target } = draft;
+    if (draft.recreate && !rows.some(r => r.id === draft.copy_from?.id))
+      throw Error("Original container no longer exists.");
     if (!images.includes(image)) throw Error("Choose a tagged local image.");
     if (rows.some((r) => r.name === name))
       throw Error("That name is already in use.");
-    if (rows.some((r) => r.ports.some((p) => p.host === String(host))))
+    const ports = draft.ports?.map(p=>({...binding(p.host,p.target),target:p.target+"/"+p.protocol})) ?? (host && target ? [binding(host,target)] : []);
+    if (rows.some(r=>!(draft.recreate && r.id===draft.copy_from?.id && ["created","exited"].includes(r.state)) && r.ports.some(p=>ports.some(q=>q.host===p.host && q.target.split("/")[1]===p.target.split("/")[1]))))
       throw Error("Host port unavailable.");
     const id = crypto.randomUUID().replaceAll("-", "").padEnd(64, "0");
     rows = [
@@ -48,16 +58,22 @@ export function demoInventory() {
         health: "No health check",
         networks: ["bridge"],
         mounts: draft.volumes?.map(v => v.name + " → " + v.destination + (v.readonly ? " (read-only)" : "")) ?? [],
-        ports: host && target ? [binding(host, target)] : [],
+        ports, limits:{restart:"no",...draft.limits},
         created: new Date().toISOString(),
       },
     ];
+    configs.set(id,draft);record(id,"create");
     return id;
   }
-  async function change(row: Container, action: Action) {
-    const { id } = row;
+  async function change({ id }: Pick<Container, "id" | "name">, action: Action) {
+    const row = rows.find(r => r.id === id);
+    if (!row) throw Error("Container no longer exists.");
     if (action === "remove" && !["created", "exited", "dead"].includes(row.state))
       throw Error("Stop the container first.");
+    if (action === "remove") {
+      configs.delete(id);
+      history.delete(id);
+    } else record(id,action);
     rows =
       action === "remove"
         ? rows.filter((r) => r.id !== id)
@@ -72,33 +88,34 @@ export function demoInventory() {
           );
     return id;
   }
-  const demoImages = images.map((tag, i) => ({
+  const firstImages = images.map((tag, i) => ({
     id: "sha256:" + ["a09172d5e113","96d47f17c4b8","61a8e9032d19","4c86dbf0dc25","87be3d847781","7c06a1326752"][i].padEnd(64, "0"),
     tags: [tag], size: [142,453,117,198,192,78][i] * 1e6, os: "linux", architecture: "amd64",
   }));
+  const firstNetworks = ["stacklab-qa", "bridge", "host", "none"].map((name, i) => ({
+    id: name, name, driver: ["bridge","bridge","host","null"][i], scope: "local",
+    internal: false, builtin: i !== 0,
+    pools: i ? [] : [{ subnet: "172.22.0.0/16", gateway: "172.22.0.1", range: null as string | null }],
+  }));
+  const firstVolumes = ["orders-db-data", "worker-cache"].map((name, i) => ({
+    name, driver: "local", scope: "local", anonymous: false, usage_bytes: (i ? 18 : 381) * 1e6, created: "2026-12-16T10:40:00Z",
+  }));
+  let demoImages = structuredClone(firstImages), networks = structuredClone(firstNetworks), volumes = structuredClone(firstVolumes);
+  const imageNames = [...images];
 
   async function resourceInventory(): Promise<Resources> {
     return {
-      server: "Local Docker",
-      images: demoImages,
-      networks: ["stacklab-qa", "bridge", "host", "none"].map((name, i) => ({
-        id: name, name, driver: ["bridge","bridge","host","null"][i], scope: "local",
-        internal: false, builtin: i !== 0,
-        pools: i ? [] : [{ subnet: "172.22.0.0/16", gateway: "172.22.0.1", range: null }],
-      })),
-      volumes: ["orders-db-data", "worker-cache"].map((name, i) => ({
-        name, driver: "local", scope: "local", anonymous: false, usage_bytes: (i ? 18 : 381) * 1e6,
-      })),
+      server: "Local Docker", images: demoImages, networks, volumes,
       references: rows.map(r => {
-        const i = images.indexOf(r.image);
+        const i = demoIds.indexOf(r.id);
         const destination = ["", "/var/lib/postgresql/data", "", "/var/cache/orders", "/etc/nginx/nginx.conf", ""][i];
         return {
-          id: r.id, name: r.name, state: r.state, image_id: demoImages[i].id,
-          networks: Object.fromEntries(r.networks.map(name => [name, {
-            network_id: name, aliases: [r.name],
-            ipv4: name === "stacklab-qa" && r.state === "running" ? "172.22.0." + (i + 2) : "", ipv6: "",
+          id: r.id, name: r.name, state: r.state, image_id: demoImages.find(image => image.tags?.includes(r.image))?.id ?? "",
+          networks: Object.fromEntries(r.networks.map((name, n) => [name, {
+            network_id: name, aliases: i < 0 ? [] : [r.name],
+            ipv4: name === "stacklab-qa" && r.state === "running" ? "172.22.0." + (rows.indexOf(r) + n + 2) : "", ipv6: "",
           }])),
-          mounts: destination && r.id === demoIds[i] ? [{
+          mounts: destination ? [{
             kind: i === 4 ? "bind" : "volume", destination, writable: i !== 4,
             name: i === 1 ? "orders-db-data" : i === 3 ? "worker-cache" : null,
           }] : [],
@@ -106,12 +123,66 @@ export function demoInventory() {
       }),
     };
   }
+  /** Simulated pull, create, tag, connect and delete. Nothing leaves this page. */
+  async function resourceAction(_server: string, action: ResourceAction) {
+    const id = crypto.randomUUID().replaceAll("-", "").padEnd(64, "0");
+    const setNetworks = (container: string, change: (names: string[]) => string[]) => {
+      rows = rows.map(r => r.id === container ? { ...r, networks: change(r.networks) } : r);
+    };
+    if (action.kind === "pull_image") {
+      const tag = /:[^/]+$/.test(action.reference) ? action.reference : action.reference + ":latest";
+      if (!images.includes(tag)) { images.push(tag); demoImages = [...demoImages, { id: "sha256:" + id, tags: [tag], size: 64e6, os: "linux", architecture: "amd64" }]; }
+    } else if (action.kind === "tag_image") {
+      images.push(action.reference);
+      demoImages = demoImages.map(image => image.id === action.id ? { ...image, tags: [...image.tags, action.reference] } : image);
+    } else if (action.kind === "run_image") {
+      const image = demoImages.find(item => item.id === action.id)?.tags[0] ?? "";
+      const created = await create({ name: action.name, image, host: 0, target: 0 } as Draft);
+      rows = rows.map(r => r.id === created ? { ...r, state: "running", started: new Date().toISOString() } : r);
+    } else if (action.kind === "create_network") {
+      if (networks.some(n => n.name === action.name)) throw Error("That name is already in use.");
+      networks = [...networks, { id: action.name, name: action.name, driver: "bridge", scope: "local", internal: false, builtin: false,
+        pools: [{ subnet: "172." + (20 + networks.length) + ".0.0/16", gateway: "172." + (20 + networks.length) + ".0.1", range: null }] }];
+    } else if (action.kind === "create_volume") {
+      if (volumes.some(v => v.name === action.name)) throw Error("That name is already in use.");
+      volumes = [...volumes, { name: action.name, driver: "local", scope: "local", anonymous: false, usage_bytes: 0, created: new Date().toISOString() }];
+    } else if (action.kind === "connect_network") setNetworks(action.container, names => [...names, action.name]);
+    else if (action.kind === "disconnect_network") setNetworks(action.container, names => names.filter(n => n !== action.name));
+    else if (action.kind === "delete_image") {
+      const tags = demoImages.find(image => image.id === action.id)?.tags ?? [];
+      demoImages = demoImages.filter(image => image.id !== action.id);
+      for (const tag of tags) images.splice(images.indexOf(tag), 1);
+    } else if (action.kind === "delete_network") networks = networks.filter(n => n.id !== action.id);
+    else if (action.kind === "delete_volume") volumes = volumes.filter(v => v.name !== action.name);
+  }
+  async function recentLogs(id: string) { return id === demoIds[0] ? [...example] : []; }
   const demoIds = rows.map(r => r.id);
 
   const initialRows = structuredClone(rows);
   function resetDemo() {
-    rows = structuredClone(initialRows);
+    configs.clear();history.clear();rows = structuredClone(initialRows);
+    images.splice(0, images.length, ...imageNames);
+    demoImages = structuredClone(firstImages); networks = structuredClone(firstNetworks); volumes = structuredClone(firstVolumes);
   }
 
-  return { inventory, resourceInventory, create, change, resetDemo };
+  async function configure(edit:import("../domain/containers").Edit) {
+    const id=edit.source.id;
+    const row=rows.find(r=>r.id===id);
+    if(!row) throw Error("Container no longer exists.");
+    const op=edit.operation;
+    if ((edit.state !== undefined && edit.state !== row.state) ||
+        (edit.name !== undefined && edit.name !== row.name) ||
+        (edit.started !== undefined && edit.started !== (row.started ?? "")) ||
+        (op === "pause" && row.state !== "running") ||
+        (op === "resume" && row.state !== "paused"))
+      throw Error("Container changed. Refresh and reopen settings.");
+    if(op==="events")return history.get(id)??[];
+    if(op==="settings")return configs.get(id)??{};
+    if(op==="rename" && rows.some(r=>r.name===edit.new_name)) throw Error("That name is already in use.");
+    const state=op==="pause"?"paused":op==="resume"?"running":row.state;
+    rows=rows.map(r=>r.id===id ? {...r,state,name:edit.new_name??r.name,limits:{restart:"no",...r.limits,...edit.changes}} : r);
+    record(id,op??"update");
+    return null;
+  }
+  return { inventory, resourceInventory, resourceAction, recentLogs, create, change, configure, resetDemo };
 }

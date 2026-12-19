@@ -1,0 +1,93 @@
+// Loaded only by check-desktop-local.py in an isolated debug desktop profile.
+sessionStorage.setItem("stacklab.simulated", "yes");
+window.addEventListener("load", async () => {
+  let step = "simulated workspace";
+  const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+  async function wait(name, check) {
+    step = name;
+    for (let i = 0; i < 100; i++) {
+      const value = check();
+      if (value) return value;
+      await sleep(50);
+    }
+    throw Error(name);
+  }
+  const find = (selector, text) => wait(text || selector, () =>
+    [...document.querySelectorAll(selector)].find(el => el.getClientRects().length &&
+      !el.disabled && (!text || el.textContent.trim() === text)));
+  async function click(selector, text) {
+    if (!document.querySelector('[aria-label="Reset demo"]') ||
+        sessionStorage.getItem("stacklab.simulated") !== "yes") throw Error("Demo required");
+    const el = await find(selector, text);
+    el.scrollIntoView({block:"nearest"});
+    el.focus();
+    el.click();
+    await sleep(150);
+  }
+  const dialog = () => document.querySelector("dialog[open]");
+  async function menu(action) {
+    await click('[aria-label="More actions"]');
+    await click(".container-inspector button", action);
+    return find("dialog[open]");
+  }
+  async function submit(label) {
+    await click("dialog[open] button", label);
+    await wait(label + " closed", () => !dialog());
+  }
+  async function fill(name, value) {
+    const input = await find('dialog[open] input[name="'+name+'"]');
+    input.focus();
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, value);
+    input.dispatchEvent(new Event("input", {bubbles:true}));
+  }
+  const report = passed => fetch("/RESULT_TOKEN", {method:"POST",body:JSON.stringify({passed,step})});
+  try {
+    await wait(step, () => window.__TAURI__ && document.querySelector('[aria-label="Reset demo"]'));
+    await click('.inventory-row b[title="stacklab-qa-api"]');
+    const rename = await menu("Rename");
+    await wait("rename focus", () => document.activeElement.name === "newName");
+    // Exercise the native cancel event path. WebDriver separately tests physical Escape.
+    if (rename.requestClose) rename.requestClose();
+    else rename.dispatchEvent(new Event("cancel", {cancelable:true}));
+    await wait("cancel restored focus", () => !dialog() && document.activeElement.getAttribute("aria-label")==="More actions");
+    await menu("Rename");
+    await fill("newName", "orders-db");
+    await click("dialog[open] button", "Rename");
+    await find('dialog[open] [role="alert"]', "That name is already in use.");
+    await fill("newName", "dialog-check");
+    await submit("Rename");
+    await find('.inventory-row b[title="dialog-check"]');
+    await menu("Pause");
+    await submit("Pause");
+    await find('[aria-label="Resume dialog-check"]');
+    await wait("paused deletion blocked", () => document.querySelector('[aria-label="Remove dialog-check"]')?.getAttribute("aria-disabled")==="true");
+    await click('[aria-label="Resume dialog-check"]');
+    await submit("Resume");
+    await find('[aria-label="Stop dialog-check"]');
+    await menu("Event history");
+    await find("dialog[open] span", "resume");
+    await submit("Close");
+    await menu("Resource limits and restart");
+    await fill("pids", "48");
+    await submit("Apply");
+    await menu("Resource limits and restart");
+    await wait("saved PID limit", () => dialog().querySelector('[name="pids"]').value==="48");
+    await submit("Cancel");
+    const editor = (await menu("Edit and recreate")).querySelector(".sheet-body");
+    await wait("editor starts at top", () => editor.scrollHeight > editor.clientHeight && !editor.scrollTop);
+    await click("dialog[open] button", "Check conflicts");
+    await find('dialog[open] [role="alert"]', "Port 18080 is already in use");
+    editor.scrollTop = editor.scrollHeight;
+    await wait("editor scroll", () => editor.scrollTop>0);
+    await submit("Cancel");
+    await menu("Edit and recreate");
+    await fill("host", "");
+    await fill("target", "");
+    await submit("Create");
+    await find('[aria-label="Start dialog-check-copy"]');
+    await find('[aria-label="Stop dialog-check"]');
+    await report(true);
+  } catch {
+    await report(false);
+  }
+});

@@ -23,11 +23,35 @@ test("desktop shows resource creation, protected deletion and attached container
   const show = (page, overrides={}) => renderToStaticMarkup(h(ResourceView,{page,header,
     inventory:{groups:[{runtime,data:{...data,...overrides}}],failed:[]}}));
   const images = show("Images");
-  for (const text of ["Pull image","Run container","Stop","Restart","View logs","Actions for","Delete image","Open container stacklab-qa-api"]) {
+  for (const text of ["Pull image","Add tag","Run container","Stop","Restart","View logs","Actions for","Delete image","Open container stacklab-qa-api"]) {
     assert.ok(images.includes(text), text);
   }
   assert.match(images,/class="res-delete" disabled=""/);
   assert.match(show("Networks"),/Create network/);
+  const net = {id:"a".repeat(64),name:"qa",scope:"local",driver:"bridge",builtin:false};
+  const member={...data.references[0],state:"running",networks:{qa:{network_id:net.id}}};
+  const other={...data.references[1],state:"running",networks:{}};
+  const live=show("Networks",{networks:[net],references:[member,other]});
+  assert.match(live,/>Attach container</);
+  assert.match(live,/>Detach</);
+  assert.doesNotMatch(show("Networks",{networks:[{...net,builtin:true}]}),/>Attach container</);
+  const { ResourceLinks }=await vite.ssrLoadModule("/src/components/ResourceLinks.tsx");
+  const tree=renderToStaticMarkup(h(ResourceLinks,{row:{id:member.id,runtime:{server:data.server,label:runtime}},
+    groups:[{runtime,data:{...data,networks:[net],references:[member]}}]}));
+  assert.match(tree,/Resource connections/);
+  assert.match(tree,/title="qa"/);
+  const {ContainerDialog}=await vite.ssrLoadModule("/src/components/ContainerDialog.tsx");
+  const source={label:runtime,engine:"local",images:["example:latest"]};
+  const copyFrom={runtime:source,id:member.id,name:"worker",image:"example:latest",ports:[{ip:"127.0.0.1",host:"18080",target:"8000/tcp"}]};
+  const panel=renderToStaticMarkup(h(ContainerDialog,{modal:"create",copyFrom,sources:[source],rows:[copyFrom],namedVolumes:["qa:/data:ro"]}));
+  assert.match(panel,/Duplicate worker/);
+  assert.match(panel,/worker-copy/);
+  assert.match(panel,/Resource limits and restart/);
+  assert.match(panel,/Startup command and working directory/);
+  const settings=renderToStaticMarkup(h(ContainerDialog,{modal:"configure",row:{...copyFrom,limits:{cpu:500,memory:128,restart:"on-failure:3"}},sources:[source],rows:[copyFrom]}));
+  for(const value of ["0.5","128","3"]) assert.ok(settings.includes('value="'+value+'"'));
+  assert.match(settings,/Maximum retries/);
+  assert.match(panel,/qa:\/data:ro/);
   assert.match(show("Volumes"),/Create volume/);
   const empty = show("Volumes",{volumes:[],references:[]});
   assert.match(empty,/Create volume/);

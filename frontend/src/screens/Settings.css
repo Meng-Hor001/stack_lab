@@ -1,0 +1,14 @@
+.settings-body { flex: 1; min-height: 0; overflow: auto; }
+.settings-section { display: grid; grid-template-columns: 280px minmax(0, 768px); gap: 96px; min-height: 153px; padding: 32px 24px 36px; border-bottom: 1px solid var(--color-line); }
+.settings-section h2 { font: 600 16px/23px var(--font-sans); }
+.settings-section p { margin: 5px 0 0; font-size: 13px; line-height: 19px; color: var(--color-muted); }
+.settings-section > div:last-child { display: flex; flex-direction: column; align-items: flex-start; gap: 16px; min-width: 0; }
+.settings-engine { display: flex; align-items: flex-end; gap: 20px; width: 100%; margin-top: -2px; }
+.settings-engine .field { width: 480px; }
+.settings-card { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 88px; padding: 16px 19px; border: 1px solid var(--color-line); border-radius: 14px; background: var(--color-surface); }
+.settings-card > svg { flex: none; margin-right: 6px; }
+.settings-card > div { flex: 1; min-width: 0; }
+.settings-card strong { display: block; font: 600 14px/20px var(--font-sans); }
+.settings-card small { display: block; margin-top: 4px; font-size: 13px; line-height: 19px; color: var(--color-muted); overflow-wrap: anywhere; }
+.settings-preview { margin-top: 20px; padding: 16px; border: 1px solid var(--color-line); border-radius: 8px; background: var(--color-field); font-size: 13px; line-height: 26px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+@media (max-width: 1239px) { .settings-section { gap: 32px; grid-template-columns: 220px minmax(0, 1fr); } }

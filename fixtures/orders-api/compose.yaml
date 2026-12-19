@@ -1,0 +1,7 @@
+services:
+  orders-service:
+    build: .
+    ports:
+      - "127.0.0.1:${ORDERS_PORT:-18080}:8000"
+    labels:
+      stacklab.fixture: "${COMPOSE_PROJECT_NAME}"

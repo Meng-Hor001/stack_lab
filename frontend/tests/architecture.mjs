@@ -63,3 +63,21 @@ test("window controls target the main desktop window", async () => {
   assert.deepEqual(calls.map(([cmd])=>cmd),["minimize","toggle_maximize","close","start_dragging","start_resize_dragging"].map(name=>"plugin:window|"+name));
   assert.ok(calls.every(([,args])=>args.label==="main"));
 });
+
+test("Compose sends only a pinned runtime and action, file selection stays native", async () => {
+  const calls = [];
+  const client = desktopClient({invoke:async (...args)=>calls.push(args)},"rootless",false);
+  await client.composeProject("server","generation",false);
+  assert.deepEqual(calls,[["compose_project",{engine:"rootless",server:"server",generation:"generation",up:false}]]);
+});
+
+test("demo cannot enable Caddy, run workflows or start Compose",async()=>{
+  const calls=[];
+  globalThis.window={location:{search:""},sessionStorage:{getItem:key=>key==="stacklab.simulated"?"yes":null},
+    __TAURI__:{core:{invoke:async (...args)=>calls.push(args)}}};
+  const api=await import("../src/inventory.ts?simulatedTools");
+  await assert.rejects(api.localHttps("start"),/desktop/);
+  await assert.rejects(api.runtimeClient("local").runWorkflow("id","generation","{}"),/desktop/);
+  await assert.rejects(api.runtimeClient("local").composeProject("server","generation",true),/desktop/);
+  assert.deepEqual(calls,[]);
+});

@@ -51,8 +51,15 @@ fn configuration(req: &Request) -> String {
     config
 }
 const MAX: usize = HEADER_LIMIT + LIMIT + 1;
+fn utc_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64
+}
 pub fn send(req: Request, cancel: &AtomicBool) -> Result<Response> {
     let input = configuration(&req);
+    let utc_start = utc_ms();
     let start = Instant::now();
     if cancel.load(Ordering::Acquire) {
         return Err(CANCELLED.into());
@@ -75,7 +82,7 @@ pub fn send(req: Request, cancel: &AtomicBool) -> Result<Response> {
         "--connect-timeout",
         "5",
         "--max-time",
-        "20",
+        "30",
         "--include",
         "--config",
         "-",
@@ -97,7 +104,7 @@ pub fn send(req: Request, cancel: &AtomicBool) -> Result<Response> {
         Ok::<_, std::io::Error>(bytes)
     });
     let status = loop {
-        if cancel.load(Ordering::Acquire) || start.elapsed() > Duration::from_secs(21) {
+        if cancel.load(Ordering::Acquire) || start.elapsed() > Duration::from_secs(31) {
             break None;
         }
         match child.try_wait() {
@@ -135,6 +142,8 @@ pub fn send(req: Request, cancel: &AtomicBool) -> Result<Response> {
         }
     }
     let mut response = parse(req.url, &output, start.elapsed().as_millis())?;
+    response.start = utc_start;
+    response.end = utc_ms();
     mask_echoes(&mut response, &req.sensitive);
     Ok(response)
 }
@@ -216,6 +225,8 @@ fn parse(url: String, bytes: &[u8], ms: u128) -> Result<Response> {
         }
         .filter(|s| !s.contains('\0'));
         return Ok(Response {
+            start: 0,
+            end: 0,
             url,
             status,
             ms,
@@ -313,4 +324,114 @@ mod tests {
         assert!(wire.starts_with("POST /echo?t=1&t=2 HTTP/1.1"));
         assert!(wire.contains("Content-Type: application/json"));
     }
+}
+
+#[cfg(test)]
+mod transport_tests {
+    use super::*;
+    use std::{net::TcpListener, sync::Arc};
+
+    fn post(listener: &TcpListener) -> Request {
+        Request {
+            method: "POST".into(),
+            url: format!("http://{}/orders", listener.local_addr().unwrap()),
+            headers: vec![("Authorization".into(), "Bearer synthetic".into())],
+            body: Some("id=1".into()),
+            approval: None,
+            sensitive: vec!["synthetic".into()],
+        }
+    }
+
+    fn receive(listener: &TcpListener) -> std::net::TcpStream {
+        listener.set_nonblocking(true).unwrap();
+        let start = Instant::now();
+        let mut stream = loop {
+            match listener.accept() {
+                Ok((stream, _)) => break stream,
+                Err(e)
+                    if e.kind() == std::io::ErrorKind::WouldBlock
+                        && start.elapsed() < Duration::from_secs(5) =>
+                {
+                    thread::sleep(Duration::from_millis(10))
+                }
+                Err(e) => panic!("fixture did not receive a request: {e}"),
+            }
+        };
+        stream.set_nonblocking(false).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
+        let mut wire = Vec::new();
+        let mut buf = [0; 512];
+        while !wire.ends_with(b"\r\n\r\nid=1") {
+            let count = stream.read(&mut buf).unwrap();
+            assert!(count > 0 && wire.len() < 4096);
+            wire.extend_from_slice(&buf[..count]);
+        }
+        assert!(wire.starts_with(b"POST /orders HTTP/1.1"));
+        assert!(String::from_utf8(wire)
+            .unwrap()
+            .contains("Bearer synthetic"));
+        stream
+    }
+
+    fn assert_no_connection(listener: &TcpListener) {
+        listener.set_nonblocking(true).unwrap();
+        assert_eq!(
+            listener.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+    }
+
+    #[test]
+    #[ignore = "requires loopback sockets and curl"]
+    fn cross_origin_redirect_does_not_replay_credentials() {
+        let first = TcpListener::bind("127.0.0.1:0").unwrap();
+        let second = TcpListener::bind("127.0.0.1:0").unwrap();
+        let destination = second.local_addr().unwrap();
+        let request = post(&first);
+        let fixture = thread::spawn(move || {
+            let mut stream = receive(&first);
+            write!(stream,"HTTP/1.1 307 Temporary Redirect\r\nLocation: http://{destination}/other\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+        });
+        let reply = send(request, &AtomicBool::new(false)).unwrap();
+        fixture.join().unwrap();
+        assert_eq!(reply.status, 307);
+        assert_no_connection(&second);
+    }
+
+    #[test]
+    #[ignore = "requires loopback sockets and curl"]
+    fn cancel_after_server_received_write_does_not_retry() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let request = post(&listener);
+        let cancel = Arc::new(AtomicBool::new(false));
+        let signal = cancel.clone();
+        let client = thread::spawn(move || send(request, &signal));
+        let mut stream = receive(&listener);
+        cancel.store(true, Ordering::Release);
+        assert_eq!(client.join().unwrap().err().as_deref(), Some(CANCELLED));
+        assert_eq!(stream.read(&mut [0]).unwrap(), 0);
+        assert_no_connection(&listener);
+    }
+}
+
+#[test]
+#[ignore = "requires scripts/check-invalid-tls.py"]
+fn invalid_tls_is_not_replayed() {
+    let port = std::env::var("STACKLAB_TLS_FIXTURE")
+        .unwrap()
+        .parse::<u16>()
+        .unwrap();
+    let request = Request {
+        method: "GET".into(),
+        url: format!("https://127.0.0.1:{port}/"),
+        headers: vec![],
+        body: None,
+        approval: None,
+        sensitive: vec![],
+    };
+    assert!(send(request, &AtomicBool::new(false))
+        .err()
+        .is_some_and(|e| e.starts_with("TLS verification failed")));
 }

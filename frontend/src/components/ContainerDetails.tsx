@@ -1,5 +1,7 @@
+import type { ReactNode } from "react";
+import { removable } from "../domain/containers";
 import { ContainerTools } from "./ContainerTools";
-import type { Action, Container } from "../inventory";
+import { healthPort, type Action, type Container } from "../inventory";
 import { Icon } from "./Icon";
 import { Status } from "./Status";
 
@@ -7,9 +9,13 @@ type Props = {
   row: Container;
   busy: boolean;
   focus: () => void;
-  show: (action: Action) => void;
+  metrics: () => void;
+  test: (port: string) => void;
+  openPort?: (port:string) => void;
+  show: (action: Action | "resume") => void;
   tell: (message: string) => void;
   fail: (message: string) => void;
+  children?: ReactNode;
 };
 
 function Timestamp({ value }: {value: string}) {
@@ -18,64 +24,70 @@ function Timestamp({ value }: {value: string}) {
     date.toLocaleString(undefined, {dateStyle:"medium", timeStyle:"short"})}</time>;
 }
 
-export function ContainerDetails({ row, busy, focus, show, tell, fail }: Props) {
+export function ContainerDetails({ row, busy, focus, metrics, test, show, tell, fail, openPort, children }: Props) {
   const active = row.state === "running";
   async function copy(value: string, label: string) {
     try { await navigator.clipboard.writeText(value); tell(label + " copied."); }
     catch { fail("Clipboard unavailable."); }
   }
+  const started = row.started && !row.started.startsWith("0001");
   return <div className="container-details">
     <div className="container-identity">
-      <span className="container-glyph" data-running={active}><Icon name="cube" size={24}/></span>
-      <div className="min-w-0">
-        <h2 title={row.name}>{row.name}</h2>
-        <span><Status state={row.state}/>{row.health}</span>
-      </div>
+      <span className="glyph" data-running={active}><Icon name="cube" size={22}/></span>
+      <div><h3 title={row.name}>{row.name}</h3><span><Status state={row.state}/>{row.health}</span></div>
     </div>
-    {row.startup_issue && <p role="alert" className="text-danger">{row.startup_issue}</p>}
+    {row.startup_issue && <div role="alert" className="banner banner-danger"><Icon name="info" size={16}/>{row.startup_issue}</div>}
     <div className="detail-tools">
-      <button disabled={busy} onClick={focus}><Icon name="logs" size={16}/>View logs</button>
+      <button className="btn" aria-label="View logs" disabled={busy} onClick={focus}>Logs</button>
+      <button className="btn" disabled={busy || !active} title={active ? "" : "Start the container to see metrics"} onClick={metrics}>Metrics</button>
       <ContainerTools key={JSON.stringify([row.runtime?.server, row.runtime?.engine, row.id, row.state, row.started])}
         row={row} busy={busy}/>
     </div>
-    <h3>Configuration</h3>
-    <dl>
-      {row.runtime && <><dt>Runtime</dt><dd>{row.runtime.label}</dd></>}
+    <div className="port-cards" role="group" aria-label="Published ports">
+      {row.ports.map((p,i) => {
+        const open = active && healthPort(p) && openPort;
+        return <div className="port-mapping" key={i}>
+          <button disabled={!open || busy} title={open ? "Test this port here" : undefined} aria-label={"Test port " + p.host} onClick={() => test(p.host)}>
+            <span><small>Host</small><b>{p.host}</b></span><i/><Icon name="arrow" size={16}/>
+            <span><small>Container</small><b>{p.target.replace("/tcp", "")}</b></span>
+          </button>
+          <div><small>Bound to {p.ip || "all interfaces"}</small>
+            {open && <button className="link" disabled={busy} aria-label={"Open port " + p.host + " in API client"} onClick={() => openPort(p.host)}>Open in API client</button>}</div>
+        </div>;
+      })}
+      {!row.ports.length && <p>No published ports</p>}
+    </div>
+    <section><h3>Configuration</h3><dl>
+      <dt>Runtime</dt><dd>{row.runtime?.label ?? "Local Docker"}</dd>
       {row.compose_project && <><dt>Project</dt><dd>{row.compose_project}</dd></>}
       {row.compose_service && <><dt>Service</dt><dd>{row.compose_service}</dd></>}
-      <dt>Image</dt><dd>{row.image}
-        <button className="plain" aria-label="Copy image name" title="Copy image name" onClick={() => copy(row.image, "Image name")}>
-          <img alt="" src="/icons/copy.svg"/>
-        </button>
-      </dd>
-      <dt>Container ID</dt><dd title={row.id}>{row.id.slice(0,12)}
-        <button className="plain" aria-label="Copy full ID" title="Copy full ID" onClick={() => copy(row.id, "ID")}>
-          <img alt="" src="/icons/copy.svg"/>
-        </button>
-      </dd>
+      <dt>Image</dt><dd><button aria-label="Copy image name" title="Copy image name" onClick={() => copy(row.image, "Image name")}>{row.image}<Icon name="copy" size={12}/></button></dd>
+      <dt>Container ID</dt><dd><button aria-label="Copy full ID" title={row.id} onClick={() => copy(row.id, "ID")}>{row.id.slice(0,12)}<Icon name="copy" size={12}/></button></dd>
       <dt>Created</dt><dd><Timestamp value={row.created}/></dd>
-      {row.started && !row.started.startsWith("0001") && <><dt>Last start</dt><dd><Timestamp value={row.started}/></dd></>}
-      {row.restarts != null && <><dt>Restarts</dt><dd>{row.restarts}</dd></>}
-    </dl>
-    <h3>Network and storage</h3>
-    <dl>
+      <dt>Last start</dt><dd>{started ? <Timestamp value={row.started!}/> : "Not started"}</dd>
+    </dl></section>
+    <section><h3>Network and storage</h3><dl>
       <dt>Networks</dt><dd>{row.networks.join(", ") || "None"}</dd>
       <dt>Mounts</dt><dd>{row.mounts.join(", ") || "None"}</dd>
-    </dl>
-    <h3>Published ports</h3>
-    {row.ports.map((p,i) => <div className="port-mapping" key={i}>
-      <div><small>Host</small><code>{p.host}</code></div>
-      <img alt="to" src="/icons/arrow.svg"/>
-      <div><small>Container</small><code>{p.target}</code></div>
-      <span>Bound to {p.ip || "all interfaces"}</span>
-    </div>)}
-    {!row.ports.length && <p>No published ports</p>}
+    </dl></section>
+    <details><summary>Limits and restart policy<Icon name="chevron" size={14}/></summary><dl>
+      <dt>CPU limit</dt><dd>{row.limits?.cpu ? row.limits.cpu / 1000 + " cores" : "Unlimited"}</dd>
+      <dt>Memory limit</dt><dd>{row.limits?.memory ? row.limits.memory + " MiB" : "Unlimited"}</dd>
+      <dt>CPU affinity</dt><dd>{row.limits?.affinity??"All available"}</dd>
+      <dt>PID limit</dt><dd>{row.limits?.pids??"Engine default"}</dd>
+      <dt>RAM + swap</dt><dd>{row.limits?.swap ? row.limits.swap+" MiB":"Engine default"}</dd>
+      <dt>Restart policy</dt><dd>{row.limits?.restart ?? "no"}</dd>
+      {row.restarts != null && <><dt>Restarts</dt><dd>{row.restarts}</dd></>}
+    </dl></details>
+    {children}
     <div className="detail-lifecycle">
-      {active && <button disabled={busy} onClick={() => show("restart")}><Icon name="refresh" size={15}/>Restart</button>}
-      <button disabled={busy || (!active && !["created","exited"].includes(row.state))}
-        className={active ? "text-danger" : "primary"} onClick={() => show(active ? "stop" : "start")}>
-        {active ? "Stop" : "Start"}
-      </button>
+      {active ? <>
+        <button className="btn" disabled={busy} onClick={() => show("restart")}>Restart</button>
+        <button className="btn danger" disabled={busy} onClick={() => show("stop")}>Stop</button>
+      </> : row.state === "paused" ? <button className="btn primary" disabled={busy} onClick={() => show("resume")}>Resume</button> : <>
+        <button className="btn primary" disabled={busy || !["created","exited"].includes(row.state)} onClick={() => show("start")}>Start</button>
+        <button className="btn danger" disabled={busy || !removable(row)} onClick={() => show("remove")}>Remove</button>
+      </>}
     </div>
   </div>;
 }

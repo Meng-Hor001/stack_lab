@@ -1,13 +1,18 @@
 import { useEffect, useRef, useState } from "react";
 import { deletionBlock, type ResourcePage, type ResourceRow, type ResourceAction } from "../domain/resources";
 import type { Runtime } from "../domain/runtimes";
-import { desktop, runtimeClient } from "../inventory";
+import { demo, desktop, runtimeClient } from "../inventory";
 import { commandError } from "../ipc/errors";
+import { Icon } from "./Icon";
+import { LogLine } from "./LogLine";
 import { Select } from "./Select";
+import { Toast } from "./Toast";
 
 type Service = ResourceRow["services"][number];
 type Panel =
   | { type: "menu"; row: ResourceRow }
+  | { type: "attach"; row: ResourceRow }
+  | { type: "tag"; row: ResourceRow }
   | { type: "run"; row: ResourceRow }
   | { type: "create"; runtime: string }
   | { type: "logs"; title: string; lines: string[] };
@@ -24,7 +29,7 @@ export function useResourceActions(page: ResourcePage, sources: Runtime[], busy:
     if (panel) dialog.current?.showModal();
     else dialog.current?.close();
   }, [panel]);
-  const disabled = !desktop || busy || !!pending;
+  const disabled = !(desktop || demo) || busy || !!pending;
   const createLabel = createLabels[page];
   function sourceOf(row: ResourceRow) {
     return sources.find(s => s.label === row.runtime && s.server === row.server);
@@ -47,6 +52,9 @@ export function useResourceActions(page: ResourcePage, sources: Runtime[], busy:
   }
   function submit(source: Runtime, action: ResourceAction, title: string) {
     const description = {
+      tag_image: ["Adding tag","Image tagged"],
+      connect_network: ["Connecting container","Container connected"],
+      disconnect_network: ["Disconnecting container","Container disconnected"],
       pull_image: ["Pulling image", "Image pulled"],
       run_image: ["Starting container", "Container started"],
       create_volume: ["Creating volume", "Volume created"],
@@ -55,9 +63,9 @@ export function useResourceActions(page: ResourcePage, sources: Runtime[], busy:
       delete_network: ["Deleting network", "Network deleted"],
       delete_volume: ["Deleting volume", "Volume deleted"],
     }[action.kind];
-    void execute(description[0] + " · " + title, async () => {
+    void execute(description[0] + " " + title, async () => {
       await runtimeClient(source.engine).resourceAction(source.server, action);
-      return description[1] + " · " + title + " · " + source.label;
+      return description[1] + ". " + title + " on " + source.label;
     });
   }
   function buttons(row: ResourceRow) {
@@ -67,6 +75,11 @@ export function useResourceActions(page: ResourcePage, sources: Runtime[], busy:
       <div className="res-actions">
         {row.target?.kind === "delete_image" && <button disabled={disabled || !source}
           onClick={() => open({type:"run",row})}>Run container</button>}
+        {row.target?.kind==="delete_image" && <button disabled={disabled || !source}
+          onClick={()=>open({type:"tag",row})}>Add tag</button>}
+        {row.candidates && <button disabled={disabled || !source || !row.candidates.length}
+          title={row.candidates.length ? "Connect a running container" : "No unattached running containers on this runtime"}
+          onClick={()=>open({type:"attach",row})}>Attach container</button>}
         <button className="res-delete" disabled={disabled || !source || !!reason} title={reason}
           onClick={() => {
             if (source && row.target && !reason) submit(source, row.target, row.title);
@@ -88,45 +101,53 @@ export function useResourceActions(page: ResourcePage, sources: Runtime[], busy:
         if (snapshot.server !== source.server || current?.state !== (action === "stop" ? "exited" : "running")) {
           throw Error("Container state could not be verified. Check Containers before retrying.");
         }
-        return service.name + (action === "stop" ? " stopped." : action === "restart" ? " restarted." : " started.");
+        return "Container " + (action === "stop" ? "stopped. " : action === "restart" ? "restarted. " : "started. ") + service.name + " on " + source.label;
       });
     }
     return <div className="res-actions">
-      <button disabled={disabled || !client || !["running","created","exited"].includes(service.state)}
-        onClick={() => change(running ? "stop" : "start")}>{running ? "Stop" : "Start"}</button>
-      {running && <button disabled={disabled || !client} onClick={() => change("restart")}>Restart</button>}
       <button disabled={disabled || !client} onClick={() => {
         if (client) void execute("Reading logs", async () => {
           const lines = await client.recentLogs(service.id);
-          open({type:"logs",title:service.name + " · " + row.runtime, lines});
+          open({type:"logs",title:service.name, lines});
           return "";
         }, false);
-      }}>View logs</button>
+      }} aria-label={"View logs of " + service.name}>Logs</button>
+      {running && <button disabled={disabled || !client} onClick={() => change("restart")}>Restart</button>}
+      <button disabled={disabled || !client || !["running","created","exited"].includes(service.state)}
+        onClick={() => change(running ? "stop" : "start")}>{running ? "Stop" : "Start"}</button>
     </div>;
+  }
+  function detach(row: ResourceRow, service: Service) {
+    const source = sourceOf(row), network = row.target;
+    return <button className="link" disabled={disabled || !source} onClick={() => {
+      if (source && network?.kind === "delete_network") submit(source, {kind:"disconnect_network",
+        name:network.name,id:network.id,container:service.id}, service.name + " from " + network.name);
+    }}>Detach</button>;
   }
   function copy(value: string) {
     open(undefined);
-    navigator.clipboard?.writeText(value).then(() => report({text:"Copied to clipboard."}),
+    navigator.clipboard?.writeText(value).then(() => report({text:"Copied to clipboard"}),
       () => report({text:"Copy failed.", error:true}));
     if (!navigator.clipboard) report({text:"Clipboard unavailable.",error:true});
   }
+  const footer = (name: string, blocked: boolean) => <div className="sheet-actions">
+    <button type="button" className="btn" onClick={() => open(undefined)}>Cancel</button>
+    <button className="btn primary" disabled={disabled || blocked}>{name}</button></div>;
   const pull = page === "Images" && panel?.type === "create";
   return {
-    pending, buttons, controls, createLabel,
+    pending, buttons, controls, detach, createLabel,
     create: (runtime: string) => open({type:"create",runtime}),
     menu: (row: ResourceRow) => open({type:"menu",row}),
-    feedback: (pending || feedback) && <div className="res-feedback" role={feedback?.error ? "alert" : "status"}>
-      {pending || feedback?.text}
-      {!pending && <button className="plain" aria-label="Dismiss" onClick={() => report(undefined)}>×</button>}
-    </div>,
-    dialog: <dialog ref={dialog} className="res-dialog" aria-label="Resource actions"
-      onCancel={() => open(undefined)} data-logs={panel?.type === "logs"}>
-      <button aria-label="Close" className="plain float-right" onClick={() => open(undefined)}>×</button>
-      {panel?.type === "logs" && <>
-        <h2>{panel.title}</h2>
-        <pre>{panel.lines.join("\n") || "No log lines available."}</pre>
-      </>}
-      {panel?.type === "menu" && <>
+    feedback: pending ? <span className="refresh-pill" role="status"><Icon name="refresh" size={14}/>{pending}…</span> :
+      feedback ? <Toast notice={{ title: feedback.text.split(". ")[0].replace(/\.$/, ""), detail: feedback.text.split(". ").slice(1).join(". "),
+        tone: feedback.error ? "danger" : "mint" }} dismiss={() => report(undefined)}/> : null,
+    dialog: <dialog ref={dialog} className="sheet" data-wide={panel?.type === "logs"} aria-label="Resource actions"
+      onCancel={() => open(undefined)}>
+      {panel?.type === "logs" && <><div className="sheet-body">
+        <h2>Recent logs</h2><p>{panel.title}</p>
+        <pre className="sheet-logs" tabIndex={0}>{panel.lines.length ? panel.lines.map((line,i) => <LogLine key={i} line={line}/>) : "No recent logs"}</pre>
+      </div><div className="sheet-actions"><button className="btn" onClick={() => open(undefined)}>Close</button></div></>}
+      {panel?.type === "menu" && <><div className="sheet-body">
         <h2>{panel.row.title}</h2>
         <p>{panel.row.runtime}</p>
         <div className="res-options">
@@ -139,7 +160,39 @@ export function useResourceActions(page: ResourcePage, sources: Runtime[], busy:
           }}>Copy ID</button>}
         </div>
         {buttons(panel.row)}
-      </>}
+      </div><div className="sheet-actions"><button className="btn" onClick={() => open(undefined)}>Close</button></div></>}
+      {panel?.type==="attach" && <form onSubmit={e=>{
+        e.preventDefault();
+        const source=sourceOf(panel.row),network=panel.row.target;
+        const id=new FormData(e.currentTarget).get("container");
+        const service=panel.row.candidates?.find(c=>c.id===id);
+        if (source && service && network?.kind==="delete_network")
+          submit(source,{kind:"connect_network",name:network.name,id:network.id,container:service.id},service.name+" and "+network.name);
+      }}><div className="sheet-body">
+        <h2>Attach container</h2>
+        <p>Connects a running container to {panel.row.title} on {panel.row.runtime}</p>
+        <div className="sheet-fields"><label className="field">Running container
+          <Select required name="container" aria-label="Running container">
+            <option value="" disabled>Choose a container</option>
+            {panel.row.candidates?.map(c=><option key={c.id} value={c.id}>{c.name}, {c.id.slice(0,12)}</option>)}
+          </Select>
+        </label></div></div>
+        {footer("Attach", !sourceOf(panel.row))}
+      </form>}
+      {panel?.type==="tag" && <form onSubmit={e=>{
+        e.preventDefault();
+        const source=sourceOf(panel.row);
+        const reference=String(new FormData(e.currentTarget).get("reference")).trim();
+        if (source && panel.row.target?.kind==="delete_image")
+          submit(source,{kind:"tag_image",id:panel.row.target.id,reference},reference);
+      }}><div className="sheet-body">
+        <h2>Add local tag</h2>
+        <p>{panel.row.title} on {panel.row.runtime}</p>
+        <div className="sheet-fields"><label className="field">Repository and tag
+          <input className="mono" name="reference" required maxLength={512} placeholder="team/orders:dev"/>
+        </label></div></div>
+        {footer("Add tag", !sourceOf(panel.row))}
+      </form>}
       {(panel?.type === "create" || panel?.type === "run") && <form key={panel.type}
         onSubmit={event => {
           event.preventDefault();
@@ -154,11 +207,11 @@ export function useResourceActions(page: ResourcePage, sources: Runtime[], busy:
             if (source) submit(source, pull ? {kind:"pull_image",reference:name} :
               {kind:page === "Networks" ? "create_network" : "create_volume",name}, name);
           }
-        }}>
+        }}><div className="sheet-body">
         <h2>{panel.type === "run" ? "Run container" : createLabel}</h2>
-        {panel.type === "run" ? <p>{panel.row.title} · {panel.row.runtime}<br/>
-          Uses the default command without publishing ports.</p> :
-          <label>Runtime
+        <p>{panel.type === "run" ? panel.row.title + " on " + panel.row.runtime + ". Uses the default command without publishing ports." :
+          pull ? "Downloads the image from its registry to the selected runtime" : page === "Networks" ? "Creates a local bridge network on the selected runtime" : "Creates a local volume on the selected runtime"}</p>
+        <div className="sheet-fields">{panel.type === "create" && <label className="field">Runtime
             <Select required name="engine" aria-label="Target runtime"
               value={sources.find(s => s.label === panel.runtime)?.engine ?? (sources.length === 1 ? sources[0].engine : "")}
               onChange={e => open({type:"create",runtime:sources.find(s => s.engine === e.target.value)?.label ?? ""})}>
@@ -166,14 +219,12 @@ export function useResourceActions(page: ResourcePage, sources: Runtime[], busy:
               {sources.map(s => <option key={s.engine} value={s.engine}>{s.label}</option>)}
             </Select>
           </label>}
-        <label>{pull ? "Image reference" : panel.type === "run" ? "Container name" : page === "Networks" ? "Bridge network name" : "Local volume name"}
-          <input name="name" required maxLength={pull ? 512 : 128} minLength={pull ? 1 : 2}
+        <label className="field">{pull ? "Image reference" : panel.type === "run" ? "Container name" : page === "Networks" ? "Bridge network name" : "Local volume name"}
+          <input className="mono" name="name" required maxLength={pull ? 512 : 128} minLength={pull ? 1 : 2}
             pattern={pull ? undefined : "[a-zA-Z0-9][a-zA-Z0-9_.\\-]+"}
             placeholder={pull ? "docker.io/library/nginx:alpine" : "my-project"}/>
-        </label>
-        <button className="primary" disabled={disabled || (panel.type === "run" && !sourceOf(panel.row))}>
-          {panel.type === "run" ? "Run container" : createLabel}
-        </button>
+        </label></div></div>
+        {footer(panel.type === "run" ? "Run container" : createLabel, panel.type === "run" && !sourceOf(panel.row))}
       </form>}
     </dialog>,
   };

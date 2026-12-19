@@ -1,3 +1,4 @@
+import { Icon } from "./Icon";
 import { Select } from "./Select";
 import { useRef, useState } from "react";
 import { desktop } from "../inventory";
@@ -15,13 +16,12 @@ export function WorkspacePicker() {
   const [mode, setMode] = useState<"manage" | "create" | "rename" | "delete">("manage");
   const title = { manage: "Workspaces", create: "Create workspace", rename: "Rename workspace", delete: "Delete workspace" }[mode];
   return <>
-    <button className="plain shrink-0 max-w-44" aria-label="Manage workspaces" title={current?.name}
+    <button className="btn max-w-80" aria-label="Manage workspaces" title={current?.name}
       onClick={() => { setMode("manage"); notify(""); if (current) clear(); dialog.current?.showModal(); }}>
-      <b className="truncate">{current?.name ?? "Workspaces"}</b>
-      <img src="/icons/chevron.svg" alt="" />
+      <b className="truncate">{current?.name ?? "Workspaces"}</b><Icon name="chevronDown" size={14}/>
     </button>
     <dialog ref={dialog} aria-label={title} onCancel={e => { if (pending) e.preventDefault(); }}
-      className="m-auto w-[460px] rounded-lg border border-edge bg-raised p-6 text-ink whitespace-normal backdrop:bg-black/60">
+      className="m-auto w-[480px] rounded-2xl border border-edge bg-surface p-7 text-ink whitespace-normal backdrop:bg-black/60">
       <h1>{title}</h1>
       {!desktop && <p className="mx-0">Preview changes last until you reload.</p>}
       {error && <p className="mx-0 text-danger" role="alert">{error}</p>}
@@ -42,7 +42,7 @@ export function WorkspacePicker() {
           </div>
           {desktop && <div className="mt-5 border-t border-edge pt-3">
             <h2>Local backup</h2>
-            <p className="mx-0 text-sm">Save workspace names and references on this computer. Recovery adds missing workspaces only.</p>
+            <p className="mx-0 text-sm">Save workspace names, API libraries and references on this computer. Recovery adds missing workspaces only.</p>
             <div className="flex gap-2">
               <button disabled={pending} onClick={() => void maintain("backup")}>Back up</button>
               <button disabled={pending} onClick={() => void maintain("restore")}>Recover missing</button>
@@ -58,7 +58,7 @@ export function WorkspacePicker() {
           mode === "rename" ? { kind: mode, id: current.id, name } : { kind: mode, id: current.id });
         if (ok) setMode("manage");
       }}>
-        {mode === "delete" ? <p className="mx-0 break-all">Delete “{current.name}” and its saved references? Docker resources will stay unchanged.</p> :
+        {mode === "delete" ? <p className="mx-0 break-all">Delete “{current.name}” including its API library, history, credentials and saved references? Docker resources will stay unchanged.</p> :
           <label className="mt-5 block">Workspace name
             <input autoFocus required name="name" maxLength={64} disabled={pending}
               defaultValue={mode === "rename" ? current.name : ""} className="mt-2 block w-full" />

@@ -1,3 +1,6 @@
+mod configuration;
+pub mod library;
+pub use configuration::*;
 pub mod engine;
 pub mod requests;
 pub mod resources;
@@ -8,12 +11,16 @@ pub const CONTAINER_GONE: &str =
     "This container was removed or replaced. Select the current container before retrying.";
 pub const BUSY: &str = "Docker is busy. Retry shortly.";
 pub const ENGINE_BUSY: &str = "Engine is busy.";
+pub const CREATE_UNVERIFIED: &str =
+    "Container created, but limits could not be verified. Review before starting.";
+pub const UPDATE_UNVERIFIED:&str="The runtime did not confirm all changes. Review the refreshed settings. Use Duplicate if live updates are unsupported.";
 pub const CANCELLED: &str = "Cancelled.";
 pub const RESTART_UNVERIFIED: &str =
     "Restart requested, but a new running instance could not be verified. Check the container before retrying.";
 pub const UNCERTAIN: &str = "Docker timed out. Outcome uncertain. Refresh before retrying.";
 
-#[derive(Serialize, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Debug, PartialEq)]
+#[serde(deny_unknown_fields)]
 pub struct Port {
     pub host: String,
     pub target: String,
@@ -35,6 +42,7 @@ pub struct Container {
     pub ports: Vec<Port>,
     pub started: String,
     pub finished: String,
+    pub limits: Limits,
     pub restarts: u64,
 }
 #[derive(Deserialize)]
@@ -44,13 +52,37 @@ pub struct Mount {
     pub destination: String,
     pub readonly: bool,
 }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CopySource {
+    pub id: String,
+    pub server: String,
+    pub generation: String,
+}
+
 #[derive(Deserialize, Default)]
 #[serde(deny_unknown_fields)]
 pub struct Draft {
+    pub copy_from: Option<CopySource>,
+    #[serde(default)]
+    pub recreate: bool,
+    #[serde(default)]
+    pub labels: Vec<String>,
+    #[serde(default)]
+    pub binds: Vec<Mount>,
+    pub probe: Option<Probe>,
     pub name: String,
     pub image: String,
     pub host: Option<u16>,
     pub target: Option<u16>,
+    #[serde(default)]
+    pub ports: Vec<Mapping>,
+    #[serde(default)]
+    pub limits: Limits,
+    #[serde(default)]
+    pub command: Vec<String>,
+    pub entrypoint: Option<String>,
+    pub workdir: Option<String>,
     #[serde(default)]
     pub environment: Vec<String>,
     #[serde(default)]
@@ -95,23 +127,24 @@ impl Draft {
         {
             return Err("Use 2–128 letters, digits, dots, underscores or hyphens. Start with a letter or digit.".into());
         }
-        if self.image.len() > 512
-            || !self
-                .image
-                .as_bytes()
-                .first()
-                .is_some_and(u8::is_ascii_alphanumeric)
-            || !self
-                .image
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"_./:-".contains(&b))
-            || !self
-                .image
-                .rsplit('/')
-                .next()
-                .unwrap()
-                .split_once(':')
-                .is_some_and(|(n, t)| !n.is_empty() && !t.is_empty())
+        if self.copy_from.is_none()
+            && (self.image.len() > 512
+                || !self
+                    .image
+                    .as_bytes()
+                    .first()
+                    .is_some_and(u8::is_ascii_alphanumeric)
+                || !self
+                    .image
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"_./:-".contains(&b))
+                || !self
+                    .image
+                    .rsplit('/')
+                    .next()
+                    .unwrap()
+                    .split_once(':')
+                    .is_some_and(|(n, t)| !n.is_empty() && !t.is_empty()))
         {
             return Err("Choose a tagged local image.".into());
         }
@@ -121,13 +154,7 @@ impl Draft {
             "--name".into(),
             self.name.clone(),
         ];
-        match (self.host, self.target) {
-            (None, None) => {}
-            (Some(h), Some(t)) if h > 0 && t > 0 => {
-                args.extend(["--publish".into(), format!("127.0.0.1:{h}:{t}/tcp")])
-            }
-            _ => return Err("Supply both TCP ports in the range 1–65535.".into()),
-        }
+        self.configuration(&mut args)?;
         if self.environment.len() > 64
             || self.environment.iter().map(|s| s.len() + 1).sum::<usize>() > 4096
             || self.volumes.len() > 16
@@ -149,12 +176,6 @@ impl Draft {
                     "Use unique environment names with letters, digits and underscores.".into(),
                 );
             }
-        }
-        if !self.environment.is_empty() {
-            #[cfg(windows)]
-            return Err("Environment files require a Unix desktop.".into());
-            #[cfg(not(windows))]
-            args.extend(["--env-file".into(), "/dev/stdin".into()]);
         }
         let mut destinations = std::collections::HashSet::new();
         for mount in &self.volumes {
@@ -230,11 +251,13 @@ fn valid_port(value: &str) -> bool {
 }
 
 impl Port {
-    pub fn allows_health(&self, url: &str) -> bool {
+    pub fn local_tcp(&self) -> bool {
         self.target.strip_suffix("/tcp").is_some_and(valid_port)
             && matches!(self.ip.as_str(), "127.0.0.1" | "0.0.0.0")
             && valid_port(&self.host)
-            && url == format!("http://127.0.0.1:{}/health", self.host)
+    }
+    pub fn allows_health(&self, url: &str) -> bool {
+        self.local_tcp() && url == format!("http://127.0.0.1:{}/health", self.host)
     }
 }
 #[test]
@@ -274,7 +297,6 @@ fn health_ports_require_canonical_tcp_bindings() {
 }
 
 #[test]
-#[cfg(unix)]
 fn advanced_creation() {
     let mut draft = Draft {
         name: "test".into(),

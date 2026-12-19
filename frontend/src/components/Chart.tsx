@@ -1,59 +1,33 @@
 import { windowMs, type Point } from "../domain/history";
 
-export function Chart({ points, values, name, unit, detail }: {
-  points: Point[];
-  values: (number | null)[];
-  name: string;
-  unit: string;
-  detail: string;
-}) {
-  const max = Math.max(0.1, ...values.map((v) => v ?? 0));
+/** CPU line for the last five minutes. A missing sample leaves a gap instead of a guessed value. */
+export function Chart({ points, values }: { points: Point[]; values: (number | null)[] }) {
+  const peak = Math.max(0, ...values.map(v => v ?? 0));
+  const max = [4, 8, 20, 40, 60, 80, 100, 200, 400, 800, 1600].find(n => n >= peak) ?? Math.ceil(peak / 400) * 400;
   const end = points.at(-1)?.time ?? 0;
-  const last = values.at(-1);
-  const coords = values.map((v, i) =>
-    v === null
-      ? null
-      : [300 - ((end - points[i].time) * 300) / windowMs, 78 - (73 * v) / max],
-  );
-  return (
-    <section className="grid grid-rows-[44px_1fr_36px] bg-canvas">
-      <div className="panel-bar h-11! bg-transparent!">
-        <h2>{name}</h2>
-        <code className="ml-auto text-mint">
-          {last == null ? "Unavailable" : last.toFixed(1) + " " + unit}
-        </code>
+  const runs: [number, number][][] = [];
+  values.forEach((v, i) => {
+    if (v === null) return;
+    const joined = i > 0 && values[i - 1] !== null && points[i].time - points[i - 1].time < 6000 &&
+      points[i].sample?.started === points[i - 1].sample?.started;
+    const at: [number, number] = [760 - (end - points[i].time) * 760 / windowMs, 240 - 240 * v / max];
+    if (joined) runs[runs.length - 1].push(at); else runs.push([at]);
+  });
+  const path = (run: [number, number][]) => "M" + run.map(p => p.map(n => n.toFixed(1)).join(" ")).join("L");
+  const last = values.at(-1) == null ? undefined : runs.at(-1)?.at(-1);
+  return <div className="metrics-chart">
+    <div>{[4, 3, 2, 1, 0].map(n => <span key={n}>{Number((max * n / 4).toFixed(1))}%</span>)}</div>
+    <div>
+      <div className="metrics-plot">
+        <svg role="img" aria-label="CPU over five minutes" viewBox="0 0 760 240" preserveAspectRatio="none">
+          {[0, 60, 120, 180, 240].map(y => <path key={y} d={"M0 " + y + "H760"} stroke="var(--color-line)" vectorEffect="non-scaling-stroke"/>)}
+          {runs.map((run, i) => <g key={i}>
+            <path d={path(run) + "L" + run[run.length - 1][0] + " 240L" + run[0][0] + " 240Z"} fill="var(--color-mint)" opacity=".1"/>
+            <path d={path(run)} fill="none" stroke="var(--color-mint)" strokeWidth="1.5" vectorEffect="non-scaling-stroke"/></g>)}
+        </svg>
+        {last && <i style={{ left: last[0] / 7.6 + "%", top: last[1] / 2.4 + "%" }}/>}
       </div>
-      <svg className="mx-5 h-full min-h-0 w-[calc(100%-40px)]"
-        role="img"
-        aria-label={name + " over five minutes"}
-        viewBox="0 0 300 82"
-        preserveAspectRatio="none"
-      >
-        {[5, 41, 78].map((y) => (
-          <line key={y} x1="0" x2="300" y1={y} y2={y} stroke="#314150" />
-        ))}
-        {coords.map((p, i) => {
-          if (!p) return null;
-          const prev = coords[i - 1];
-          return prev &&
-            points[i].time - points[i - 1].time < 6000 &&
-            points[i].sample?.started === points[i - 1].sample?.started ? (
-            <line
-              key={i}
-              x1={prev[0]}
-              y1={prev[1]}
-              x2={p[0]}
-              y2={p[1]}
-              stroke="#79e0c3"
-              strokeWidth="1.5"
-              vectorEffect="non-scaling-stroke"
-            />
-          ) : (
-            <circle key={i} cx={p[0]} cy={p[1]} r="2" fill="#79e0c3" />
-          );
-        })}
-      </svg>
-      <footer>{detail}</footer>
-    </section>
-  );
+      <div>{["5 min ago", "4 min", "3 min", "2 min", "1 min", "Now"].map(t => <span key={t}>{t}</span>)}</div>
+    </div>
+  </div>;
 }

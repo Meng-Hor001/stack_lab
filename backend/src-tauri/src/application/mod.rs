@@ -1,4 +1,5 @@
 pub mod requests;
+pub mod workflow;
 pub mod workspace;
 use crate::domain::{engine::*, *};
 use std::{
@@ -87,6 +88,30 @@ impl<C: Provider + Monitoring> Session<C> {
     }
     pub fn resources(&self, engine: Engine) -> Result<C::Resources> {
         self.reader(engine)?.resources()
+    }
+}
+impl<C: Provider + InventoryReader + Lifecycle> Session<C> {
+    pub fn verify_link(&self, link: &crate::domain::requests::Link, url: &str) -> Result<()> {
+        const STALE: &str = crate::domain::CONTAINER_GONE;
+        check_id(&link.container)?;
+        let port = &link.port;
+        let address = format!("http://127.0.0.1:{}", port.host);
+        if !port.local_tcp()
+            || url::Url::parse(url).map(|u| u.origin()).ok()
+                != url::Url::parse(&address).map(|u| u.origin()).ok()
+        {
+            return Err(STALE.into());
+        }
+        self.access(link.engine, |client| {
+            if client.server() != link.server || client.connection().generation != link.generation {
+                return Err(STALE.into());
+            }
+            let row = client.inspect_one(&link.container)?.ok_or(STALE)?;
+            if row.id != link.container || row.state != "running" || !row.ports.contains(port) {
+                return Err(STALE.into());
+            }
+            client.verify()
+        })
     }
 }
 fn check_id(id: &str) -> Result<()> {

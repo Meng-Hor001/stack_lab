@@ -1,0 +1,10 @@
+{
+  "engine": "local",
+  "server": "fixture",
+  "container": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "name": "orders-service",
+  "port": {"host":"18080","ip":"127.0.0.1","target":"8000/tcp"},
+  "start": true,
+  "wait_ms": 1000,
+  "checks": [{"path":"/orders/1","expect":200},{"path":"/orders/2","expect":404}]
+}

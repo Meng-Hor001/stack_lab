@@ -28,7 +28,7 @@ test("Private Docker and a shared Docker socket produce one row, other sockets s
 
 test("same ID on two runtimes routes commands to the owning profile with an unmodified ID", async () => {
   const calls = [];
-  globalThis.window = { location:{search:""}, navigator:{userAgent:"Linux"}, __TAURI__:{core:{
+  globalThis.window = { location:{search:""}, navigator:{userAgent:"Linux"}, localStorage:{getItem:k=>k==="stacklab.multiRuntime"?"enabled":null}, __TAURI__:{core:{
     invoke: async (cmd,args) => {
       if (cmd === "list_containers") {
         if (!["local","native"].includes(args.engine)) throw Error("missing");
@@ -103,4 +103,13 @@ test("names are runtime-local and loopback TCP ports are shared across runtimes"
   assert.match(checkConflicts(rows, "web", "8080", sources[1]), /8080/);
   rows[0].ports[0].ip = "192.0.2.1";
   assert.equal(checkConflicts(rows, "web", "8080", sources[1]), "");
+});
+
+test("default collection cannot fall back from a missing selected runtime",async()=>{
+  const calls=[];
+  globalThis.window={location:{search:""},localStorage:{getItem:k=>k==="stacklab.engine"?"rootless":null},
+    __TAURI__:{core:{invoke:async (_,args)=>{calls.push(args.engine);throw Error("offline");}}}};
+  const api=await import("../src/inventory.ts?pinned");
+  await assert.rejects(api.allContainers(),/offline/);
+  assert.deepEqual(calls,["rootless"]);
 });

@@ -1,6 +1,12 @@
 pub mod api;
+mod compose;
+mod controls;
+mod create;
 pub mod engine;
 pub mod host;
+pub mod https;
+pub mod keychain;
+pub mod logs;
 mod ports;
 pub mod requests;
 pub mod sqlite;
@@ -125,11 +131,21 @@ fn execute(command: Command, logs: bool, timeout: Duration) -> Result<String> {
     execute_input(command, logs, timeout, None)
 }
 fn execute_input(
-    mut command: Command,
+    command: Command,
     logs: bool,
     timeout: Duration,
     input: Option<String>,
 ) -> Result<String> {
+    let buf = execute_bytes(command, logs, timeout, input)?;
+    Ok(String::from_utf8_lossy(&buf).trim().to_owned())
+}
+
+fn execute_bytes(
+    mut command: Command,
+    logs: bool,
+    timeout: Duration,
+    input: Option<String>,
+) -> Result<Vec<u8>> {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -145,20 +161,13 @@ fn execute_input(
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|_| "Required local command unavailable.")?;
-    if let Some(request) = input {
+    // Compose configurations can exceed a pipe buffer. Drain output and enforce
+    // the deadline while the child consumes stdin.
+    let writer = input.map(|request| {
         use std::io::Write;
-        if child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(request.as_bytes())
-            .is_err()
-        {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err("Docker API unavailable.".into());
-        }
-    }
+        let mut pipe = child.stdin.take().expect("piped stdin");
+        thread::spawn(move || pipe.write_all(request.as_bytes()))
+    });
     let mut pipe = child.stdout.take().unwrap().take(LIMIT + 1);
     let reader = thread::spawn(move || {
         let mut buf = Vec::new();
@@ -182,6 +191,9 @@ fn execute_input(
             }
         }
     };
+    if writer.is_some_and(|w| !matches!(w.join(), Ok(Ok(())))) {
+        return Err("Docker input was interrupted. Refresh before retrying.".into());
+    }
     let mut buf = reader
         .join()
         .map_err(|_| "Reading Docker output failed.")?
@@ -227,40 +239,163 @@ fn execute_input(
     if !status.success() {
         return Err("Docker command failed. Check engine access, container state, image and port availability.".into());
     }
-    if !logs && buf.starts_with(b"HTTP/") {
-        return String::from_utf8(buf).map_err(|_| "Invalid HTTP data.".into());
-    }
-    Ok(String::from_utf8_lossy(&buf).trim().to_owned())
+    Ok(buf)
 }
 impl Docker {
     pub fn create(&self, d: &Draft) -> Result<String> {
-        let args = d.arguments()?;
-        if !self.images()?.contains(&d.image) {
-            return Err("Image is no longer available locally.".into());
+        self.check_affinity(&d.limits)?;
+        let mut args = d.arguments()?;
+        let image = if let Some(source) = &d.copy_from {
+            if !valid_id(&source.id)
+                || self.server != source.server
+                || self.connection.generation != source.generation
+            {
+                return Err(CONTAINER_GONE.into());
+            }
+            // Never inherit host mounts, environment, credentials or privileged options.
+            run(
+                &self.socket,
+                &[
+                    "container",
+                    "inspect",
+                    "--format",
+                    "{{.Image}}",
+                    "--",
+                    &source.id,
+                ],
+            )?
+        } else {
+            if !self.images()?.contains(&d.image) {
+                return Err("Image is no longer available locally.".into());
+            }
+            run(
+                &self.socket,
+                &["image", "inspect", "--format", "{{.Id}}", "--", &d.image],
+            )?
+        };
+        if !valid_id(image.strip_prefix("sha256:").unwrap_or(&image)) {
+            return Err("Cannot resolve the local image ID.".into());
         }
+        *args.last_mut().ok_or("Missing image.")? = image;
+        args.extend(d.command.iter().cloned());
         let rows = self.list()?;
         if rows.iter().any(|r| r.name == d.name) {
             return Err("That name is already in use.".into());
         }
-        if let Some(h) = d.host {
+        for port in d.mappings()? {
+            let h = port.host;
             if rows.iter().any(|r| {
-                r.ports
-                    .iter()
-                    .any(|p| p.host == h.to_string() && p.target.ends_with("/tcp"))
-            }) || std::net::TcpListener::bind(("127.0.0.1", h)).is_err()
-            {
+                if d.recreate
+                    && d.copy_from.as_ref().is_some_and(|src| src.id == r.id)
+                    && matches!(r.state.as_str(), "created" | "exited")
+                {
+                    return false;
+                }
+                r.ports.iter().any(|p| {
+                    p.host == h.to_string() && p.target.ends_with(&format!("/{}", port.protocol))
+                })
+            }) || if port.protocol == "udp" {
+                std::net::UdpSocket::bind(("127.0.0.1", h)).is_err()
+            } else {
+                std::net::TcpListener::bind(("127.0.0.1", h)).is_err()
+            } {
                 return Err(format!("Host port {h} is unavailable."));
             }
         }
         self.verify()?;
-        run_input(
-            &self.socket,
-            &args.iter().map(String::as_str).collect::<Vec<_>>(),
-            (!d.environment.is_empty()).then(|| d.environment.join("\n") + "\n"),
-        )
+        let id = create::run_create(&self.socket, &args, &d.environment)?;
+        if d.limits != Limits::default()
+            && (!valid_id(&id)
+                || !self.inspect(&[&id]).is_ok_and(|rows| {
+                    rows.iter()
+                        .any(|r| r.id == id && d.limits.matches(&r.limits))
+                }))
+        {
+            return Err(CREATE_UNVERIFIED.into());
+        }
+        Ok(id)
+    }
+    pub fn configure(
+        &self,
+        edit: &Edit,
+        confirm: impl FnOnce(String) -> bool,
+    ) -> Result<serde_json::Value> {
+        let source = &edit.source;
+        let id = source.id.as_str();
+        if !valid_id(id)
+            || self.server != source.server
+            || self.connection.generation != source.generation
+        {
+            return Err(CONTAINER_GONE.into());
+        }
+        let check = || -> Result<()> {
+            self.verify()?;
+            let row = self.inspect(&[id])?.pop().ok_or(CONTAINER_GONE)?;
+            if row.id != id
+                || row.name != edit.name
+                || row.started != edit.started
+                || row.state != edit.state
+                || row.limits != edit.previous
+            {
+                return Err("Container changed. Refresh and reopen settings.".into());
+            }
+            Ok(())
+        };
+        check()?;
+        if edit.operation != Operation::Update {
+            return self.control(edit, confirm, check);
+        }
+        self.check_affinity(&edit.changes)?;
+        let flags = edit.changes.flags(matches!(self.engine, Engine::Native))?;
+        if flags.is_empty() {
+            return Err("Choose at least one change.".into());
+        }
+        if !edit.changes.valid_memory_update(&edit.previous) {
+            return Err("Set memory at or below memory + swap.".into());
+        }
+        if !confirm(format!(
+            "Update {} on {}?\n{}\nLowering memory may terminate the workload.",
+            edit.name,
+            self.server,
+            flags.join(" ")
+        )) {
+            return Err(CANCELLED.into());
+        }
+        check()?;
+        let mut args = vec!["update"];
+        args.extend(flags.iter().map(String::as_str));
+        args.extend(["--", id]);
+        run(&self.socket, &args).map_err(|_| UPDATE_UNVERIFIED)?;
+        self.verify().map_err(|_| UPDATE_UNVERIFIED)?;
+        if !self
+            .inspect(&[id])
+            .map_err(|_| UPDATE_UNVERIFIED)?
+            .iter()
+            .any(|r| r.id == id && edit.changes.matches(&r.limits))
+        {
+            return Err(UPDATE_UNVERIFIED.into());
+        }
+        Ok(serde_json::Value::Null)
     }
 }
 impl Docker {
+    pub fn window(&self, id: &str, since: &str, until: &str) -> Result<Vec<String>> {
+        let text = run(
+            &self.socket,
+            &[
+                "logs",
+                "--timestamps",
+                "--since",
+                since,
+                "--until",
+                until,
+                "--tail",
+                "200",
+                id,
+            ],
+        )?;
+        Ok(text.lines().map(clean).collect())
+    }
     pub fn recent(&self, id: &str) -> Result<Vec<String>> {
         if !valid_id(id) {
             return Err("Invalid container ID.".into());
@@ -453,4 +588,275 @@ fn timed_out_command_reports_uncertain_result() {
         execute(command, false, Duration::from_millis(10)).unwrap_err(),
         UNCERTAIN
     );
+}
+
+#[test]
+#[ignore = "Requires disposable Alpine and STACKLAB_TEST_ENGINE"]
+fn live_limits() -> Result<()> {
+    let engine = match std::env::var("STACKLAB_TEST_ENGINE").as_deref() {
+        Ok("native") => Engine::Native,
+        Ok("local") => Engine::Local,
+        _ => return Err("Choose native or local.".into()),
+    };
+    let docker = Docker::connect(engine)?;
+    let name = format!("sl-limits-{}", uuid::Uuid::new_v4());
+    let image = docker
+        .images()?
+        .into_iter()
+        .find(|s| s == "alpine:3.21" || s == "docker.io/library/alpine:3.21")
+        .ok_or("Pull alpine:3.21")?;
+    let port = std::net::TcpListener::bind(("127.0.0.1", 0))
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    // macOS temporary directories often start with /var, a symlink to /private/var.
+    let base = std::env::temp_dir()
+        .canonicalize()
+        .map_err(|_| "Cannot resolve temporary directory.")?;
+    #[cfg(windows)]
+    let base = std::path::PathBuf::from(
+        base.to_str()
+            .and_then(|s| s.strip_prefix(r"\\?\"))
+            .ok_or("Choose a local temporary directory.")?,
+    );
+    let dir = base.join(&name);
+    std::fs::create_dir(&dir).map_err(|_| "Cannot prepare disposable directory.")?;
+    let draft = Draft {
+        binds: vec![Mount {
+            name: dir.to_string_lossy().into_owned(),
+            destination: "/shared".into(),
+            readonly: true,
+        }],
+        environment: vec!["SL_MODE=initial".into()],
+        labels: vec!["example.stage=test".into()],
+        probe: Some(Probe {
+            command: "test -f /tmp/ready".into(),
+            interval: 1,
+            timeout: 3,
+            retries: 2,
+            grace: 1,
+        }),
+        name: name.clone(),
+        image,
+        limits: Limits {
+            cpu: Some(500),
+            memory: Some(128),
+            restart: Some("on-failure:3".into()),
+            affinity: None,
+            pids: Some(64),
+            swap: Some(192),
+        },
+        ports: ["tcp", "udp"]
+            .map(|p| Mapping {
+                host: port,
+                target: 8080,
+                protocol: p.into(),
+            })
+            .to_vec(),
+        entrypoint: Some("/bin/sleep".into()),
+        command: vec!["90".into()],
+        workdir: Some("/tmp".into()),
+        ..Default::default()
+    };
+    let mut owned = Vec::new();
+    let result = (|| {
+        let id = docker.create(&draft)?;
+        owned.push(id.clone());
+        run(&docker.socket, &["start", "--", &id])?;
+        let row = docker.inspect(&[&id])?.pop().ok_or(CONTAINER_GONE)?;
+        if row.state != "running" || row.ports.len() != 2 || !draft.limits.matches(&row.limits) {
+            return Err(format!("Unexpected configuration: {row:?}"));
+        }
+        let exec = |script: &str| run(&docker.socket, &["exec", &id, "sh", "-ec", script]);
+        exec(r#"grep -q ' /shared [^ ]* ro,' /proc/mounts && ! touch /shared/forbidden"#)?;
+        let wait_health = |expected: &str| -> Result<()> {
+            for _ in 0..30 {
+                let status = docker.inspect(&[&id])?.pop().ok_or(CONTAINER_GONE)?.health;
+                if status == expected {
+                    return Ok(());
+                }
+                std::thread::sleep(std::time::Duration::from_millis(500));
+            }
+            Err(format!("Health did not reach {expected}"))
+        };
+        wait_health("unhealthy")?;
+        exec("touch /tmp/ready")?;
+        wait_health("healthy")?;
+        let mut edit = Edit {
+            operation: Operation::Update,
+            new_name: None,
+            source: CopySource {
+                id: id.clone(),
+                server: docker.server.clone(),
+                generation: docker.connection.generation.clone(),
+            },
+            name: name.clone(),
+            started: row.started,
+            state: row.state,
+            previous: row.limits,
+            changes: Limits {
+                cpu: Some(750),
+                memory: Some(96),
+                restart: Some("always".into()),
+                ..Default::default()
+            },
+        };
+        for op in [
+            Operation::Rename,
+            Operation::Pause,
+            Operation::Resume,
+            Operation::Events,
+            Operation::Settings,
+        ] {
+            edit.operation = op;
+            edit.new_name = Some(format!("{}-new", name));
+            if op != Operation::Events
+                && docker.configure(&edit, |_| false) != Err(CANCELLED.into())
+            {
+                return Err("Dismissed control was not cancelled.".into());
+            }
+            // The second call also rejects a changed snapshot if cancellation mutated state.
+            let response = docker.configure(&edit, |_| true)?;
+            match op {
+                Operation::Rename => edit.name = edit.new_name.take().unwrap(),
+                Operation::Pause => edit.state = "paused".into(),
+                Operation::Resume => edit.state = "running".into(),
+                Operation::Events if response.as_array().is_none_or(Vec::is_empty) => {
+                    return Err("No lifecycle events".into())
+                }
+                Operation::Settings
+                    if response["entrypoint"] != "/bin/sleep"
+                        || !response["environment"]
+                            .as_array()
+                            .is_some_and(|a| a.iter().any(|v| v == "SL_MODE=initial"))
+                        || !response["labels"]
+                            .as_array()
+                            .is_some_and(|a| a.iter().any(|v| v == "example.stage=test")) =>
+                {
+                    return Err("Invalid settings".into())
+                }
+                _ => {}
+            }
+        }
+        edit.operation = Operation::Update;
+        edit.new_name = None;
+        if docker.configure(&edit, |_| false) != Err(CANCELLED.into()) {
+            return Err("Cancelled update was not rejected.".into());
+        }
+        docker.configure(&edit, |_| true)?;
+        if docker.configure(&edit, |_| true).is_ok() {
+            return Err("Stale settings were accepted.".into());
+        }
+        if matches!(engine, Engine::Native) {
+            let actual = run(
+                &docker.socket,
+                &[
+                    "exec",
+                    &edit.source.id,
+                    "cat",
+                    "/sys/fs/cgroup/cpu.max",
+                    "/sys/fs/cgroup/memory.max",
+                ],
+            )?;
+            if actual.split_whitespace().collect::<Vec<_>>() != ["75000", "100000", "100663296"] {
+                return Err(format!("Unexpected cgroup limits: {actual}"));
+            }
+        }
+        let mut update = |changes: Limits| -> Result<()> {
+            edit.previous = docker.inspect(&[&id])?.pop().ok_or(CONTAINER_GONE)?.limits;
+            edit.changes = changes;
+            docker.configure(&edit, |_| true)?;
+            Ok(())
+        };
+        update(Limits {
+            pids: Some(48),
+            ..Default::default()
+        })?;
+        exec("test $(cat /sys/fs/cgroup/pids.max) = 48")?;
+        update(Limits {
+            swap: Some(160),
+            ..Default::default()
+        })?;
+        // cgroup v2 reports swap alone, excluding the 96 MiB memory limit.
+        exec("test $(cat /sys/fs/cgroup/memory.swap.max) = 67108864")?;
+        if let Ok(cpu) = std::env::var("STACKLAB_TEST_CPU") {
+            let index = cpu
+                .parse::<u16>()
+                .map_err(|_| "Choose one delegated CPU index.")?;
+            update(Limits {
+                affinity: Some(index.to_string()),
+                ..Default::default()
+            })?;
+            if exec("awk '/^Cpus_allowed_list:/ {print $2}' /proc/1/status")? != index.to_string() {
+                return Err("Unexpected CPU affinity".into());
+            }
+        }
+        let mut replacement = Draft {
+            name: format!("{name}-replacement"),
+            recreate: true,
+            copy_from: Some(edit.source),
+            image: draft.image.clone(),
+            labels: vec!["example.stage=edited".into()],
+            environment: vec!["SL_MODE=edited".into()],
+            ports: vec![Mapping {
+                host: port,
+                target: 9090,
+                protocol: "tcp".into(),
+            }],
+            ..Default::default()
+        };
+        let mut expect_conflict = |request: &Draft, expected: &str| -> Result<()> {
+            match docker.create(request) {
+                Err(message) if message == expected => Ok(()),
+                Err(message) => Err(format!("Expected {expected} but received {message}")),
+                Ok(unexpected_id) => {
+                    owned.push(unexpected_id);
+                    Err("Conflicting replacement was created.".into())
+                }
+            }
+        };
+        expect_conflict(&replacement, &format!("Host port {port} is unavailable."))?;
+        run(&docker.socket, &["stop", "-t", "1", "--", &id])?;
+        std::mem::swap(&mut replacement.name, &mut edit.name);
+        expect_conflict(&replacement, "That name is already in use.")?;
+        std::mem::swap(&mut replacement.name, &mut edit.name);
+        let new_id = docker.create(&replacement)?;
+        owned.push(new_id.clone());
+        let observed = run(
+            &docker.socket,
+            &["inspect", "--format", "{{json .Config}}", "--", &new_id],
+        )?;
+        let config: serde_json::Value =
+            serde_json::from_str(&observed).map_err(|_| "Invalid replacement configuration.")?;
+        let original = docker.inspect(&[&id])?.pop().ok_or(CONTAINER_GONE)?;
+        if id == new_id
+            || original.name != edit.name
+            || original.state != "exited"
+            || !original.ports.iter().any(|p| p.target == "8080/tcp")
+        {
+            return Err("Recreation changed the original container.".into());
+        }
+        if config["Labels"]["example.stage"] != "edited"
+            || !config["Env"]
+                .as_array()
+                .is_some_and(|vars| vars.iter().any(|v| v == "SL_MODE=edited"))
+            || !docker
+                .inspect(&[&new_id])?
+                .iter()
+                .any(|r| r.state == "created" && r.ports.iter().any(|p| p.target == "9090/tcp"))
+        {
+            return Err("Recreation did not apply configuration and port changes.".into());
+        }
+        Ok(())
+    })();
+    let mut cleanup = Ok(());
+    for id in owned {
+        if let Err(error) = run(&docker.socket, &["rm", "--force", "--", &id]) {
+            cleanup = Err(format!("Cannot remove test container {id}: {error}"));
+        }
+    }
+    cleanup?;
+    std::fs::remove_dir(dir).map_err(|_| "Cannot remove temporary directory.")?;
+    result
 }

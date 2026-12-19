@@ -1,3 +1,4 @@
+import { Icon } from "./Icon";
 import { useEffect, useState } from "react";
 import { isMaximized, resizeWindow, windowAction } from "../inventory";
 
@@ -30,17 +31,17 @@ export function TitleBar() {
         if (e.button !== 0) return;
         void perform(e.detail === 2 ? "toggle_maximize" : "start_dragging");
       }}>
-      <img draggable={false} src="/icons/mark.svg" alt=""/>StackLab
+      <Icon name="stacks" size={16} className="text-mint"/>StackLab
       {error && <small role="alert">{error}</small>}
     </div>
     <button aria-label="Minimize" title="Minimize" onClick={() => perform("minimize")}>
-      <svg viewBox="0 0 16 16"><path d="M2 8h12"/></svg>
+      <Icon name="minus" size={14}/>
     </button>
     <button aria-label={toggle} title={toggle} onClick={() => perform("toggle_maximize")}>
-      <svg viewBox="0 0 16 16">{maximized ? <path d="M5 5V2h9v9h-3M2 5h9v9H2z"/> : <rect x="3" y="3" width="10" height="10" rx="1"/>}</svg>
+      {maximized ? <svg width="14" height="14" viewBox="0 0 16 16"><path d="M5 5V2h9v9h-3M2 5h9v9H2z"/></svg> : <Icon name="square" size={14}/>}
     </button>
     <button aria-label="Close window" title="Close" onClick={() => perform("close")}>
-      <svg viewBox="0 0 16 16"><path d="M3 3l10 10M3 13 13 3"/></svg>
+      <Icon name="close" size={14}/>
     </button>
     {!maximized && edges.map(direction => <i key={direction} aria-hidden="true" data-edge={direction}
       onMouseDown={e => { if (e.button === 0) void resizeWindow(direction).catch(() => report("Resize unavailable")); }}/>)}

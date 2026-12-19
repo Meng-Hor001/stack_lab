@@ -59,6 +59,8 @@ impl Sqlite {
                 return Err("Invalid workspace in backup.".into());
             }
             self.create(&item.id, &item.name)?;
+            self.restore_library(&backup, &item.id)?;
+            self.restore_identities(&backup, &item.id)?;
             for pin in backup.run(
                 "SELECT scope,container FROM pins WHERE workspace_id=?",
                 &[&item.id],
@@ -95,6 +97,17 @@ mod tests {
         db.pin(&saved, "test", &"f".repeat(64), true).unwrap();
         let active = db.finish().unwrap().active;
         let db = Sqlite::begin(&path).unwrap();
+        db.select(&saved).unwrap();
+        db.finish().unwrap();
+        let library = Some(r#"{"groups":[]}"#.to_string());
+        Sqlite::begin(&path)
+            .unwrap()
+            .library(&saved, 0, library.clone())
+            .unwrap();
+        let db = Sqlite::begin(&path).unwrap();
+        db.select(&active).unwrap();
+        db.finish().unwrap();
+        let db = Sqlite::begin(&path).unwrap();
         db.backup(&path).unwrap();
         db.rename(&active, "New name").unwrap();
         db.delete(&saved).unwrap();
@@ -107,6 +120,14 @@ mod tests {
         assert_eq!(snapshot.items[0].name, "New name");
         db.select(&saved).unwrap();
         assert_eq!(db.finish().unwrap().pins.len(), 1);
+        assert_eq!(
+            Sqlite::begin(&path)
+                .unwrap()
+                .library(&saved, 0, None)
+                .unwrap()
+                .1,
+            library
+        );
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

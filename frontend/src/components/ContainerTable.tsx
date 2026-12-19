@@ -5,6 +5,8 @@ import { batchTargets, removable } from "../domain/containers";
 import { Icon } from "./Icon";
 import { Status } from "./Status";
 
+type RowAction = Action | "resume";
+
 type Props = {
   visible: Container[];
   row: Container | undefined;
@@ -13,17 +15,12 @@ type Props = {
   reload?: () => void;
   checked?: Set<string>;
   check?: (keys: string[], enabled: boolean) => void;
-  workspace?: { pins: Set<string>; pending: boolean; toggle: (id: string) => void };
   select: (id: string) => void;
-  action?: (id: string, verb: Action) => void;
+  action?: (id: string, verb: RowAction) => void;
+  workspace?: { pins: Set<string>; pending: boolean; toggle: (id: string) => void } | null;
 };
 
-const icons: Record<Action, string> = {
-  start: "M5 3L16 10L5 17Z",
-  stop: "M4 4H16V16H4Z",
-  restart: "M3 9a7 7 0 1 1 2 6M3 3v6h6",
-  remove: "M3 5h14M8 5V3h4v2M5 5l1 12h8l1-12M9 8v6m2-6v6",
-};
+const icons = { resume: "start", start: "start", stop: "stop", restart: "refresh", remove: "trash" } as const;
 
 function groupRows(rows: Container[]) {
   const groups = new Map<string, Container[]>();
@@ -38,8 +35,8 @@ function groupRows(rows: Container[]) {
   return Array.from(groups);
 }
 
-const grid = "container-columns grid grid-cols-[minmax(0,1.5fr)_112px_minmax(0,1.1fr)_minmax(0,1fr)_108px] items-center text-left px-4 gap-3";
-export function ContainerTable({ visible, row, busy, select, workspace, action, checked, check, batch, reload }: Props) {
+export function ContainerTable({ visible, row, busy, select, action, checked, check, batch, reload, workspace }: Props) {
+  const [blocked, explain] = useState("");
   const selectedRow = useRef<HTMLDivElement>(null);
   const selectedKey = row && rowKey(row);
   useEffect(() => {
@@ -60,23 +57,21 @@ export function ContainerTable({ visible, row, busy, select, workspace, action, 
       title={direction ? "Sorted " + (direction === "asc" ? "ascending" : "descending") : "Sort by " + name}
       data-sorted={!!direction}
       onClick={() => setSort(direction === "desc" ? undefined : {field, direction: direction ? "desc" : "asc"})}>
-      {name}<Icon name={direction ?? "sort"} size={13}/>
+      {name}<Icon name={direction ?? "sort"} size={12}/>
     </button>;
   }
   const eligible = visible.map(rowKey);
   const count = eligible.filter(id => checked?.has(id)).length;
-  return <div className="container-list text-sm">
-    <div className="container-heading sticky top-0 z-1 flex items-center border-y border-line bg-panel text-soft">
-      {check && <label className="row-check"><input className="sl-check" type="checkbox"
-        aria-label="Select all containers matching filters" disabled={busy || !eligible.length}
+  const locked = busy || !check;
+  return <div className="container-list" data-offline={!action}>
+    <div className="container-heading container-grid">
+      <label className="row-check"><input className="sl-check" type="checkbox"
+        aria-label="Select all containers matching filters" disabled={locked || !eligible.length}
         checked={!!count && count === eligible.length}
         ref={node => { if (node) node.indeterminate = count > 0 && count < eligible.length; }}
-        onChange={e => check(eligible, e.target.checked)}/></label>}
-      <div className={grid + " flex-1 h-10"}>
-        {column("name","Name")}{column("state","Status")}{column("image","Image")}
-        <b>Ports</b><b>Container ID</b>
-      </div>
-      <b className="w-32 text-center">{workspace ? "Workspace" : "Actions"}</b>
+        onChange={e => check?.(eligible, e.target.checked)}/></label>
+      {column("name","Name")}{column("state","Status")}{column("image","Image")}
+      <span className="col-ports">Ports</span><span className="col-actions">Actions</span>
     </div>
     {groupRows(sorted).map(([key, members]) => {
       const first = members[0];
@@ -86,79 +81,78 @@ export function ContainerTable({ visible, row, busy, select, workspace, action, 
       const scope = marked.length ? marked : members;
       const stop = batchTargets(scope, "stop");
       const remove = batchTargets(scope, "remove");
+      const running = members.filter(r => r.state === "running").length;
       return <div key={key}>
-        {project && <div className="compose-row flex flex-wrap items-center gap-2 border-b border-line bg-raised py-1.5 pr-3">
-          {check && <label className="row-check"><input type="checkbox" className="sl-check"
-            aria-label={"Select project " + project} disabled={busy}
+        {project && <div className="compose-row">
+          <label className="row-check"><input type="checkbox" className="sl-check"
+            aria-label={"Select project " + project} disabled={locked}
             checked={marked.length === members.length}
             ref={node => { if (node) node.indeterminate = marked.length > 0 && marked.length < members.length; }}
-            onChange={e => check(members.map(rowKey), e.target.checked)}/></label>}
-          <button className="plain flex h-10 min-w-0 flex-1 justify-start!"
-          aria-expanded={open} onClick={() => setCollapsed(old => {
+            onChange={e => check?.(members.map(rowKey), e.target.checked)}/></label>
+          <button className="compose-toggle" aria-expanded={open} onClick={() => setCollapsed(old => {
             const next = new Set(old);
             if (open) next.add(key); else next.delete(key);
             return next;
           })}>
-          <img alt="" className={open ? "" : "-rotate-90"} src="/icons/chevron.svg" />
-          <img alt="" src="/icons/containers.svg" />
-          <strong className="truncate text-lg font-semibold" title={project}>{project}</strong>
-          <small className="rounded-md border border-edge px-2 py-0.5 text-[15px] text-soft">Compose</small>
-          <small className="truncate text-[15px] text-soft">{first.runtime?.label ?? "Demo"}</small>
-          <span className="ml-auto shrink-0 text-[15px] text-soft">{members.filter(r => r.state === "running").length} of {members.length} running</span>
+            <Icon name="chevron" size={16} className={open ? "rotate-90" : ""}/>
+            <span className="glyph" data-running={running > 0}><Icon name="cube" size={18}/></span>
+            <strong title={project}>{project}</strong>
+            <em>Compose</em>
+            <small>{first.runtime?.label ?? "Local Docker"}</small>
+            <small className="compose-count">{running} of {members.length} running</small>
           </button>
-          {batch && <div className="compose-actions ml-auto flex gap-2 text-[15px]">
-            <button className="bg-panel text-amber-200" disabled={busy || !stop.length}
-              aria-label={"Stop running containers in " + project} onClick={() => batch("stop",stop)}>Stop ({stop.length})</button>
-            <button className="border-danger/25 bg-danger/10 text-danger" disabled={busy || !remove.length}
-              aria-label={"Delete stopped containers in " + project} onClick={() => batch("remove",remove)}>Delete ({remove.length})</button>
-            <button className="bg-panel" disabled={busy} aria-label={"Refresh " + project} onClick={reload}>
-              <img src="/icons/refresh.svg" alt=""/>Refresh
-            </button>
-          </div>}
+          <div className="compose-actions">
+            <button className="btn small amber" disabled={busy || !batch || !stop.length}
+              aria-label={"Stop running containers in " + project} onClick={() => batch?.("stop",stop)}>Stop ({stop.length})</button>
+            <button className="btn small outline-danger" disabled={busy || !batch || !remove.length}
+              aria-label={"Delete stopped containers in " + project} onClick={() => batch?.("remove",remove)}>Delete ({remove.length})</button>
+            <button className="btn small" disabled={busy} aria-label={"Refresh " + project} onClick={reload}>
+              <Icon name="refresh" size={14}/>Refresh</button>
+          </div>
         </div>}
         {open && members.map(r => {
           const id = rowKey(r);
-          const ports = r.ports.map(p => p.host + ":" + p.target.split("/")[0]).join(", ");
+          const ports = r.state === "running" || r.state === "created" || r.state === "paused" ? r.ports : [];
           const active = r.state === "running";
-          const actions: Action[] = [active ? "stop" : "start", "restart", "remove"];
-          return <div key={id} ref={r === row ? selectedRow : undefined} data-selected={r === row} className="inventory-row flex items-center border-b border-line">
-            {check && <label className="row-check"><input type="checkbox" className="sl-check"
-              aria-label={"Select " + r.name}
-              disabled={busy} checked={!!checked?.has(id)}
-              onChange={e => check([id], e.target.checked)}/></label>}
-            <button className={grid + " flex-1 rounded-none border-0 bg-transparent"}
-              aria-pressed={r === row} disabled={busy} onClick={() => select(id)}>
-              <span className={project ? "min-w-0 pl-5" : "min-w-0"}>
-                <span className="container-glyph" data-running={active}><Icon name="cube" size={18}/></span>
-                <span className="container-name block! min-w-0">
-                  <b className="block truncate" title={r.name}>{r.name}</b>
-                  <small className="block truncate text-muted">{r.compose_service || r.runtime?.label || "Demo"}</small>
-                </span>
+          const actions: RowAction[] = [r.state === "paused" ? "resume" : active ? "stop" : "start", "restart", "remove"];
+          return <div key={id} ref={r === row ? selectedRow : undefined} data-selected={r === row} className="inventory-row container-grid"
+            onKeyDown={e => { if (e.key === "Escape") explain(""); }}>
+            <label className="row-check"><input type="checkbox" className="sl-check"
+              aria-label={"Select " + r.name} disabled={locked} checked={!!checked?.has(id)}
+              onChange={e => check?.([id], e.target.checked)}/></label>
+            <button className="row-open" aria-pressed={r === row} disabled={busy} onClick={() => select(id)}>
+              <span className="row-name">
+                <span className="glyph" data-running={active}><Icon name="cube" size={18}/></span>
+                <span><b title={r.name}>{r.name}</b>
+                  <small>{r.compose_service ? "Service " + r.compose_service : r.runtime?.label || "Local Docker"}</small></span>
               </span>
-              <span className="block!"><Status state={r.state} />
-                {r.startup_issue ? <small className="text-danger">Port conflict</small> :
-                  r.health === "unhealthy" && <small className="text-danger">Unhealthy</small>}
+              <span className="row-state"><Status state={r.state}/>
+                {r.startup_issue ? <small>Port conflict</small> : r.health === "unhealthy" && <small>Unhealthy</small>}</span>
+              <code className="col-image" title={r.image}>{r.image}</code>
+              <span className="col-ports row-ports" title={ports.map(p => p.host + " to " + p.target).join(", ")}>
+                {ports[0] && <>{ports[0].host}<Icon name="arrow" size={14}/><i>{ports[0].target.split("/")[0]}</i></>}
+                {ports.length > 1 && <small>+{ports.length - 1}</small>}
               </span>
-              <code className="truncate" title={r.image}>{r.image}</code>
-              <code className="truncate" data-port={!!ports} title={ports}>{ports || "—"}</code>
-              <code title={r.id}>{r.id.slice(0,12)}</code>
             </button>
-            <div className="row-actions flex w-32 justify-center gap-1">
-              {workspace ? <button disabled={busy || workspace.pending}
-                aria-pressed={workspace.pins.has(r.id)} onClick={() => workspace.toggle(r.id)}>
-                {workspace.pins.has(r.id) ? "Remove" : "+ Add"}
-              </button> : actions.map(verb => {
+            {workspace ? <div className="row-actions"><button className="btn small" disabled={workspace.pending || busy}
+              aria-label={(workspace.pins.has(r.id) ? "Remove " : "Add ") + r.name} onClick={() => workspace.toggle(r.id)}>{workspace.pins.has(r.id) ? "Remove" : "Add"}</button></div> :
+            <div className="row-actions">
+              {actions.map(verb => {
                 const enabled = verb === "remove" ? removable(r)
+                  : verb === "resume" ? r.state === "paused"
                   : verb === "start" ? ["created","exited"].includes(r.state) : active;
                 const title = label(verb) + " " + r.name;
-                return <button key={verb} data-action={verb} className="plain w-8 px-0!"
-                  title={title} aria-label={title} disabled={!enabled || busy || !action} onClick={() => action?.(id,verb)}>
-                  <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" strokeLinecap="round" aria-hidden="true">
-                    <path d={icons[verb]} />
-                  </svg>
-                </button>;
+                // A running container explains why Remove is unavailable instead of ignoring the click.
+                const explained = verb === "remove" && !enabled;
+                return <button key={verb} data-action={verb} className="icon-btn"
+                  title={explained ? "Stop the container before removing it" : title} aria-label={title}
+                  aria-disabled={explained || undefined} disabled={(!enabled && !explained) || busy || !action}
+                  onClick={() => explained ? explain(blocked === id ? "" : id) : action?.(id,verb)}><Icon name={icons[verb]} size={16}/></button>;
               })}
-            </div>
+            </div>}
+            {blocked === id && <div className="remove-blocked" role="status">
+              <span><Icon name="trash" size={16}/>Remove</span><p>Stop the container before removing it</p>
+              <button className="link" onClick={() => explain("")}>Close</button></div>}
           </div>;
         })}
       </div>;

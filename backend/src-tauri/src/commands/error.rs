@@ -31,7 +31,10 @@ impl From<String> for Failure {
         let code = match message.as_str() {
             crate::domain::CANCELLED => Code::Cancelled,
             crate::domain::CONTAINER_GONE => Code::ContainerGone,
-            crate::domain::UNCERTAIN | crate::domain::RESTART_UNVERIFIED => Code::OutcomeUnknown,
+            crate::domain::CREATE_UNVERIFIED
+            | crate::domain::UPDATE_UNVERIFIED
+            | crate::domain::UNCERTAIN
+            | crate::domain::RESTART_UNVERIFIED => Code::OutcomeUnknown,
             crate::domain::BUSY | crate::domain::ENGINE_BUSY => Code::Busy,
             _ => Code::Failure,
         };

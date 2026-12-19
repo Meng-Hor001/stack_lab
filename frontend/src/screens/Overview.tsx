@@ -1,14 +1,15 @@
-import { useEffect, useState } from "react";
 import type { HostMetrics } from "../domain/overview";
+import { Icon } from "../components/Icon";
+import { PageState, ProgressLine } from "../components/PageState";
 import { Status } from "../components/Status";
 import "./Overview.css";
 import { demo, desktop, type Container } from "../inventory";
-import { useWorkspaces } from "../state/Workspaces";
-import { useOverview, useResourceSummary } from "../state/useOverview";
-import { bridgeInfo, capacity, rate, type Activity } from "../domain/overview";
+import { hostSample, type HostPoint } from "../state/useOverview";
+import type { ResourceSnapshot } from "../state/useOverview";
+import { bridgeInfo, gib, kib, scaleMax, smoothPath } from "../domain/overview";
 import { rowKey } from "../domain/runtimes";
-import { Header } from "../components/Header";
-import { Sidebar } from "../components/Sidebar";
+import type { HistoryEntry } from "../domain/requests";
+import type { Session } from "../state/session";
 import type { Page, ResourcePage } from "../domain/resources";
 
 type Props = {
@@ -16,162 +17,160 @@ type Props = {
   rows: Container[];
   time: string;
   error: string;
-  header: React.ComponentProps<typeof Header>;
+  header: Session;
   navigate: (page: Page) => void;
   inspect: (id: string) => void;
   containers: (status: string) => void;
-  latest?: Activity | null;
+  latest?: HistoryEntry | null;
+  metrics?: HostMetrics;
+  history?: HostPoint[];
+  inventory?: ResourceSnapshot & { issue?: string };
 };
 
-
-const resources: [ResourcePage, string][] = [
-  ["Networks", "Docker networks"], ["Images", "Local engine images"], ["Volumes", "Named volumes"],
+const resources: [ResourcePage, "images" | "volumes" | "networks", React.ComponentProps<typeof Icon>["name"]][] = [
+  ["Images", "images", "stacks"], ["Volumes", "volumes", "volume"], ["Networks", "networks", "network"],
 ];
 
 export function Overview(props: Props) {
-  const { snapshotServer, rows, time, error, header, navigate, containers, latest } = props;
-  const { current } = useWorkspaces();
-  const { metrics, sampled } = useOverview();
-  const { data, issue } = useResourceSummary(header.sources) ?? {};
-  const name = current?.name ?? "Development";
-  const label = demo ? "Demo" : header.sources?.map(s => s.label).join(" + ") || "Local runtimes";
+  const { snapshotServer, rows, time, error, header, navigate, containers, latest, inventory } = props;
+  const metrics = props.metrics ?? (demo ? hostSample.metrics : undefined);
+  const history = props.history ?? (demo ? hostSample.history : []);
+  const label = header.sources?.map(s => s.label).join(", ") || (header.server || snapshotServer ? "Local Docker" : "No runtime");
   const stale = !header.server && !!snapshotServer;
+  const offline = !header.server;
   const running = rows.filter(r => r.state === "running").length;
-  const stopped = rows.filter(r => r.state === "exited").length;
-  const other = rows.length - running - stopped;
-  const total = rows.length + (rows.length === 1 ? " container" : " containers");
-  const sizes = (["networks", "images", "volumes"] as const).map(key =>
-    data?.reduce((sum, group) => sum + group[key].length, 0));
+  const stopped = rows.length - running;
   const unhealthy = rows.filter(row => row.health === "unhealthy").length;
-  const test = latest && latest.workspace === current?.id && latest.server === header.server ? latest : null;
-  const connection = header.server ? (demo ? "Demo · Sample data" : "Connected") : stale ? "Disconnected · Stale snapshot" : "Disconnected";
-  function go(page: Page) {
-    navigate(page);
-  }
-  return <>
-    <Header {...header} />
-    <Sidebar page="Overview" navigate={go} />
-    <main className="dashboard" aria-busy={header.busy}>
-      <div className="dash-body">
-        <div className="dash-line">
-          <div className="min-w-0">
-            <h1>Overview</h1>
-            <div className="mt-2 truncate text-soft">{name} workspace　/　{label}</div>
+  const groups = inventory?.groups;
+  const bridge = inventory?.issue ? "Inventory unavailable" : groups?.length ? groups.map(g => bridgeInfo(g.data)).join(", ") : "Waiting for inventory";
+  return <main className="screen overview" aria-busy={header.busy}>
+    <div className="page-head">
+      <h1>Overview</h1><small title={label}>{label}</small>
+      <div className="spacer"/>
+      <span className="dot" data-tone={header.server ? "mint" : "amber"}>
+        {header.server ? "Connected" : stale ? "Stale snapshot" : header.busy ? "Checking" : "Disconnected"}</span>
+      <button className="icon-btn" aria-label="Refresh overview" title="Refresh overview" disabled={header.busy} onClick={header.onRefresh}>
+        <Icon name="refresh" size={18}/></button>
+    </div>
+    <ProgressLine active={header.busy}/>
+    {header.busy && <span className="refresh-pill" role="status"><Icon name="refresh" size={14}/>Refreshing overview…</span>}
+    <div className="overview-body">
+      {error && <div className="page-banner" data-tone="danger" role="alert"><Icon name="info" size={16}/>
+        <div><strong>Refresh failed</strong><span>{error}</span></div>
+        <button className="btn" onClick={header.onRefresh}>Try again</button></div>}
+      {!!header.failures?.length && <button className="overview-note" onClick={() => navigate("Engine Center")}>
+        <Icon name="info" size={14}/>Unavailable: {header.failures.join(", ")}</button>}
+      <div className="overview-metrics">
+        <Metric title="CPU" percent={metrics?.cpu} tone="blue" note={metrics?.cores ? metrics.cores + " logical cores" : ""}/>
+        <Metric title="Memory" pair={metrics?.memory} tone="mint"/>
+        <Metric title="Disk" pair={metrics?.disk} tone="soft"/>
+        <section>
+          <h2>Containers</h2>
+          <strong>{snapshotServer || header.server ? rows.length : "–"}</strong>
+          {rows.length ? <div className="overview-counts">
+            <button className="link" disabled={offline} onClick={() => containers("running")}>{running} running</button>
+            <button className="link" disabled={offline} onClick={() => containers("exited")}>{stopped} stopped</button>
+            {unhealthy > 0 && <button className="link unhealthy" disabled={offline} onClick={() => containers("unhealthy")}>{unhealthy} unhealthy</button>}
+          </div> : <small>None yet</small>}
+          {!!rows.length && <button className="link open" aria-label="All containers" disabled={offline} onClick={() => containers("")}>Open<Icon name="chevron" size={14}/></button>}
+          <div className="pips" aria-hidden="true">{rows.slice(0, 24).map(row => <i key={rowKey(row)} data-running={row.state === "running"}/>)}</div>
+        </section>
+      </div>
+      <section className="overview-network">
+        <div>
+          <h2>Network activity</h2>
+          <small>{history.length > 1 ? "Host network, last 40 s" : "Host network"}</small>
+          <Rate name="Receive" tone="mint" value={metrics?.rx}/>
+          <Rate name="Transmit" tone="blue" value={metrics?.tx}/>
+          <small className="bridge" title={bridge}>{bridge}</small>
+          <button className="link" aria-label="View Docker networks" onClick={() => navigate("Networks")}>Networks<Icon name="chevron" size={14}/></button>
+        </div>
+        <Traffic history={history}/>
+      </section>
+      <div className="overview-lower">
+        {rows.length ? <section>
+          <div className="overview-title"><h2>Recently created</h2>{time && <small>Snapshot {time}</small>}</div>
+          {[...rows].sort((a,b) => Date.parse(b.created) - Date.parse(a.created)).slice(0,5).map(row =>
+            <button className="overview-row" key={rowKey(row)} disabled={offline} onClick={() => props.inspect(rowKey(row))}>
+              <span className="glyph ringed" data-running={row.state === "running"}><Icon name="cube" size={17}/></span>
+              <b>{row.name}</b><code>{row.image}</code><small>{row.runtime?.label ?? "Local Docker"}</small><Status state={row.state}/>
+            </button>)}
+        </section> : <PageState icon={offline ? "server" : "cube"} busy={false}
+          title={offline ? "No runtime connected" : "This engine has no containers"}
+          actions={<button className="btn" onClick={() => offline ? navigate("Engine Center") : containers("")}>{offline ? "Open Engine Center" : "View containers"}</button>}>
+          {offline ? "Check your runtime in Engine Center, then refresh." : "Containers will appear here when they are created on " + label + "."}
+        </PageState>}
+        <div className="overview-side">
+          <div className="overview-title"><h2>Docker resources</h2></div>
+          {resources.map(([page, key, icon]) => {
+            const items = groups?.flatMap(g => g.data[key] as { builtin?: boolean }[]);
+            const builtin = key === "networks" && !!items?.length && items.every(n => n.builtin);
+            return <button key={page} className="overview-resource" aria-label={"View " + page} onClick={() => navigate(page)}>
+              <Icon name={icon} size={18}/><b>{page}</b>
+              <span data-small={builtin}>{items ? items.length + (builtin ? " built-in" : "") : "–"}</span><Icon name="chevron" size={14}/>
+            </button>;
+          })}
+          <div className="overview-last">
+            <div className="overview-title"><h2>Last request</h2>
+              <button className="link" aria-label="Open API client" onClick={() => navigate("API client")}>API client<Icon name="chevron" size={14}/></button></div>
+            {latest ? <>
+              <div><strong data-failed={!latest.status || latest.status >= 400}>{latest.status || "Failed"}</strong><small>{latest.ms} ms</small></div>
+              <p><b>{latest.method}</b><span title={latest.origin}>{latest.origin.replace(/^https?:\/\//, "")}</span></p>
+            </> : <p>No API test recorded for this engine</p>}
           </div>
         </div>
-        {!!header.failures?.length && <button className="plain text-soft" onClick={() => go("Engine Center")}>Unavailable · {header.failures.join(", ")}</button>}
-        {error && <p role="alert">{error} Use Refresh to retry.</p>}
-        {issue && <p role="alert">Resource inventory unavailable. {issue}</p>}
-        <div className="dash-line flex-wrap">
-          <span className="flex-wrap"><img src="/icons/server.svg" alt=""/>Local workstation
-            <small className={header.server ? "text-mint" : "text-danger"}>●　{connection}</small>
-          </span>
-          <small>{sampled ? "Host sample " + sampled : time ? "Snapshot " + time : header.busy ? "First scan" : "No snapshot"}</small>
-        </div>
-        <div className="dash-metrics">
-          <Gauge title="CPU" percent={metrics?.cpu} color="var(--color-mint)" note={metrics?.cores ? metrics.cores + " logical cores" : ""}/>
-          <Gauge title="RAM" {...capacity(metrics?.memory ?? null)} color="#8bbaff"/>
-          <Gauge title="Disk" {...capacity(metrics?.disk ?? null)} color="#bbabff"/>
-        </div>
-        <div className="dash-grid">
-          <section>
-            <div className="dash-line"><h2>Docker resources</h2>
-              <button className="plain" disabled={!header.server} onClick={() => containers("")}>All containers →</button>
-            </div>
-            <strong className="mt-4 block text-2xl">{snapshotServer ? total : "Inventory unavailable"}</strong>
-            {rows.length ? <>
-              <div className="my-4 flex h-2 gap-1 overflow-hidden rounded-full" aria-hidden="true">
-                {running > 0 && <div className="bg-mint" style={{flex:running}}/>}
-                {stopped > 0 && <div className="bg-muted" style={{flex:stopped}}/>}
-                {other > 0 && <div className="bg-[#bbabff]" style={{flex:other}}/>}
-              </div>
-              <div className="dash-filters">
-                <button disabled={!header.server} onClick={() => containers("running")}><i className="bg-mint"/>Running <b>{running}</b></button>
-                <button disabled={!header.server} onClick={() => containers("exited")}><i className="bg-muted"/>Stopped <b>{stopped}</b></button>
-                {!!other && <span><i className="bg-[#bbabff]"/>Other {other}</span>}
-                <button disabled={!header.server} onClick={() => containers("unhealthy")} className={unhealthy ? "text-danger" : ""}>Unhealthy · {unhealthy}</button>
-              </div>
-            </> : <p>{snapshotServer ? "No containers yet" : "Connect an engine to load inventory"}</p>}
-            <div className="dash-resources">
-              {resources.map(([page, description], index) => <button key={page} title={description} aria-label={"View " + page} onClick={() => go(page)}>
-                <span><img src={"/icons/" + page.toLowerCase() + ".svg"} alt=""/>{page}</span>
-                <strong>{sizes[index] ?? "—"}</strong>
-              </button>)}
-            </div>
-          </section>
-          <section>
-            <div className="dash-line"><h2>Network activity</h2><small>Host network</small></div>
-            <Traffic metrics={metrics}/>
-            <div className="dash-line border-t border-line pt-3">
-              <div className="min-w-0">Docker bridge<small className="block truncate">{issue ? "Inventory unavailable" : data?.map(group => bridgeInfo(group)).join(" · ") || "Waiting for inventory"}</small></div>
-              <button className="plain shrink-0" aria-label="View Docker networks" onClick={() => go("Networks")}>Networks →</button>
-            </div>
-          </section>
-        </div>
-        <div className={rows.length ? "dash-grid" : "dash-grid grid-empty"}>
-          {!!rows.length && <section>
-            <div className="dash-line mb-3"><h2>Recently created</h2><small>{time && "Snapshot " + time}</small></div>
-            {[...rows].sort((a,b) => Date.parse(b.created) - Date.parse(a.created)).slice(0,6).map(row =>
-              <button className="dash-row" key={rowKey(row)} disabled={!header.server} onClick={() => props.inspect(rowKey(row))}>
-                <img src="/icons/containers.svg" alt=""/><b className="truncate">{row.name}</b>
-                <small className="ml-auto truncate">{row.runtime?.label ?? "Demo"}</small><Status state={row.state}/>
-              </button>)}
-          </section>}
-            <section>
-              <h2><img src="/icons/api.svg" alt=""/>API client activity</h2>
-              {test ? <p className="truncate">{test.method} {test.target} · {test.status} · {test.ms} ms · {test.bytes} B</p> : <p>No API requests in this workspace yet.</p>}
-              <button className="plain" onClick={() => go("API client")}>Open API Client →</button>
-            </section>
-        </div>
-        {header.busy && <div role="status" className="fixed right-7 bottom-7 rounded-xl border border-edge bg-raised p-4 shadow-lg">Refreshing overview…</div>}
       </div>
-    </main>
-  </>;
+    </div>
+  </main>;
 }
 
-function Gauge({title, percent, color, note, value}: {title:string; percent?:number|null; color:string; note?:string; value?:string}) {
-  return <section className="dash-line">
-    <div><h2>{title}</h2>
-      <strong>{percent == null ? "—" : Math.round(percent) + "%"}</strong>
-      <small>{percent == null ? (desktop ? "Awaiting sample" : "Unavailable") : note || value}</small>
-    </div>
-    <svg viewBox="0 0 80 80" fill="none" strokeWidth="7" aria-hidden="true" style={{color}}>
-      <circle cx="40" cy="40" r="34" stroke="var(--color-line)"/>
-      {percent != null && percent > 0 && <circle cx="40" cy="40" r="34" stroke="currentColor" strokeLinecap="round" transform="rotate(-90 40 40)" pathLength="100" strokeDasharray={Math.min(percent,100) + " 100"}/>}
-      <g stroke="currentColor" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round">
-        {title === "CPU" ? <path d="M30 30h20v20H30z M36 36h8v8h-8z M35 26v4m10-4v4m-10 20v4m10-4v4M26 35h4m-4 10h4m20-10h4m-4 10h4"/> :
-          title === "RAM" ? <path d="M25 32h30v14H25z M30 37v4m7-4v4m7-4v4m6-4v4M30 46v4m7-4v4m7-4v4m6-4v4"/> :
-          <path d="M26 42l5-12h18l5 12v8H26z M26 42h28m-6 4h1m-6 0h1"/>}
-      </g>
-    </svg>
+function Metric({ title, percent, pair, tone, note }: {
+  title: string; percent?: number | null; pair?: [number, number] | null; tone: string; note?: string;
+}) {
+  const value = pair ? pair[1] ? 100 * pair[0] / pair[1] : null : percent;
+  const detail = pair ? gib(pair[0]) + " of " + gib(pair[1]) + " GiB" : note;
+  return <section>
+    <h2>{title}</h2>
+    <strong>{value == null ? "–" : <>{Math.round(value)}<i>%</i></>}</strong>
+    <small>{value == null ? (desktop || demo ? "Waiting for first sample" : "Desktop app only") : detail}</small>
+    <div className="track" data-tone={tone}><i style={{ width: Math.min(100, value ?? 0) + "%" }}/></div>
   </section>;
 }
 
-function Traffic({metrics}: {metrics?: HostMetrics}) {
-  const [samples, setSamples] = useState<HostMetrics[]>([]);
-  useEffect(() => {
-    setSamples(old => metrics && metrics.rx != null && metrics.tx != null ? [...old.slice(-20), metrics] : []);
-  }, [metrics]);
-  const scale = Math.max(1, metrics?.rx ?? 0, metrics?.tx ?? 0, ...samples.flatMap(s => [s.rx!, s.tx!]));
-  return <>
-    <div className="my-4 flex gap-8">
-      <div><small className="text-mint">↓ Receive</small><strong className="block text-xl">{rate(metrics?.rx)}</strong></div>
-      <div><small className="text-[#8bbaff]">↑ Transmit</small><strong className="block text-xl">{rate(metrics?.tx)}</strong></div>
-    </div>
-    {samples.length > 1 ? <div className="mb-3">
-      <svg viewBox="0 0 400 80" preserveAspectRatio="none" className="h-20 w-full" role="img" aria-label="Recent receive and transmit rates, newest at right">
-        <path d="M0 4H400M0 40H400M0 76H400" stroke="var(--color-edge)" strokeDasharray="4 4"/>
-        {(["rx","tx"] as const).map((key,i) => {
-          const points = samples.map((s,j) => [400-(samples.length-1-j)*20,76-72*s[key]!/scale].join(",")).join(" ");
-          return <polyline key={key} points={points} fill="none" stroke={i ? "#8bbaff" : "var(--color-mint)"} strokeWidth="2.5" vectorEffect="non-scaling-stroke"/>;
-        })}
+function Rate({ name, tone, value }: { name: string; tone: string; value?: number | null }) {
+  return <div className="overview-rate">
+    <span className="dot" data-tone={tone}>{name}</span>
+    <strong>{value == null ? "–" : kib(value)}{value != null && <small>KiB/s</small>}</strong>
+  </div>;
+}
+
+function Traffic({ history }: { history: HostPoint[] }) {
+  const now = history.at(-1)?.time ?? 0;
+  const max = scaleMax(Math.max(0, ...history.flatMap(p => [p.rx, p.tx])) / 1024);
+  const y = (bytes: number) => 289 - 249 * (bytes / 1024) / max;
+  const line = (key: "rx" | "tx") => smoothPath(history.map(p => [893 * (1 - (now - p.time) / 40000), y(p[key])]));
+  const start = history.length ? 893 * (1 - (now - history[0].time) / 40000) : 0;
+  return <div className="traffic">
+    {history.length > 1 ? <>
+      <svg viewBox="0 0 893 316" preserveAspectRatio="none" role="img"
+        aria-label="Host receive and transmit rates over the last 40 seconds, newest at right">
+        <defs>{["mint","blue"].map(c => <linearGradient key={c} id={"traffic-" + c} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor={"var(--color-" + c + ")"} stopOpacity=".3"/><stop offset="1" stopColor={"var(--color-" + c + ")"} stopOpacity="0"/>
+        </linearGradient>)}</defs>
+        {[40,123,206].map(v => <path key={v} d={"M0 " + v + "H893"} stroke="var(--color-line)" opacity=".6" vectorEffect="non-scaling-stroke"/>)}
+        {(["rx","tx"] as const).map((key, i) => <g key={key}>
+          <path d={line(key) + "V316H" + start + "Z"} fill={"url(#traffic-" + (i ? "blue" : "mint") + ")"}/>
+          <path d={line(key)} fill="none" stroke={i ? "var(--color-blue)" : "var(--color-mint)"} strokeWidth={i ? 1.5 : 2} vectorEffect="non-scaling-stroke"/>
+        </g>)}
       </svg>
-      <small className="flex justify-between"><span>Scale 0–{rate(scale)}</span>Latest</small>
-    </div> : <div className="mb-5 space-y-3">
-      {[metrics?.rx,metrics?.tx].map((v,i) => <div key={i} className="h-2 overflow-hidden rounded-full bg-line">
-        <div className={i ? "h-full bg-[#8bbaff]" : "h-full bg-mint"} style={{width:100*(v ?? 0)/scale+"%"}}/>
-      </div>)}
-      <small>{metrics ? "Current sample" : "No network sample"}</small>
-    </div>}
-  </>;
+      {[1, 2/3, 1/3].map((part, i) => <small key={part} style={{ left: 14, top: [22,105,188][i] }}>{Math.round(max * part)}</small>)}
+      {["40 s","30 s","20 s","10 s"].map((name, i) => <small key={name} style={{ left: "calc(" + i * 24.1 + "% + 14px)", bottom: 7 }}>{name}</small>)}
+      <small style={{ right: 14, bottom: 7 }}>Now</small>
+    </> : <>
+      <svg viewBox="0 0 893 316" preserveAspectRatio="none" aria-hidden="true">
+        {[40,123,206].map(v => <path key={v} d={"M0 " + v + "H893"} stroke="var(--color-line)" opacity=".6" vectorEffect="non-scaling-stroke"/>)}
+      </svg>
+      <span>{desktop || demo ? "Waiting for first sample" : "Host metrics are available in the desktop app"}</span>
+    </>}
+  </div>;
 }

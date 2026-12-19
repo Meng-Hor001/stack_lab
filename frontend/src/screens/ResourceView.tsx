@@ -2,13 +2,13 @@ import { useEffect, useMemo, useState } from "react";
 import type { ResourceSnapshot } from "../state/useOverview";
 import { useResourceActions } from "../components/ResourceActions";
 import { Icon } from "../components/Icon";
-import { desktop, label } from "../inventory";
+import { demo, desktop, label } from "../inventory";
 import { compareResources, matchesResource, resourceRows, type Page, type ResourcePage,
   type ResourceRow, type ResourceSort } from "../domain/resources";
-import type { Header } from "../components/Header";
-import { ResourceGraphic } from "../components/ResourceGraphic";
+import type { Session } from "../state/session";
+import { PageState, ProgressLine } from "../components/PageState";
+import { Status } from "../components/Status";
 import { Select } from "../components/Select";
-import { Sidebar } from "../components/Sidebar";
 import "./ResourceView.css";
 
 const pages = {
@@ -17,30 +17,28 @@ const pages = {
   Volumes: ["Volume or path", "Type", "Usage"],
 };
 type Props = {
+  initialKey?:string;
   page: ResourcePage;
   navigate: (next: Page) => void;
-  header: React.ComponentProps<typeof Header>;
+  header: Session;
   inventory?: ResourceSnapshot;
   inspectContainer: (server: string, runtime: string, id: string) => void;
 };
 
 export function ResourceView(props: Props) {
-  return <>
-    <Sidebar page={props.page} navigate={props.navigate} />
-    <Browser key={props.page} {...props}/>
-  </>;
+  return <Browser key={props.page} {...props}/>;
 }
 
-function Browser({ page, inventory, header, inspectContainer }: Props) {
+function Browser({ initialKey,page, inventory, header, inspectContainer }: Props) {
   const [query, search] = useState("");
   const [runtime, choose] = useState("");
   const [usage, filter] = useState<ResourceRow["usage"] | "all">("all");
-  const [selected, select] = useState("");
+  const [selected, select] = useState(initialKey ?? "");
   const [sort, order] = useState<{ field: ResourceSort; direction: number }>();
-  const [detail, expand] = useState(false);
+  const [detail, expand] = useState(true);
   const groups = inventory?.groups;
   const rows = useMemo(() => resourceRows(groups ?? [], page), [groups,page]);
-  const refreshing = header.busy || (!!header.sources?.length && !inventory);
+  const refreshing = header.busy || !!inventory?.refreshing || (!!header.sources?.length && !inventory);
   const actions = useResourceActions(page, header.sources ?? [], refreshing, header.onRefresh,
     row => { select(row.key); expand(true); });
   const busy = refreshing || !!actions.pending;
@@ -60,100 +58,96 @@ function Browser({ page, inventory, header, inspectContainer }: Props) {
   const visible = applied === "all" ? matching : matching.filter(row => row.usage === applied);
   if (sort) visible.sort((a,b) => compareResources(a,b,sort.field,sort.direction));
   const active = visible.find(r => r.key === selected) ?? visible[0];
+  const icon = image ? "stacks" : network ? "network" : "volume";
+  const place = header.sources?.length === 1 ? header.sources[0].label : (header.sources?.length ?? 0) + " runtimes";
   const maxBytes = rows.reduce((max, r) => Math.max(max, r.bytes ?? 0), 0);
   const prompt = "Search " + page.toLowerCase();
-  const empty = failed.length ? "Inventory unavailable" : !header.sources?.length
-    ? "No connected runtimes" : "No " + page.toLowerCase() + " found";
+  const emptyTitle = failed.length ? "Inventory unavailable" : !header.sources?.length ? "No connected runtimes" :
+    network ? "No custom networks" : "No local " + page.toLowerCase();
+  const builtin = network && !!rows.length && rows.every(row => row.details.some(([, value]) => value === "Built-in") && !row.services.length);
+  const bare = !rows.length || builtin;
   function reset() {
     search("");
     filter("all");
     choose("");
   }
-  return <main className="resources" data-page={page} aria-busy={busy}>
-    <div className="res-heading">
-      <h1>{page}</h1>
-      {inventory && <span className="total-count">{rows.length}</span>}
-      {!desktop && <span className="res-readonly">Read-only demo</span>}
-      <button aria-label="Refresh inventory" disabled={busy} onClick={header.onRefresh}>
-        <Icon name="refresh" size={16} className={refreshing ? "animate-spin" : ""}/>{refreshing ? "Refreshing…" : "Refresh"}
-      </button>
-      {desktop && <button className="primary" disabled={busy || !header.sources?.length}
-        onClick={() => actions.create(runtimeFilter)}><Icon name="plus" size={17}/>{actions.createLabel}</button>}
-    </div>
-    {actions.feedback}
+  return <main className="screen resources" data-page={page} aria-busy={busy}>
+    <ProgressLine active={refreshing}/>
+    {actions.feedback ?? (refreshing && <span className="refresh-pill" role="status"><Icon name="refresh" size={14}/>Refreshing {page.toLowerCase()}…</span>)}
     {actions.dialog}
-    {!!failed.length && <p role="alert">Could not load {failed.join(", ")}. Refresh to retry.</p>}
-    {incomplete && <p role="alert">Attachment scan incomplete. Unknown usage does not mean unused.</p>}
-    {!rows.length ? <div className="res-empty" role="status">
-      <div className="res-illustration"><ResourceGraphic page={page}/></div>
-      <h2>{busy ? "Loading inventory…" : empty}</h2>
-      {!busy && (header.sources?.length || desktop ?
-        <button onClick={header.sources?.length ? header.onRefresh : header.openCenter}>
-          {header.sources?.length ? "Refresh inventory" : "Open Engine Center"}
-        </button> : <a className="text-mint underline" href="?demo=1">Open demo</a>)}
-    </div> : <div className="res-workspace" data-detail={detail && !!active}>
+    <div className="resource-split" data-detail={detail && !bare && !!active}>
       <section className="res-inventory" aria-label={page + " inventory"}>
-        <div className="res-toolbar">
-          <input type="search" aria-label={prompt} placeholder={prompt} value={query}
-            onChange={event => search(event.target.value)}/>
-          {groups && groups.length > 1 && <Select aria-label="Runtime" value={runtimeFilter}
-            onChange={event => choose(event.target.value)}>
-            <option value="">All runtimes</option>
-            {groups.map(g => <option key={g.runtime}>{g.runtime}</option>)}
-          </Select>}
+        <div className="page-head">
+          <h1>{page}</h1>
+          {inventory && <small>{builtin ? "0 custom networks" : bare ? "0 on " + place : rows.length}</small>}
+          <div className="spacer"/>
+          <button className="icon-btn" aria-label="Refresh inventory" title="Refresh inventory" disabled={busy} onClick={header.onRefresh}><Icon name="refresh" size={18}/></button>
+          {(desktop || demo) && <button className="btn primary" disabled={busy || !header.sources?.length}
+            onClick={() => actions.create(runtimeFilter)}>{actions.createLabel}</button>}
         </div>
-        <div className="res-filters" role="group" aria-label="Container usage">
-          {(Object.keys(filters) as (keyof typeof filters)[]).map(key =>
-            (key !== "unknown" || incomplete) && <button key={key} aria-pressed={applied === key} onClick={() => filter(key)}>
-              {filters[key]} <small>{key === "all" ? matching.length : matching.filter(r => r.usage === key).length}</small>
-            </button>)}
-        </div>
-        <div className="res-scroll">
-          <div className="res-grid res-columns">
-            {columns.map(([field, title]) => {
-              const direction = sort?.field === field ? sort.direction : 0;
-              return <button key={field} aria-label={`Sort by ${title}${direction ? direction > 0 ? ", ascending" : ", descending" : ""}`}
-                onClick={() => order({field, direction: direction ? -direction : field === "bytes" || field === "links" ? -1 : 1})}>
-                {title}<Icon name={direction ? direction > 0 ? "asc" : "desc" : "sort"} size={13}/>
-              </button>;
-            })}
+        {!!failed.length && <div className="banner banner-danger res-note" role="alert"><Icon name="info" size={16}/><div><strong>Could not load {failed.join(", ")}</strong>Refresh to retry.</div></div>}
+        {incomplete && <div className="banner banner-amber res-note" role="alert"><Icon name="info" size={16}/><div><strong>Attachment scan incomplete</strong>Unknown usage does not mean unused.</div></div>}
+        {bare ? <>
+          {builtin && <div className="builtin"><h2>Built-in networks</h2><div>{rows.map(row => <div key={row.key}>
+            <span className="glyph"><Icon name="network" size={18}/></span><div><strong>{label(row.cells[1])}</strong>
+              <small>0 attached containers</small></div></div>)}</div></div>}
+          <PageState icon={icon} title={!inventory && busy ? "Loading inventory…" : emptyTitle} actions={!busy && !builtin && (header.sources?.length || desktop ?
+            <button className="btn" onClick={header.sources?.length ? header.onRefresh : header.openCenter}>{header.sources?.length ? "Refresh" : "Open Engine Center"}</button> :
+            <a className="btn primary" href="?demo=1">Open demo</a>)}>
+            {failed.length || !header.sources?.length ? "Check the runtime in Engine Center, then refresh this inventory." :
+              image ? "Pull or build an image in Docker, then refresh this inventory." :
+              network ? "Docker’s built-in networks are available. Container attachments appear when a container joins a network." :
+              "Volumes appear when Docker creates one or a container uses a named volume."}</PageState>
+        </> : <>
+          <div className="inventory-controls">
+            <label className="search-field"><Icon name="search" size={16}/><input type="search" aria-label={prompt} placeholder={prompt} value={query}
+              onChange={event => search(event.target.value)}/></label>
+            {groups && groups.length > 1 && <Select aria-label="Runtime" value={runtimeFilter}
+              onChange={event => choose(event.target.value)}>
+              <option value="">All runtimes</option>
+              {groups.map(g => <option key={g.runtime}>{g.runtime}</option>)}
+            </Select>}
           </div>
-          {visible.map(row => <div className="res-item" key={row.key}>
-            <button className="res-grid res-row" aria-pressed={active === row}
-            onClick={() => { select(row.key); expand(true); }}>
-            <span>
-              <Icon className="res-icon" name={image ? "stacks" : network ? "network" : "volume"}/>
-              <span className="res-name">
-                <strong title={row.title}>{row.cells[0]}</strong>
-                <small title={row.runtime}><em>{row.cells[1]} · </em>{row.runtime}</small>
-              </span>
-            </span>
-            <span><code title={row.cells[1]}>{row.cells[1].replace("Volume / ", "")}</code></span>
-            <span className="res-value">
-              {network ? row.subnet ?? "—" : row.bytes == null ? "—" : <>
-                {image ? row.cells[3] : row.cells[2]}
-                {maxBytes > 0 && <i title="Relative to the largest reported size">
-                  <b style={{width: (100 * row.bytes / maxBytes) + "%"}}/>
-                </i>}
-              </>}
-            </span>
-            <span className="res-links" data-usage={row.usage}>
-              {row.usage === "unknown" ? "Unknown" :
-                row.services.length ? row.services.length + " linked" : "None"}
-            </span>
-            </button>
-            <button className="plain res-more" disabled={busy} aria-label={"Actions for " + row.title}
-              onClick={() => actions.menu(row)}><img src="/icons/more.svg" alt=""/></button>
-          </div>)}
-          {!visible.length && <div className="res-empty">
-            <h2>No matching {page.toLowerCase()}</h2>
-            <button onClick={reset}>Clear filters</button>
-          </div>}
-        </div>
-        <footer role="status">{visible.length} of {rows.length} {image ? "image entries" : network ? "networks" : "volumes and mounts"}</footer>
+          <div className="text-tabs inventory-tabs" role="group" aria-label="Container usage">
+            {(Object.keys(filters) as (keyof typeof filters)[]).map(key =>
+              (key !== "unknown" || incomplete) && <button key={key} aria-pressed={applied === key} onClick={() => filter(key)}>
+                {filters[key]} <small>{key === "all" ? matching.length : matching.filter(r => r.usage === key).length}</small>
+              </button>)}
+          </div>
+          <div className="inventory-scroll">
+            <div className="container-heading res-grid">
+              {columns.map(([field, title]) => {
+                const direction = sort?.field === field ? sort.direction : 0;
+                return <button key={field} data-sorted={!!direction} aria-label={`Sort by ${title}${direction ? direction > 0 ? ", ascending" : ", descending" : ""}`}
+                  onClick={() => order({field, direction: direction ? -direction : field === "bytes" || field === "links" ? -1 : 1})}>
+                  {title}<Icon name={direction ? direction > 0 ? "asc" : "desc" : "sort"} size={12}/>
+                </button>;
+              })}<span/>
+            </div>
+            {visible.map(row => <div className="inventory-row res-grid" data-selected={detail && active === row} key={row.key}>
+              <button className="row-open" aria-pressed={detail && active === row} onClick={() => { select(row.key); expand(true); }}>
+                <span className="row-name"><span className="glyph"><Icon name={icon} size={18}/></span>
+                  <span><b title={row.title}>{row.cells[0]}</b><small title={row.runtime}>{row.runtime}</small></span></span>
+                <code title={row.cells[1]}>{row.cells[1].replace("Volume / ", "")}</code>
+                {network ? <code className="res-subnet">{row.subnet ?? "–"}</code> : <span className="res-size">
+                  <i><b style={{width: (maxBytes ? 100 * (row.bytes ?? 0) / maxBytes : 0) + "%"}}/></i>
+                  <code>{row.bytes == null ? "–" : image ? row.cells[3] : row.cells[2]}</code></span>}
+                <span className="res-links" data-usage={row.usage}>{row.usage === "unknown" ? "Unknown" :
+                  row.services.length ? row.services.length + " linked" : "None"}</span>
+              </button>
+              <button className="icon-btn" disabled={busy} aria-label={"Actions for " + row.title}
+                onClick={() => actions.menu(row)}><Icon name="more" size={16}/></button>
+            </div>)}
+            {!visible.length && <PageState icon="search" title="No results for this filter" actions={<button className="btn" onClick={reset}>Clear filter</button>}>
+              Clear the filter to see all {rows.length} {page.toLowerCase()}.</PageState>}
+          </div>
+        </>}
+        <div className="terminal-bar" role="status"><small>{builtin ? rows.length + " built-in networks" : bare ? "0 entries" :
+          visible.length + " of " + rows.length + " " + (image ? "image entries" : network ? "networks" : "volumes and mounts")}</small>
+          {bare && <small>{place}</small>}</div>
       </section>
-      {active && <Inspector inspectContainer={inspectContainer} actions={actions} page={page} row={active} key={active.key} back={() => expand(false)}/>}
-    </div>}
+      {detail && !bare && active && <Inspector inspectContainer={inspectContainer} actions={actions} page={page} row={active} key={active.key} back={() => expand(false)}/>}
+    </div>
   </main>;
 }
 
@@ -164,57 +158,59 @@ function Copy({ value, name }: { value: string; name: string }) {
     const timer = setTimeout(() => set(""), 2000);
     return () => clearTimeout(timer);
   }, [status]);
-  return <button className="res-copy" aria-label={"Copy " + name} title={"Copy " + name} onClick={async () => {
+  return <button className="icon-btn res-copy" aria-label={"Copy " + name} title={"Copy " + name} onClick={async () => {
     try { await navigator.clipboard.writeText(value); set("Copied"); }
     catch { set("Copy failed"); }
   }}>
-    <img src="/icons/copy.svg" alt=""/>
-    {status && <span role="status">{status}</span>}
+    <Icon name={status === "Copied" ? "check" : "copy"} size={14}/>
+    {status && <span className="sr-only" role="status">{status}</span>}
   </button>;
 }
 
 function Inspector({ page, row, back, actions, inspectContainer }: { inspectContainer: Props["inspectContainer"]; actions: ReturnType<typeof useResourceActions>; page: ResourcePage; row: ResourceRow; back: () => void }) {
   const network = page === "Networks";
   const image = page === "Images";
-  const fields = image ? row.details : [
-    [network ? "Driver" : "Type", row.cells[1]], [network ? "Scope" : "Usage", row.cells[2]], ...row.details,
-  ];
-  return <aside className="res-inspector" aria-label={page + " details"}>
-    <button className="res-back" onClick={back}>← Back to {page.toLowerCase()}</button>
-    <div className="res-illustration"><ResourceGraphic page={page}/></div>
-    <div className="res-identity">
-      <div>
-        <h2>{row.title}</h2>
-        {row.cells[0] !== "<none>" && <Copy value={row.title} name={image ? "image reference" : "name"}/>}
+  const detail = (name: string) => row.details.find(([key]) => key === name)?.[1];
+  const platform = (detail("Architecture") ?? "").split("/");
+  const fields: [string, string][] = image ? [["ID", detail("ID") ?? ""], ["OS", platform[0] || "Unknown"], ["Architecture", platform.slice(1).join("/") || "Unknown"]] :
+    network ? [["Driver", row.cells[1]], ["Scope", row.cells[2]], ...row.details.filter(([name]) => !["Subnet", "Gateway"].includes(name))] :
+    [[row.cells[1] === "Bind mount" ? "Type" : "Driver", row.cells[1].replace("Volume / ", "")], ...row.details];
+  const [amount, unit = ""] = (image ? row.cells[3] : row.cells[2]).split(" ");
+  const linked = row.usage === "unknown" ? "–" : row.services.length;
+  return <aside className="container-inspector res-inspector" aria-label={page + " details"}>
+    <div className="inspector-head"><h2>{label(page.toLowerCase().slice(0, -1))} details</h2>
+      <button className="icon-btn" aria-label={"Close " + page.toLowerCase() + " details"} onClick={back}><Icon name="close" size={16}/></button></div>
+    <div className="container-details">
+      <div className="container-identity">
+        <span className="glyph"><Icon name={image ? "stacks" : network ? "network" : "volume"} size={22}/></span>
+        <div><h3>{row.title}{row.cells[0] !== "<none>" && <Copy value={row.title} name={image ? "image reference" : "name"}/>}</h3>
+          <span>{row.runtime}</span></div>
       </div>
-      <small><img src="/icons/server.svg" alt=""/>{row.runtime}</small>
-    </div>
-    {desktop && actions.buttons(row)}
-    <dl>
-      {fields.map(([name,value],i) => <div key={i}>
-        <dt>{name}</dt>
-        <dd title={value}>{name === "ID" ?
-          <><details><summary>{value.replace(/^sha256:/, "").slice(0,12)}</summary>{value}</details>
-          <Copy name="full ID" value={value}/></> : value}</dd>
-      </div>)}
-    </dl>
-    <section>
-      <h3>{image ? "Used by" : "Attached containers"}
-        {row.usage !== "unknown" && <small>{row.services.length}</small>}
-      </h3>
-      {row.services.map(s => <div className="res-service" key={s.id}>
-        <div>
-          <button className="plain service-link" aria-label={"Open container " + s.name}
+      <div className="port-cards">{network ? <div className="res-figure"><div><small>Subnet</small><strong className="res-address">{row.subnet ?? "None"}</strong>
+          {detail("Gateway") && <code>Gateway {detail("Gateway")}</code>}</div></div> :
+        <div className="res-figure"><div><small>{image ? "Size" : "Usage"}</small><span><strong>{unit ? amount : "–"}</strong>{unit}</span></div>
+          <div><small>{image ? "Used by" : "Attached to"}</small><span><strong>{linked}</strong>{row.services.length === 1 ? "container" : "containers"}</span></div></div>}</div>
+      <section><h3>Details</h3><dl>
+        {fields.map(([name,value],i) => <div key={i} className="contents"><dt>{name}</dt>
+          <dd title={value}>{name === "ID" ? <>{value.replace(/^sha256:/, "").slice(0,12)}<Copy name="full ID" value={value}/></> : value}</dd></div>)}
+      </dl></section>
+      <section className="res-services"><h3>{image ? "Used by" : "Attached containers"}{network && row.usage !== "unknown" && <small>{row.services.length}</small>}</h3>
+        {row.services.map(s => {
+          const running = s.state === "running";
+          const [path, access] = (s.info ?? "").split(" · ");
+          const open = <button className="service-link" aria-label={"Open container " + s.name}
             title={"View " + s.name + " in Containers"} onClick={() => inspectContainer(row.server, row.runtime, s.id)}>
-            <Icon name="cube" size={16}/><strong className="truncate">{s.name}</strong>
-          </button>
-          <span data-running={s.state === "running"}>{label(s.state)}</span>
-        </div>
-        {s.info && <code>{s.info}</code>}
-        {desktop && actions.controls(row, s)}
-      </div>)}
-      {!row.services.length && <p>{row.usage === "unknown" ? "Container references unavailable." :
-        image ? "No containers use this image." : "No containers attached."}</p>}
-    </section>
+            <Icon name="cube" size={16} className={running ? "text-mint" : ""}/><strong>{s.name}</strong></button>;
+          return network ? <div className="res-member" key={s.id} data-running={running} title={s.info}>{open}
+              {row.candidates && running && actions.detach(row, s)}<code>{running ? path || "No address" : label(s.state)}</code></div> :
+            <div className="res-service" key={s.id}><div>{open}<Status state={s.state}/></div>
+              {s.info && <code>{path}{access && ", " + (access.startsWith("Read /") ? "read and write" : access.toLowerCase())}</code>}
+              {actions.controls(row, s)}</div>;
+        })}
+        {!row.services.length && <p>{row.usage === "unknown" ? "Container references unavailable." :
+          image ? "No containers use this image." : "No containers attached."}</p>}
+      </section>
+      <details open={row.usage === "free"}><summary>Manage<Icon name="chevron" size={14}/></summary>{actions.buttons(row)}</details>
+    </div>
   </aside>;
 }

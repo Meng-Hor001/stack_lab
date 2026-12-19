@@ -10,6 +10,8 @@ export function append(
   sample: Sample | null,
   time = Date.now(),
 ) {
+  const last = history.reduce<Sample | null>((prior, point) => point.sample ?? prior, null);
+  if (sample && last && sample.started!==last.started) return [{time,sample}];
   return [
     ...history.filter((p) => time - p.time < windowMs),
     { time, sample },

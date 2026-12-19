@@ -40,3 +40,27 @@ export function bridgeInfo(data?: Resources) {
   return label + " · " + (count == null ? "Attachments unavailable" :
     (count || "No") + " attached container" + (count === 1 ? "" : "s"));
 }
+
+export const gib = (bytes: number) => (bytes / 2 ** 30).toFixed(1);
+
+/** Rates on the Overview are always KiB/s so receive and transmit stay comparable. */
+export function kib(bytes: number) {
+  const value = bytes / 1024;
+  return value < 1000 ? value.toFixed(1) : Math.round(value).toLocaleString("en-US");
+}
+
+/** Smallest round axis maximum above the value that divides into three whole steps. */
+export function scaleMax(value: number) {
+  const unit = 10 ** Math.max(0, Math.floor(Math.log10(Math.max(1, value))));
+  return [3, 6, 9, 15, 30].map(step => step * unit).find(step => step >= value)!;
+}
+
+/** Monotone-looking curve: horizontal control points between neighbouring samples. */
+export function smoothPath(points: number[][]) {
+  const n = (v: number) => Number(v.toFixed(1));
+  return points.map(([x, y], i) => {
+    if (!i) return "M" + n(x) + " " + n(y);
+    const [px, py] = points[i - 1], middle = n((px + x) / 2);
+    return "C" + [middle, n(py), middle, n(y), n(x), n(y)].join(" ");
+  }).join("");
+}
