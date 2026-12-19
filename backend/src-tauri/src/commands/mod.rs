@@ -104,19 +104,7 @@ pub async fn resource_inventory(
 
 #[tauri::command]
 pub async fn manage_stacklab(app: AppHandle, engine: Engine, start: bool) -> Reply<()> {
-    work(move || {
-        let message = match (engine, start) {
-            (Engine::Native, true) => "Start StackLab Engine with rootless Podman? It uses separate storage and stays available after this window closes.",
-            (Engine::Native, false) => "Stop the StackLab API service? Containers may continue running. Stop them individually first if needed.",
-            (Engine::Stacklab, true) => "Start the private rootless Docker daemon? It keeps running after the window closes.",
-            (Engine::Stacklab, false) => "Stop the private Docker daemon? This interrupts its running containers. Stored data is retained.",
-            _ => return Err("Cannot control an external engine.".into()),
-        };
-        if !confirm(&app, engine.label(),message) {
-            return Err(CANCELLED.into());
-        }
-        app.state::<Session>().manage_stacklab(engine, start)
-    }).await
+    work(move || app.state::<Session>().manage_stacklab(engine, start)).await
 }
 
 #[tauri::command]
