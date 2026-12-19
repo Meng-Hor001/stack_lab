@@ -7,10 +7,33 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub struct Session<C>([Mutex<Option<C>>; 4]);
+pub struct Session<C> {
+    local: Mutex<Option<C>>,
+    rootless: Mutex<Option<C>>,
+    stacklab: Mutex<Option<C>>,
+    native: Mutex<Option<C>>,
+    podman: Mutex<Option<C>>,
+}
+impl<C> Session<C> {
+    fn slot(&self, engine: Engine) -> &Mutex<Option<C>> {
+        match engine {
+            Engine::Local => &self.local,
+            Engine::Rootless => &self.rootless,
+            Engine::Stacklab => &self.stacklab,
+            Engine::Native => &self.native,
+            Engine::Podman => &self.podman,
+        }
+    }
+}
 impl<C> Default for Session<C> {
     fn default() -> Self {
-        Self(Default::default())
+        Self {
+            local: Mutex::new(None),
+            rootless: Mutex::new(None),
+            stacklab: Mutex::new(None),
+            native: Mutex::new(None),
+            podman: Mutex::new(None),
+        }
     }
 }
 impl<C: Provider> Session<C> {
@@ -18,14 +41,12 @@ impl<C: Provider> Session<C> {
         if !matches!(target, Engine::Native | Engine::Stacklab) {
             return Err("External services cannot be managed.".into());
         }
-        let mut guard = self.0[target as usize]
-            .try_lock()
-            .map_err(|_| ENGINE_BUSY)?;
+        let mut guard = self.slot(target).try_lock().map_err(|_| ENGINE_BUSY)?;
         *guard = C::manage(target, start)?;
         Ok(())
     }
     pub(crate) fn access<T>(&self, engine: Engine, f: impl FnOnce(&C) -> Result<T>) -> Result<T> {
-        let mut guard = self.0[engine as usize].try_lock().map_err(|_| BUSY)?;
+        let mut guard = self.slot(engine).try_lock().map_err(|_| BUSY)?;
         if guard.is_none() {
             *guard = Some(C::connect(engine)?)
         }

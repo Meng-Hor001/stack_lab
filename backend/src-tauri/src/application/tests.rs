@@ -84,7 +84,7 @@ impl Lifecycle for Fake {
 #[test]
 fn managed_service_controls_reject_external_engines() {
     let session = Session::<Fake>::default();
-    for engine in [Engine::Local, Engine::Rootless] {
+    for engine in [Engine::Local, Engine::Rootless, Engine::Podman] {
         for start in [true, false] {
             assert!(session.manage_stacklab(engine, start).is_err());
         }
@@ -276,4 +276,21 @@ fn linked_requests_require_the_reviewed_session_container_and_binding() {
     link.port.target = "80/tcp".into();
     link.port.ip = "0.0.0.0".into();
     assert!(session.verify_link(&link, url).is_err());
+}
+
+#[test]
+fn independent_runtime_slots_include_external_podman() {
+    let session = Session::<Fake>::default();
+    let engines = [
+        Engine::Local,
+        Engine::Rootless,
+        Engine::Stacklab,
+        Engine::Native,
+        Engine::Podman,
+    ];
+    let guards = engines.map(|engine| session.slot(engine).try_lock().unwrap());
+    assert!(session.slot(Engine::Podman).try_lock().is_err());
+    drop(guards);
+    assert!(session.reader(Engine::Podman).is_err()); // Fake reports Local, never accept a fallback.
+    assert!(session.reader(Engine::Local).is_ok());
 }
