@@ -1,4 +1,8 @@
+pub mod credentials;
 mod db;
+pub mod history;
+pub mod identities;
+mod library;
 mod migrations;
 mod recovery;
 use crate::domain::workspace::{Item, Snapshot, Store};
@@ -73,6 +77,7 @@ impl Store for Sqlite {
         Ok(())
     }
     fn delete(&self, id: &str) -> Result<(), String> {
+        self.queue_credentials(id)?;
         self.0.run("DELETE FROM workspaces WHERE id=?", &[id])?;
         Ok(())
     }

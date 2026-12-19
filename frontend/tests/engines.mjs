@@ -149,3 +149,19 @@ test("browser and Docker Desktop cannot request a Linux install", async () => {
     await assert.rejects(api.installRuntime(), /Linux desktop/);
   }
 });
+
+test("explicit installed demo isolates storage, API and engine commands", async () => {
+  const calls = [];
+  globalThis.window = {
+    sessionStorage:{getItem:key=>key==="stacklab.simulated"?"yes":null},
+    location:{search:""},
+    __TAURI__:{core:{invoke:async name=>calls.push(name)}},
+  };
+  const api = await import("../src/inventory.ts?installed-demo");
+  assert.ok(api.installed && api.demo && !api.desktop && !api.firstLaunch);
+  assert.ok((await api.inventory()).rows.length);
+  await assert.rejects(api.sendRequest({}));
+  await assert.rejects(api.requestHistory("dev",{kind:"list"}));
+  await assert.rejects(api.runtimeClient("native").inventory());
+  assert.deepEqual(calls,[]);
+});

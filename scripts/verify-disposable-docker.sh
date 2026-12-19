@@ -16,6 +16,16 @@ if [ -n "$containers" ]; then
 fi
 
 STACKLAB_TEST_ENGINE=local cargo test --locked --workspace adapters::inventory::actions::tests::temporary_resources -- --ignored --exact
+docker --host "$socket" pull alpine:3.21
+# Pick a CPU allowed on the disposable runner instead of assuming CPU 0.
+if grep -qw cpuset /sys/fs/cgroup/cgroup.controllers; then
+  STACKLAB_TEST_CPU=$(awk '/^Cpus_allowed_list:/ {split($2, ids, /[,-]/); print ids[1]}' /proc/self/status)
+  export STACKLAB_TEST_CPU
+else
+  echo "Skipping affinity update because the runner lacks cgroup v2 cpuset." >&2
+fi
+STACKLAB_TEST_ENGINE=local cargo test --locked --workspace adapters::live_limits -- --ignored --exact
+STACKLAB_TEST_ENGINE=local cargo test --locked --workspace adapters::inventory::actions::live_management -- --ignored --exact
 docker --host "$socket" pull nginx:alpine
 STACKLAB_TEST_ENGINE=local cargo test --locked --workspace adapters::live::container_lifecycle -- --ignored --exact
 

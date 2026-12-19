@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { allContainers, type Action } from "../inventory";
+import { desktop, runtimeClient, allContainers, type Action } from "../inventory";
 import { rowKey, type Fleet } from "../domain/runtimes";
 import { commandError } from "../ipc/errors";
 import type { Page } from "../domain/resources";
@@ -22,17 +22,21 @@ export function useInventory(page: Page) {
   const stale = Boolean(time && !server);
   const [monitor, setMonitor] = useState(false);
   const [menu, toggle] = useState(false),
-    [modal, show] = useState<Action | "create" | "reset" | null>(null);
+    [modal, show] = useState<Action | "create" | "rename" | "pause" | "resume" | "events" | "configure" | "reset" | null>(null);
 
   // A late read must never replace a newer selection or connection result.
   const revision = useRef(0);
-  async function refresh(prefer = id) {
+  function suspended() {
+    return document.hidden || live.current.busy || live.current.modal || live.current.menu ||
+      !!document.querySelector('dialog[open], .resources[aria-busy="true"]');
+  }
+  async function refresh(prefer = id, background=false) {
     const request = ++revision.current;
-    lock(true);
-    fail("");
+    if (!background) {lock(true);fail("");}
     try {
       const data = await allContainers();
-      if (request !== revision.current) return;
+      if (request !== revision.current || (background && suspended())) return;
+      if (!connected) fail("");
       setSnapshot(data);
       setConnected(true);
       select(current => {
@@ -46,13 +50,13 @@ export function useInventory(page: Page) {
       }
       return data;
     } catch (e) {
-      if (request !== revision.current) return;
+      if (request !== revision.current || (background && suspended())) return;
       fail(commandError(e).message);
       setMonitor(false);
       setConnected(false);
       toggle(false);
     } finally {
-      if (request === revision.current) lock(false);
+      if (!background && request === revision.current) lock(false);
     }
   }
   useEffect(() => {
@@ -61,6 +65,46 @@ export function useInventory(page: Page) {
   useEffect(() => {
     if (page === "Containers") void refresh();
   }, [page]);
+  const live=useRef({busy,modal,menu,sources,connected,refresh,id});
+  live.current={busy,modal,menu,sources,connected,refresh,id};
+  useEffect(()=>{
+    if (!desktop || page==="Engine Center") return;
+    let active=true, pending=false, nextScan=Date.now()+30000;
+    const cursors=new Map<string,number>();
+    const blocked=()=>!active || suspended();
+    async function check(){
+      if (pending || blocked()) return;
+      pending=true;
+      const version=revision.current;
+      const {sources,connected}=live.current;
+      try {
+        const changes=await Promise.allSettled(sources.map(async source=>{
+          const key=source.engine+"/"+source.server;
+          const [cursor,changed]=await runtimeClient(source.engine).inventoryEvents(
+            cursors.get(key) ?? Math.floor(Date.now()/1000)-6);
+          return {key,cursor,changed};
+        }));
+        if (blocked() || version!==revision.current) return;
+        let update=!connected || Date.now()>=nextScan;
+        for (const result of changes) {
+          if (result.status==="fulfilled") {
+            cursors.set(result.value.key,result.value.cursor);
+            update ||= result.value.changed;
+          } else if (commandError(result.reason).code!=="busy") {
+            nextScan=Math.min(nextScan,Date.now()+8000);
+          }
+        }
+        if (update) {
+          nextScan=Date.now()+30000;
+          await live.current.refresh(live.current.id,true);
+        }
+      } finally {pending=false;}
+    }
+    function wake(){nextScan=0; void check();}
+    const timer=window.setInterval(check,4000);
+    document.addEventListener("visibilitychange",wake);
+    return ()=>{active=false;window.clearInterval(timer);document.removeEventListener("visibilitychange",wake);};
+  },[page]);
   return {
     rows, sources, server, failures, time, stale, busy, lock, error, fail, notice, tell,
     id, select, q, search, status, filter, refresh,

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { dockerDesktop, engines, engineState, inspectEngine, selectEngine, type EngineReport } from "../inventory";
+import { switchDemo, dockerDesktop, engines, engineState, inspectEngine, selectEngine, type EngineReport } from "../inventory";
 
 const profiles = [
   ["native", "Use Docker CLI and Compose with rootless Podman."],
@@ -31,6 +31,7 @@ export function EnginePicker() {
       <div className="mb-3 font-semibold tracking-widest text-mint">STACKLAB · STEP {review ? 2 : 1} OF 2</div>
       <h1 className="text-3xl">{review ? "Review your connection" : "Set up local runtimes"}</h1>
       <p className="mx-0 mb-6 text-soft">All reachable runtimes appear together in Containers. Choose one below to review its setup.</p>
+      <button className="plain text-mint mb-3" onClick={()=>switchDemo(true)}>Try simulated workspace without Docker</button>
       {review ? <section className="rounded-xl border border-edge bg-panel p-5" aria-live="polite">
         <h2>{engines[selected]} · {report ? engineState(report).status : report === null ? "Unavailable" : "Checking…"}</h2>
         {report?.socket && <code className="block mt-2 break-all">{report.socket}</code>}

@@ -1,7 +1,7 @@
 # StackLab
 
 StackLab is a desktop application for managing local containers. It uses Rust,
-Tauri and React. Version 0.1.10 opens with Containers across connected local runtimes.
+Tauri and React. Version 0.1.11 opens with Containers across connected local runtimes.
 
 ## Install or remove StackLab
 
@@ -11,8 +11,8 @@ on Linux, `shasum -a 256` on macOS or `Get-FileHash` in PowerShell.
 
 | Platform | Install | Remove |
 | --- | --- | --- |
-| Arch Linux x86-64 | `sudo pacman -U ./stacklab-0.1.10-1-x86_64.pkg.tar.zst` | `sudo pacman -R stacklab` |
-| Ubuntu x86-64 | `sudo apt install ./StackLab_0.1.10_amd64.deb` | `sudo apt remove stack-lab` |
+| Arch Linux x86-64 | `sudo pacman -U ./stacklab-0.1.11-1-x86_64.pkg.tar.zst` | `sudo pacman -R stacklab` |
+| Ubuntu x86-64 | `sudo apt install ./StackLab_0.1.11_amd64.deb` | `sudo apt remove stack-lab` |
 | Linux AppImage | Grant execute permission and open the file. FUSE 2 may be required. | Delete the AppImage |
 | Windows x64 | Run the unsigned setup executable | Settings → Apps → Installed apps → StackLab → Uninstall |
 | macOS | Drag StackLab from the DMG to Applications. This build is ad hoc signed and may be blocked by Gatekeeper. | Move StackLab from Applications to Trash |
@@ -26,6 +26,8 @@ containers. Removing the desktop app leaves workspace data and independent engin
 Open **Containers** for the full list or **Compose** for projects grouped by runtime.
 Press Ctrl+K to find containers. Use the refresh icon on the inventory page for a new snapshot.
 Select the workspace name in the sidebar to manage workspaces and runtimes.
+Use the button beside the workspace name to collapse the sidebar to icons.
+The top button expands it again. StackLab remembers your choice on this device.
 On desktop, open **Engine Center** from the same sidebar to troubleshoot a connection.
 
 Use **All**, **Running**, or **Stopped** to filter the search results. Click a column
@@ -63,11 +65,47 @@ the uncertainty. Check the container and its logs before retrying.
 - If the selected mapping disappears, select another eligible port explicitly.
   StackLab discards results if the container restarts, the binding changes or
   the engine identity check fails during the probe.
-- **View logs** resumes polling when the window becomes visible. Pausing
-  follow prevents pending automatic reads from replacing the displayed lines.
+- **View logs** follows running containers. Pausing
+  closes the live stream and keeps the displayed lines.
   Use **Refresh** to read a new snapshot while paused.
 
 ## Container management
+
+- **Create container** supports up to 32 loopback TCP or UDP mappings, CPU
+  limits in fractional cores, memory in MiB and a restart policy with optional
+  retries for on-failure. Blank resource fields leave the engine defaults.
+  Under **Startup command and working directory**, enter one argument per
+  line. For example, put `sleep` and `300` on separate lines. If you set an
+  entrypoint executable, enter only its arguments. Avoid secrets in arguments.
+- **Container details → … → Resource limits and restart** updates the selected
+  container in place after confirmation. Blank CPU or memory fields keep the
+  existing limits. The engine may reject updates because of platform, swap or
+  workload constraints. Review the refreshed configuration after a failure
+  because runtimes can apply changes partially. Compose can overwrite manual
+  changes. To remove a limit or change startup options and ports, create a
+  stopped duplicate and review its settings before starting it.
+
+- **Container details → … → Duplicate container** creates a stopped container
+  from the original image ID on the same runtime. Review the suggested name.
+  Review the prefilled limits and restart policy. Choose a TCP or UDP
+  mapping to suggest a different loopback port. Check conflicts
+  before creating the copy. You can opt into sharing a named volume read-only.
+  The image defaults apply. StackLab does not copy the writable layer, custom
+  command, environment overrides, bind mounts, network membership or privileges.
+- **Container details → Resource connections** shows linked images, networks,
+  mounts and other containers using them. Choose a resource to inspect it.
+  Sharing a network does not prove services communicate.
+- **Networks → Attach container** lists unattached running containers on that
+  runtime. Choose **Detach** beside a running member to disconnect it.
+  Only user-defined local bridge networks support these actions. Review the
+  full IDs in the native confirmation. Detaching can interrupt traffic.
+- **Images → Add tag** adds a local repository and explicit tag such as
+  `team/orders:dev`. StackLab checks for existing tags, confirms the image ID
+  and verifies the result. No registry push occurs.
+- The desktop checks recent Docker events every four seconds while visible.
+  It refreshes on changes, retries unavailable engines and periodically reloads
+  inventory to cover missed events. A changed engine identity requires review
+  and an app restart. Metrics start a new history when a container restarts.
 
 - Find containers by name, image, port or status and inspect their configuration.
 - Create a stopped container from a local image, then start, stop, restart or remove it.
@@ -80,7 +118,10 @@ the uncertainty. Check the container and its logs before retrying.
 
 Open **Engine Center** to select and verify a connection, then return to
 **Containers**. Confirm the engine and container name before changing state.
-The browser demo uses simulated data and cannot control Docker.
+Choose **Try simulated workspace** at first launch or in the workspace menu to
+explore the app without Docker. Demo changes are held in memory. Choose
+**Exit simulated workspace** in the workspace menu to reload the desktop app.
+Switching modes reloads the window and closes open terminals.
 
 ## Preview features
 
@@ -104,12 +145,104 @@ for stopped or running container references, incomplete scans, images with
 multiple tags and volumes without a creation time. StackLab never requests
 forced removal from these pages.
 
+When multiple runtimes are connected, filter **Containers** or **Compose** by runtime. In a running container’s details, choose **Open in API client** beside a supported local TCP port. StackLab opens a GET draft for `http://127.0.0.1:<port>/health`. Edit the path for your service and click **Send** when ready.
+
+### API client
+
+Requests opened from a published port or linked with the service selector remember
+the runtime, Docker server, full container ID and exact TCP binding in this workspace.
+OpenAPI operation tabs inherit that link. Before sending, StackLab checks the
+current engine session and inspects the running container again. If the service
+changes, refresh services and select the intended container. Changing the selection
+clears Auth and headers. Review the path, parameters and body before sending,
+then save to update the link. A port can still change between inspection and connection.
+
+Manual URLs, older requests without links and imported collections have no
+container identity check. Use the service selector to link them. Collection
+exports omit local container identities but retain request URLs.
+
+Use the folder button beside **API client** to show or hide the library.
+
+- Click **+** beside **Collections** to create a collection. Use the folder button on a collection to add a folder. Click **+** on either row to create a GET request. Name it inline or press F2 to rename it later.
+- Click **Save** or press Ctrl+S (⌘S on Mac) to update a request. A new scratch tab asks for a name and location on first save. Use Ctrl+Shift+S (⌘Shift+S on Mac) to save a copy. Open the **…** menu to rename, move or delete a request.
+- Uncheck a parameter, header or form field to keep it in the template without sending it. In **Body**, choose JSON, raw text or a URL-encoded form. **Format** and **Minify** preserve large IDs, duplicate keys and string contents. Send with Ctrl+Enter (⌘Enter on Mac).
+- A dot marks unsaved edits. StackLab asks before closing edited tabs or leaving the client with unsaved changes or requests in progress. Save changes before quitting the app.
+- Click **+** beside **Environments** at the bottom of the library. Add a variable named `baseUrl` with a value such as `http://127.0.0.1:18080`, then use `{{baseUrl}}/health` in the URL bar. Switch environments with the selector in that section. Use the pencil to edit variables.
+- Mark sensitive variables as **Secret**. Use `{{token}}` in the Auth secret field for a variable named `token`. Secret values and Auth settings clear when you leave the client. Saved URLs, parameters, headers, bodies and ordinary variables are plain text. Changing the destination clears Auth. Editing the URL to point to another origin also clears headers. Switching environments keeps headers and asks for review before sending them to a new origin.
+- Choose **… → Export JSON** on a collection and pick a new filename. The import button beside **Collections** reads StackLab collection JSON. Exports include request templates and folders. They exclude environments, responses and Auth settings. Check for private values before sharing. Each workspace library has a 4 MiB limit.
+- Import Postman Collection v2.1 JSON beside **Collections**. Use **… → Export Postman** to share a collection. Nested folders become single folder names joined by ` / `. Scripts, examples, Auth and collection variables do not transfer. Review URLs and headers before sending.
+- Import Postman environment JSON beside **Environments** and review the variables before saving. Disabled variables are skipped. Secret values and values with sensitive names such as `token` are cleared on import. Use the environment pencil to export. Secret values are blank in the file.
+
+In **Body → JSON**, use **Import** to choose a local UTF-8 JSON file up to
+1 MiB. Review the replacement prompt before applying it. The editor checks
+JSON as you type. Templates with environment variables are checked on send.
+For drafts over 64,000 characters or 4,000 lines, the editor uses plain text
+to keep typing responsive.
+
+Drag the divider between request and response to resize the panes, or focus
+it and use the arrow keys. Double-click to reset. Use the search icon in the
+response to find text in the body or headers. Enter and Shift+Enter move
+between matches, up to the first 1,000. Escape closes search.
+
+### Inspect the response and logs
+
+Send a request linked to a running container. The response and the latest 200
+lines in the request window appear together. Drag the divider or use its arrow
+keys. **Approximate** means the log timestamps fall within the UTC request
+interval plus the selected margin of 1, 5 or 30 seconds. This can include
+unrelated traffic. Change the margin, filter stdout or stderr, search and copy
+matching lines without sending the request again.
+
+In **Headers**, opt into a unique X-Request-ID for each linked request.
+If your service logs an exact field such as `X-Request-ID=<uuid>`, select
+**ID matches** to narrow the window. Up to four requests can be in progress
+across tabs. Cancellation stops local waiting and cannot undo a server write.
+
+**History** stores up to 100 completed responses per desktop workspace,
+including unsaved requests. It records the origin, method, start time, status,
+elapsed time and optional container ID. It excludes URL paths, query values,
+headers, logs and bodies. Turn off recording to stop new entries or use
+**Clear** to remove existing entries. A workspace backup may contain history.
+
+### Authentication
+
+Use **Auth** for session credentials. **Save credential** optionally stores
+a literal credential in Linux Secret Service, macOS Keychain or Windows
+Credential Manager. Select **Use** to attach it to a request. It must match
+the current workspace, origin and, for linked services, the runtime, engine,
+container and port binding. Session variables stay in memory. Saved requests
+and exports omit authentication. If the OS store is locked or unavailable,
+use session authentication or unlock the store and retry. Use **Remove** in
+Auth to delete a credential. Deleting a workspace also queues its credentials
+for removal. If the store is locked, StackLab retries on the next workspace load.
+
+### Preview an OpenAPI response
+
+1. In **API client**, review the schema URL and send a GET request. Try
+   `http://127.0.0.1:18080/openapi.json` in the browser demo.
+2. Choose **OpenAPI** beside the response headers. Select `GET /orders/{id}`,
+   enter `1`, then choose **Open in new tab**. Review the URL and click **Send**.
+3. Return to the schema tab and repeat with `2`. The demo returns 200 for
+   order 1 and 404 for order 2. Each tab keeps its own response.
+
+Choose **Save operation** to retain a reviewed method and path template in
+the workspace. **Operations** reopens it without fetching a schema. Saving
+the same method and path for the same service updates its digest and import
+time. Existing saved request templates stay unchanged.
+
+Preview reads complete OpenAPI 3.0 and 3.1 JSON responses up to 1,048,576
+characters and 500 operations. It follows up to eight local path item references.
+Only the method and simple path transfer. Use letters, digits, hyphens,
+periods, underscores or tildes for path values. Review any required headers,
+query fields, authentication and body manually. The new tab uses the response
+origin and ignores schema servers and examples. Preview makes no network calls.
+
 **API client** sends real HTTP requests from the desktop. Select a published
 service or enter a manual URL, then review the destination before sending.
-Only use services you trust. Credentials are session-only. A native confirmation
+Only use services you trust. A native confirmation
 shows the destination before authenticated requests. Redirects and retries are
 disabled. Cancelling a request cannot undo a server-side write. Leaving this
-screen or switching workspaces clears the editor and its in-memory history.
+screen or switching workspaces clears the editor and session authentication.
 The browser demo simulates responses without network traffic.
 
 Only StackLab Engine, Local Docker, Rootless Docker and Private Docker are
@@ -121,9 +254,9 @@ Removing a runtime profile from the app does not uninstall system services.
 Choose **Development** in the header to create, rename, switch or delete a workspace.
 At least one workspace must remain. In the desktop workspace picker, **Back up**
 saves a verified local copy. **Recover missing** adds missing workspaces and
-their references, skipping IDs and names already present.
+their references and API libraries, skipping IDs and names already present.
 
-Desktop stores workspace names, the last selection and container references in
+Desktop stores workspace names, the last selection, API libraries and container references in
 `workspaces.sqlite3` in the Tauri app data directory. References include the
 selected engine profile, server ID and full container ID. Switching workspaces
 leaves the connected engine unchanged. Removing a reference or deleting a
@@ -365,7 +498,7 @@ docker --host "$socket" image ls
   curl, only for the selected running container's published IPv4 loopback
   or wildcard binding. No custom headers, credentials, redirects or arbitrary
   URLs.
-- View logs fetches a snapshot of up to 200 lines. Common sensitive lines
+- View logs starts with up to 200 lines and follows running containers. Common sensitive lines
   are hidden on a best-effort basis. Treat logs and responses as private.
 
 ## Source and verification
@@ -406,15 +539,15 @@ Rates use the difference between timestamped byte counters in KiB/s.
 Totals use MiB. Missing samples, restarts and decreasing counters interrupt
 rate calculations. A server without usable counters shows unavailable data.
 
-Open **View logs** to filter the latest 200 lines. Desktop follow polls
-every two seconds and skips hidden panels. Pause freezes automatic updates.
-A high-volume workload can produce more than 200 lines between polls.
-This is a rolling snapshot, not a lossless log stream.
+Open **View logs** to follow Docker output. The panel starts with the latest
+200 lines and holds up to 5,000 lines or 4 MiB. A bounded 512-record queue
+protects the desktop under load. The counter includes queue drops, oversized
+records and lines evicted from the view. Pause closes the subscription and
+freezes the view. Resume opens a fresh tail, so gaps are possible.
+Use **Refresh** while paused to replace the view with a snapshot.
 
-The Containers scope covers selected v0.1 and v0.2 requirements. Neither
-release is certified. Live Docker comparisons, restart and disconnect
-validation, credential storage and other roadmap modules
-remain outstanding. Use pnpm run test:web for the browser model tests.
+See [the acceptance record](docs/acceptance.md) for tested scenarios and
+remaining platform checks.
 
 ## Live lifecycle test
 

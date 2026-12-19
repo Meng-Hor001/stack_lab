@@ -17,6 +17,7 @@ const pages = {
   Volumes: ["Volume or path", "Type", "Usage"],
 };
 type Props = {
+  initialKey?:string;
   page: ResourcePage;
   navigate: (next: Page) => void;
   header: React.ComponentProps<typeof Header>;
@@ -31,16 +32,16 @@ export function ResourceView(props: Props) {
   </>;
 }
 
-function Browser({ page, inventory, header, inspectContainer }: Props) {
+function Browser({ initialKey,page, inventory, header, inspectContainer }: Props) {
   const [query, search] = useState("");
   const [runtime, choose] = useState("");
   const [usage, filter] = useState<ResourceRow["usage"] | "all">("all");
-  const [selected, select] = useState("");
+  const [selected, select] = useState(initialKey ?? "");
   const [sort, order] = useState<{ field: ResourceSort; direction: number }>();
-  const [detail, expand] = useState(false);
+  const [detail, expand] = useState(!!initialKey);
   const groups = inventory?.groups;
   const rows = useMemo(() => resourceRows(groups ?? [], page), [groups,page]);
-  const refreshing = header.busy || (!!header.sources?.length && !inventory);
+  const refreshing = header.busy || !!inventory?.refreshing || (!!header.sources?.length && !inventory);
   const actions = useResourceActions(page, header.sources ?? [], refreshing, header.onRefresh,
     row => { select(row.key); expand(true); });
   const busy = refreshing || !!actions.pending;

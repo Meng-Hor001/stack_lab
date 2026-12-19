@@ -8,6 +8,8 @@ import { Select } from "./Select";
 type Service = ResourceRow["services"][number];
 type Panel =
   | { type: "menu"; row: ResourceRow }
+  | { type: "attach"; row: ResourceRow }
+  | { type: "tag"; row: ResourceRow }
   | { type: "run"; row: ResourceRow }
   | { type: "create"; runtime: string }
   | { type: "logs"; title: string; lines: string[] };
@@ -47,6 +49,9 @@ export function useResourceActions(page: ResourcePage, sources: Runtime[], busy:
   }
   function submit(source: Runtime, action: ResourceAction, title: string) {
     const description = {
+      tag_image: ["Adding tag","Image tagged"],
+      connect_network: ["Connecting container","Container connected"],
+      disconnect_network: ["Disconnecting container","Container disconnected"],
       pull_image: ["Pulling image", "Image pulled"],
       run_image: ["Starting container", "Container started"],
       create_volume: ["Creating volume", "Volume created"],
@@ -67,6 +72,11 @@ export function useResourceActions(page: ResourcePage, sources: Runtime[], busy:
       <div className="res-actions">
         {row.target?.kind === "delete_image" && <button disabled={disabled || !source}
           onClick={() => open({type:"run",row})}>Run container</button>}
+        {row.target?.kind==="delete_image" && <button disabled={disabled || !source}
+          onClick={()=>open({type:"tag",row})}>Add tag</button>}
+        {row.candidates && <button disabled={disabled || !source || !row.candidates.length}
+          title={row.candidates.length ? "Connect a running container" : "No unattached running containers on this runtime"}
+          onClick={()=>open({type:"attach",row})}>Attach container</button>}
         <button className="res-delete" disabled={disabled || !source || !!reason} title={reason}
           onClick={() => {
             if (source && row.target && !reason) submit(source, row.target, row.title);
@@ -95,6 +105,12 @@ export function useResourceActions(page: ResourcePage, sources: Runtime[], busy:
       <button disabled={disabled || !client || !["running","created","exited"].includes(service.state)}
         onClick={() => change(running ? "stop" : "start")}>{running ? "Stop" : "Start"}</button>
       {running && <button disabled={disabled || !client} onClick={() => change("restart")}>Restart</button>}
+      {row.candidates && running && <button disabled={disabled || !source}
+        onClick={()=>{
+          const network=row.target;
+          if (source && network?.kind==="delete_network") submit(source,{kind:"disconnect_network",
+            name:network.name,id:network.id,container:service.id},service.name+" · "+network.name);
+        }}>Detach</button>}
       <button disabled={disabled || !client} onClick={() => {
         if (client) void execute("Reading logs", async () => {
           const lines = await client.recentLogs(service.id);
@@ -140,6 +156,38 @@ export function useResourceActions(page: ResourcePage, sources: Runtime[], busy:
         </div>
         {buttons(panel.row)}
       </>}
+      {panel?.type==="attach" && <form onSubmit={e=>{
+        e.preventDefault();
+        const source=sourceOf(panel.row),network=panel.row.target;
+        const id=new FormData(e.currentTarget).get("container");
+        const service=panel.row.candidates?.find(c=>c.id===id);
+        if (source && service && network?.kind==="delete_network")
+          submit(source,{kind:"connect_network",name:network.name,id:network.id,container:service.id},service.name+" · "+network.name);
+      }}>
+        <h2>Attach container</h2>
+        <p>{panel.row.title} · {panel.row.runtime}</p>
+        <label>Running container
+          <Select required name="container" aria-label="Running container">
+            <option value="" disabled>Choose a container</option>
+            {panel.row.candidates?.map(c=><option key={c.id} value={c.id}>{c.name} · {c.id.slice(0,12)}</option>)}
+          </Select>
+        </label>
+        <button className="primary" disabled={disabled || !sourceOf(panel.row)}>Review connection</button>
+      </form>}
+      {panel?.type==="tag" && <form onSubmit={e=>{
+        e.preventDefault();
+        const source=sourceOf(panel.row);
+        const reference=String(new FormData(e.currentTarget).get("reference")).trim();
+        if (source && panel.row.target?.kind==="delete_image")
+          submit(source,{kind:"tag_image",id:panel.row.target.id,reference},reference);
+      }}>
+        <h2>Add local tag</h2>
+        <p>{panel.row.title} · {panel.row.runtime}</p>
+        <label>Repository and tag
+          <input name="reference" required maxLength={512} placeholder="team/orders:dev"/>
+        </label>
+        <button className="primary" disabled={disabled || !sourceOf(panel.row)}>Review tag</button>
+      </form>}
       {(panel?.type === "create" || panel?.type === "run") && <form key={panel.type}
         onSubmit={event => {
           event.preventDefault();

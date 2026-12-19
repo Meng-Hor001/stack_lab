@@ -1,0 +1,23 @@
+.body-panel, .json-editor { display:flex; flex-direction:column; min-width:0; }
+.body-panel { height:100%; gap:12px; }
+.body-modes { display:flex; flex-wrap:wrap; gap:3px; align-self:flex-start; padding:3px; background:var(--color-field); border:var(--rule); border-radius:8px; }
+.body-modes button, .json-tools button { background:transparent; color:var(--color-soft); font-size:14px; height:28px; padding:0 9px; border:none; }
+.body-modes button[aria-pressed=true] { background:var(--color-raised); color:var(--color-mint); box-shadow:inset 0 0 0 1px var(--color-edge); }
+.body-hint { margin:auto; text-align:center; padding:16px; color:var(--color-muted); font-size:14px; max-width:360px; }
+.body-hint h2 { color:var(--color-soft); margin-bottom:6px; }
+.json-editor { flex:1; min-height:176px; border:1px solid var(--color-edge); border-radius:8px; background:var(--color-field); overflow:auto; }
+.json-editor:focus-within { border-color:var(--color-mint); }
+.json-tools, .json-status { display:flex; align-items:center; flex-wrap:wrap; gap:4px; padding:5px 7px; background:var(--color-panel); font-size:13px; }
+.json-tools { border-bottom:var(--rule); }
+.json-status { border-top:var(--rule); color:var(--color-soft); justify-content:space-between; padding:6px 12px; }
+.json-status strong, .json-status small { font:13px/18px var(--font-mono); }
+.json-code { display:flex; flex:1; min-height:94px; }
+.json-code > div { position:relative; flex:1; min-width:0; }
+.json-code pre, .api-request .json-code textarea { margin:0; padding:10px 12px; font:14px/23px var(--font-mono); font-variant-ligatures:none; white-space:pre; tab-size:2; border:none; border-radius:0; }
+.json-code pre { overflow:hidden; pointer-events:none; user-select:none; }
+.json-code pre i { font-style:normal; }
+.json-code > pre { text-align:right; color:var(--color-muted); border-right:var(--rule); min-width:40px; }
+.json-code > div pre, .api-request .json-code textarea { position:absolute; inset:0; width:100%; height:100%; min-height:0; background:transparent; box-shadow:none; }
+.api-request .json-code textarea[data-rich=true] { color:transparent; caret-color:var(--color-ink); }
+.json-code textarea::placeholder { color:var(--color-muted); }
+.json-code textarea::selection { background:#438dd866; }

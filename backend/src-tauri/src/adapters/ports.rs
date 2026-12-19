@@ -40,7 +40,10 @@ impl Identity for Docker {
 }
 impl InventoryReader for Docker {
     fn connection(&self) -> Connection {
-        self.connection.clone()
+        Connection {
+            affinity_unavailable: self.affinity_unavailable(),
+            ..self.connection.clone()
+        }
     }
     fn list(&self) -> Result<Vec<Container>> {
         Docker::list(self)

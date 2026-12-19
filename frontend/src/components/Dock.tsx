@@ -1,3 +1,4 @@
+import {logBuffer} from "../domain/logBuffer";
 import { TerminalIcon } from "./TerminalIcon";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { commandError } from "../ipc/errors";
@@ -71,7 +72,7 @@ export function Dock(props: Omit<Props, "row"> & { row: Container | null }) {
   return <>
     {!current && !showLogs && <TerminalBar hint={enabled && row ? row.name : hint}
       onClick={enabled ? connect : undefined} count={tabs.length}/>}
-    {!current && showLogs && row && <Logs {...props} row={row} close={minimize} terminal={enabled ? connect : undefined}/>}
+    {!current && showLogs && row && <Logs key={JSON.stringify([row.runtime?.engine,row.runtime?.connection?.generation,row.id,row.started])} {...props} row={row} close={minimize} terminal={enabled ? connect : undefined}/>}
     {tabs.length > 0 && <section aria-label={row ? "Container terminal" : "Local terminal"} hidden={!current}
       className="shell-dock">
       <div className="shell-tabs">
@@ -101,7 +102,11 @@ export function Dock(props: Omit<Props, "row"> & { row: Container | null }) {
   </>;
 }
 
+// Serialize openings so a delayed response cannot replace a newer subscription.
+let opening = Promise.resolve();
 function Logs({ row, visible, offline, open, close, terminal }: Props & { close: () => void; terminal?: () => void }) {
+  const [skipped,skip] = useState(0);
+  const [ended,end] = useState(false);
   const [logs, setLogs] = useState<string[]>(demo && fixtureService(row) ? example : []);
   const [filter, setFilter] = useState("");
   const [stream, setStream] = useState("");
@@ -136,36 +141,53 @@ function Logs({ row, visible, offline, open, close, terminal }: Props & { close:
     manual.current = revision;
     let active = true;
     let timer: number | undefined;
-    let pending = false;
     const client = runtimeClient(owner);
-    async function load() {
-      if (!active || pending || document.hidden) return;
-      window.clearTimeout(timer);
-      pending = true;
-      setLoading(true);
-      try {
-        const next = await client.recentLogs(row.id);
-        if (!active) return;
-        setLogs(next);
-        setError("");
-      } catch (err) {
-        if (active) setError(commandError(err).message);
-      } finally {
-        pending = false;
-        if (active) {
-          setLoading(false);
-          if (follow && running) timer = window.setTimeout(load, 2000);
-        }
-      }
+    const append=logBuffer();
+    let token="";
+    const closeStream=()=>{ if (token) void client.readLogs(token,true).catch(()=>{}); token=""; };
+    function failed(err:unknown) {
+      closeStream();
+      if (active) {setError(commandError(err).message);setLoading(false);}
     }
-    void load();
-    if (follow && running) document.addEventListener("visibilitychange", load);
+    async function read() {
+      if (!active || !token) return;
+      try {
+        const batch=await client.readLogs(token);
+        if (!active) return;
+        if (batch.lines.length || batch.dropped) {
+          const next=append(batch.lines,batch.dropped);
+          setLogs(next.lines);
+          skip(next.skipped);
+        }
+        setLoading(false);
+        if (batch.ended) {token="";end(true);}
+        else timer=window.setTimeout(read,250);
+      } catch(e) {failed(e);}
+    }
+    setLoading(true);
+    setError("");
+    end(false);
+    if (follow && running && row.runtime?.connection?.generation) {
+      const server=row.runtime.server, generation=row.runtime.connection.generation;
+      opening=opening.then(async()=>{
+        if (!active) return;
+        token=await client.followLogs(row.id,server,generation);
+        if (!active) {closeStream();return;}
+        setLogs([]);
+        skip(0);
+        void read();
+      }).catch(failed);
+    } else {
+      void client.recentLogs(row.id).then(lines=>{
+        if (active) {setLogs(lines);skip(0);setLoading(false);}
+      }).catch(failed);
+    }
     return () => {
       active = false;
       window.clearTimeout(timer);
-      document.removeEventListener("visibilitychange", load);
+      closeStream();
     };
-  }, [row.id, owner, running, visible, offline, revision, follow]);
+  }, [row.id, row.runtime?.server, row.runtime?.connection?.generation, owner, running, visible, offline, revision, follow]);
   useEffect(() => {
     if (!message) return;
     const timer = window.setTimeout(() => setMessage(""), 2000);
@@ -206,8 +228,8 @@ function Logs({ row, visible, offline, open, close, terminal }: Props & { close:
       })}
     </pre>
     <footer className="flex shrink-0 items-center gap-4 border-t border-line py-1! text-sm">
-      {filtered.length} / {logs.length} lines · latest 200 · UTC
-      <span role="status" className="ml-auto">{message || (offline ? "Offline" : demo ? "Demo" : error ? "Refresh failed" : !running ? "Snapshot" : follow ? "Following every 2 s" : "Paused")}</span>
+      {filtered.length} / {logs.length} lines · UTC {skipped>0 && <span className="text-amber-300">{skipped} dropped or expired</span>}
+      <span role="status" className="ml-auto">{message || (offline ? "Offline" : demo ? "Demo" : error ? "Refresh failed" : !running ? "Snapshot" : ended ? "Stream ended" : follow ? "Following" : "Paused")}</span>
       <button className="plain text-mint" onClick={() => { pin.current = true; if (output.current) output.current.scrollTop = output.current.scrollHeight; }}>Latest ↓</button>
       <button className="plain text-mint" disabled={!terminal} onClick={terminal}><TerminalIcon/>Terminal</button>
     </footer>

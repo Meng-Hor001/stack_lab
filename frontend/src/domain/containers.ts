@@ -5,6 +5,7 @@ export interface Port {
   ip: string;
 }
 export interface Container {
+  limits?: Limits;
   runtime?: Runtime;
   id: string;
   name: string;
@@ -21,7 +22,13 @@ export interface Container {
   mounts: string[];
   ports: Port[];
 }
-export type Draft = {
+export type Probe={command:string; interval:number; timeout:number; retries:number; grace:number};
+export type Settings={environment?:string[];labels?:string[];probe?:Probe;entrypoint?:string;workdir?:string;command?:string[]};
+export type HistoryEntry={time:number;action:string};
+export type Draft = Settings & {
+  recreate?:boolean; binds?:{name:string;destination:string;readonly:boolean}[];
+  ports?: Mapping[]; limits?: Limits; command?: string[]; entrypoint?: string; workdir?: string;
+  copy_from?: {id:string;server:string;generation:string};
   name: string;
   image: string;
   host: number | null;
@@ -30,7 +37,7 @@ export type Draft = {
   volumes?: { name: string; destination: string; readonly: boolean }[];
 };
 export type Action = "start" | "stop" | "restart" | "remove";
-export type Connection = { version: string; socket: string };
+export type Connection = { affinity_unavailable?: boolean; generation?: string; version: string; socket: string };
 export type Snapshot = { network_names?: string[] | null; images_unavailable?: boolean; rows: Container[]; images: string[]; server: string; connection?: Connection };
 export type EngineReport = {
   packages: string[];
@@ -86,12 +93,16 @@ export function confirmed(
   return found.state === "running";
 }
 
-export function checkConflicts(snapshot: Container[], name: string, port: string, destination?: Runtime) {
+export function checkConflicts(snapshot: Container[], name: string, port: string, destination?: Runtime, protocol = "tcp", recreate?: Container) {
   const sameRuntime = (r: Container) => !destination ||
     (r.runtime?.engine === destination.engine && r.runtime.server === destination.server);
   if (snapshot.some(r => sameRuntime(r) && r.name === name.trim())) return "That name is already in use.";
-  if (port && snapshot.some(r => r.ports.some(p =>
-    p.target.endsWith("/tcp") && Number(p.host) === Number(port) &&
+  // A stopped source can release a port for its replacement, never its name.
+  const reusable = (r: Container) => recreate && recreate.id === r.id &&
+    recreate.runtime?.engine === r.runtime?.engine && recreate.runtime?.server === r.runtime?.server &&
+    ["created","exited"].includes(r.state);
+  if (port && snapshot.some(r => !reusable(r) && r.ports.some(p =>
+    p.target.endsWith("/" + protocol) && Number(p.host) === Number(port) &&
     ["", "0.0.0.0", "127.0.0.1"].includes(p.ip)
   ))) return "Port " + port + " is already in use.";
   return "";
@@ -143,4 +154,79 @@ export function advancedOptions(env: string, mounts: string) {
 
 export function batchTargets(rows: Container[], action: "stop" | "remove") {
   return rows.filter(row => action === "stop" ? row.state === "running" : removable(row));
+}
+
+export function duplicateName(name:string,rows:Container[]) {
+  const taken=new Set(rows.map(r=>r.name));
+  const base=name.slice(0,112)+"-copy";
+  let next=base;
+  for (let i=2;taken.has(next);i++) next=base+"-"+i;
+  return next;
+}
+
+export type Mapping = {host:number;target:number;protocol:string};
+export type Limits = {affinity?:string|null; pids?:number|null; swap?:number|null;cpu?:number|null; memory?:number|null; restart?:string|null};
+export type Control = "rename"|"pause"|"resume"|"events"|"settings";
+export type Edit = {
+  operation?:Control; new_name?:string;
+  source: {id:string;server:string;generation:string};
+  name:string; started:string; state:string; previous:Limits; changes:Limits;
+};
+
+export function readPorts(form:FormData) {
+  const targets=form.getAll("target"), protocols=form.getAll("protocol");
+  const seen=new Set<string>();
+  const ports:Mapping[]=[];
+  form.getAll("host").forEach((value,i)=>{
+    if (!value && !targets[i]) return;
+    const host=Number(value), target=Number(targets[i]), protocol=String(protocols[i]);
+    if (![host,target].every(n=>Number.isInteger(n)&&n>0&&n<=65535)||!["tcp","udp"].includes(protocol))
+      throw Error("Enter both ports from 1 to 65535 and choose TCP or UDP.");
+    const key=host+"/"+protocol;
+    if (seen.has(key)) throw Error("Duplicate host binding " + key);
+    seen.add(key);
+    ports.push({host,target,protocol});
+  });
+  if (ports.length>32) throw Error("Use at most 32 port mappings.");
+  return ports;
+}
+
+export function readLimits(form:FormData, previous?:Limits) {
+  const changes:Limits={};
+  const cpu=Math.round(Number(form.get("cpu"))*1000);
+  const memory=Number(form.get("memory"));
+  const policy=String(form.get("restart")||"");
+  const retries=form.get("retries");
+  const restart=policy==="on-failure" && retries ? policy+":"+retries : policy;
+  if (form.get("cpu") && cpu!==previous?.cpu) changes.cpu=cpu;
+  if (form.get("memory") && memory!==previous?.memory) changes.memory=memory;
+  if (restart && restart!==previous?.restart) changes.restart=restart;
+  const affinity=String(form.get("affinity")||"").trim();
+  if(affinity && affinity!==previous?.affinity) changes.affinity=affinity;
+  for(const key of ["swap","pids"] as const){
+    const n=Number(form.get(key));
+    if(n && n!==previous?.[key]) changes[key]=n;
+  }
+  const total=changes.swap??previous?.swap;
+  if((changes.memory || changes.swap) && total && total<(changes.memory??previous?.memory??Infinity)) throw Error("Set memory at or below memory + swap.");
+  if(previous && !Object.keys(changes).length) throw Error("Choose at least one change.");
+  return changes;
+}
+
+export function readExtras(form:FormData){
+  const get=(k:string)=>String(form.get(k)??"").trim();
+  const lines=(k:string)=>get(k).split(/\r?\n/).filter(Boolean);
+  const binds=lines("binds").map(line=>{
+    const drive = /^[A-Za-z]:[\\/]/.test(line);
+    const separator = line.indexOf(":", drive ? 2 : 0);
+    const name = line.slice(0, separator);
+    const [destination, mode="ro", ...extra] = line.slice(separator + 1).split(":");
+    if (separator < 1 || (!drive && !name.startsWith("/")) ||
+        (drive && (name.length <= 3 || name.slice(3).split(/[\\/]/).some(part => !part || part==="." || part===".."))) ||
+        !destination.startsWith("/") || !["ro","rw"].includes(mode) || extra.length)
+      throw Error("Use an absolute host directory followed by :/container/path and optional :ro or :rw.");
+    return {name,destination,readonly:mode==="ro"};
+  });
+  const probe=get("probe")?{command:get("probe"),interval:+get("interval"),timeout:+get("timeout"),retries:+get("healthRetries"),grace:+get("grace")}:undefined;
+  return {probe,binds,labels:lines("labels")};
 }

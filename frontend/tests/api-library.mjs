@@ -1,0 +1,137 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { destination, exportData, importData, resolveRequest, serialize, validate } from "../src/domain/apiLibrary.ts";
+
+const env = {id:"dev",name:"Development",variables:[
+  {key:"baseUrl",value:"https://example.test",secret:false},
+  {key:"token",value:"private-value",secret:true},
+  {key:"user",value:"Jo",secret:false},
+]};
+const request = {id:"req",name:"Create",method:"POST",url:"{{baseUrl}}/users",group:"users",
+  headers:[["X-Name","{{ user }}"]],params:[["name","{{user}}"]],format:"json",body:'{"name":"{{user}}"}'};
+const library = {groups:[{id:"root",name:"My API",parent:""},{id:"users",name:"Users",parent:"root"},
+  {id:"other",name:"Other",parent:""}],requests:[request],active:env.id,environments:[env]};
+test("workspace storage retains templates but omits session secrets", () => {
+  const document = serialize(library);
+  assert.ok(!document.includes("private-value"));
+  const loaded = validate(JSON.parse(document));
+  assert.equal(loaded.environments[0].variables[1].value,"");
+  assert.deepEqual(loaded.requests,[request]);
+  assert.throws(() => serialize({...library,requests:[{...request,auth:{secret:"hidden"}}]}));
+  assert.throws(() => serialize({...library,requests:[{...request,headers:[["Authorization","hidden"]]}]}));
+  assert.throws(() => serialize({...library,environments:[{...env,variables:[...env.variables,env.variables[0]]}]}));
+});
+test("single collection exports remap IDs and never include other collections or environments", () => {
+  const data = exportData(library,"root");
+  assert.doesNotMatch(data,/Other|private-value|example.test/);
+  const {groups,requests} = importData(data);
+  assert.equal(groups.length,2);
+  assert.notEqual(groups[0].id,"root");
+  assert.equal(groups[1].parent,groups[0].id);
+  assert.equal(requests[0].group,groups[1].id);
+  assert.equal(requests[0].body,request.body);
+  assert.throws(() => importData('{"version":1,"groups":[],"requests":[]}'));
+  assert.throws(() => importData(data.replace('"POST"','"CONNECT"')));
+  assert.throws(() => validate({...library,requests:[{...request,group:"missing"}]}));
+});
+test("resolve templates once and keep authentication bound to the original destination", () => {
+  const origin = destination(request.url,env);
+  const draft = {...request,auth:{kind:"bearer",name:"",origin,secret:"{{token}}"}};
+  const result = resolveRequest(draft,env);
+  assert.equal(result.url,"https://example.test/users");
+  assert.equal(result.body,'{"name":"Jo"}');
+  assert.deepEqual(result.params,[["name","Jo"]]);
+  assert.deepEqual(result.headers,[["X-Name","Jo"]]);
+  assert.equal(result.auth.secret,"private-value");
+  assert.throws(() => resolveRequest(draft),/baseUrl/);
+  assert.throws(() => resolveRequest({...draft,url:"https://other.test"},env),/authentication/);
+  assert.throws(() => resolveRequest({...draft,url:"https://example.test/{{token}}"},env),/secret variables/);
+  assert.throws(() => resolveRequest(draft,JSON.parse(serialize(library)).environments[0]),/token/);
+});
+
+test("collection plus creates a unique, persistent GET row in its target folder", async () => {
+  const {newCollectionRequest} = await import("../src/domain/apiLibrary.ts");
+  const first = newCollectionRequest(library,"users");
+  const next = {...library,requests:[...library.requests,first]};
+  const loaded = validate(JSON.parse(serialize(next)));
+  assert.deepEqual(loaded.requests.at(-1),first);
+  assert.equal(first.method,"GET");
+  assert.equal(first.url,"");
+  assert.equal(first.group,"users");
+  assert.equal(newCollectionRequest(loaded,"users").name,"New Request 2");
+  assert.equal(newCollectionRequest(loaded,"other").name,"New Request");
+});
+
+test("field switches survive storage, import and removal of blank rows, without leaking into IPC", async () => {
+  const {templateOf} = await import("../src/domain/apiLibrary.ts");
+  const template = templateOf({...request,params:[["",""],["skip","{{missing}}"],["name","{{user}}"]],
+    headers:[["X-Ignored","{{missing}}"],["X-Name","{{user}}"]],disabledParams:[1],disabledHeaders:[0]});
+  const data = {...library,requests:[{...request,...template}]};
+  const exported = exportData(validate(JSON.parse(serialize(data))),"root");
+  assert.equal(JSON.parse(exported).version,2);
+  const [saved] = importData(exported).requests;
+  assert.deepEqual(saved.disabledParams,[0]);
+  assert.deepEqual(saved.disabledHeaders,[0]);
+  const wire = resolveRequest({...saved,auth:null},env);
+  assert.deepEqual(wire.params,[["name","Jo"]]);
+  assert.deepEqual(wire.headers,[["X-Name","Jo"]]);
+  assert.deepEqual(Object.keys(wire).sort(),["auth","body","format","headers","id","method","params","url"]);
+  assert.throws(() => validate({...library,requests:[{...request,disabledHeaders:[1]}]}));
+});
+
+test("form body preserves ordered duplicate keys, encodes values and skips unchecked fields", async () => {
+  const {templateOf} = await import("../src/domain/apiLibrary.ts");
+  const template = templateOf({...request,format:"form",headers:[],form:[
+    ["name","{{user}}"],["tag","a & +"],["tag","{{missing}}"],["tag","b=c"]],disabledForm:[2]});
+  const data = exportData({...library,requests:[{...request,...template}]},"root");
+  const [saved] = importData(data).requests;
+  const sent = resolveRequest({...saved,auth:null},env);
+  assert.equal(sent.format,"raw");
+  assert.equal(sent.body,"name=Jo&tag=a+%26+%2B&tag=b%3Dc");
+  assert.deepEqual(sent.headers,[["Content-Type","application/x-www-form-urlencoded"]]);
+  assert.throws(() => resolveRequest({...saved,headers:[["content-type","application/json"]],auth:null},env),/conflicting/);
+  assert.throws(() => resolveRequest({...saved,form:[["","text"]],auth:null},env),/needs a name/);
+});
+
+test("JSON formatting preserves exact numbers, duplicate keys and escaped strings", async () => {
+  const {prettyJson} = await import("../src/domain/json.ts");
+  const formatted = prettyJson('{"a":12345678901234567890,"a":"a,b:c","b":[{}]}');
+  assert.equal(formatted,'{\n  "a": 12345678901234567890,\n  "a": "a,b:c",\n  "b": [\n    {}\n  ]\n}');
+  assert.equal(prettyJson('{"id":}'),undefined);
+  const source = {item:'a"b\\c'};
+  assert.deepEqual(JSON.parse(prettyJson(JSON.stringify(source))),source);
+});
+
+test("JSON body tools preserve exact tokens and provide live feedback", async () => {
+  const {prettyJson,minifyJson,jsonStatus,jsonNewline} = await import("../src/domain/json.ts");
+  const sample = String.raw`{"id":9999999999999999999,"id":1.000e+4,"s":" a  b \" text ","ok":true}`;
+  assert.equal(minifyJson(prettyJson(sample)),sample);
+  assert.equal(minifyJson('{"bad":}'),undefined);
+  assert.equal(jsonStatus("[]"),"Valid JSON");
+  assert.match(jsonStatus('{"a":}'),/^Invalid JSON/);
+  assert.match(jsonStatus('{"a":{{amount}}}'),/on send/);
+  assert.deepEqual(jsonNewline("  []",3),{insert:"\n    \n  ",cursor:8});
+});
+
+import { publishedServices, reviewedService } from "../src/domain/serviceLink.ts";
+import { templateOf } from "../src/domain/apiLibrary.ts";
+
+test("linked templates persist identity locally and reject port reuse or reconnect", () => {
+  const port = {host:"18080",target:"8000/tcp",ip:"127.0.0.1"};
+  const runtime = {engine:"local",server:"docker-a",connection:{generation:"first"}};
+  const row = {runtime,id:"a".repeat(64),name:"orders",state:"running",ports:[port]};
+  const [service] = publishedServices([row]);
+  const url = service.origin + "/orders/1";
+  const saved = {...request,...templateOf({...request,url,target:service.target})};
+  const lib = {...library,requests:[saved]};
+  const [{target}] = validate(JSON.parse(serialize(lib))).requests;
+  assert.deepEqual(target,service.target);
+  assert.ok(!exportData(lib,"root").includes(row.id));
+  assert.ok(reviewedService([service],target,"first",service.origin));
+  assert.equal(reviewedService([service],target,"second",service.origin),undefined);
+  assert.equal(reviewedService([service],target,"first","http://127.0.0.1:18081"),undefined);
+  for (const change of [{state:"stopped"},{id:"b".repeat(64)},{runtime:{...runtime,server:"docker-b"}},
+    {ports:[{...port,target:"9000/tcp"}]},{ports:[{...port,ip:"0.0.0.0"}]}]) {
+    assert.equal(reviewedService(publishedServices([{...row,...change}]),target,"first",service.origin),undefined);
+  }
+});

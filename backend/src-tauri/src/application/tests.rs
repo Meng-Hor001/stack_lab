@@ -5,6 +5,7 @@ use std::rc::Rc;
 struct Fake {
     restart_succeeds: Rc<Cell<bool>>,
     restarted: Rc<Cell<bool>>,
+    replaced: Rc<Cell<bool>>,
     remapped: Rc<Cell<bool>>,
     renamed: Rc<Cell<bool>>,
     images_failed: Rc<Cell<bool>>,
@@ -41,7 +42,11 @@ impl Lifecycle for Fake {
     }
     fn inspect_one(&self, id: &str) -> Result<Option<Container>> {
         Ok(Some(Container {
-            id: id.into(),
+            id: if self.replaced.get() {
+                "b".repeat(64)
+            } else {
+                id.into()
+            },
             name: if self.renamed.get() { "another" } else { "web" }.into(),
             image: "web:local".into(),
             startup_issue: None,
@@ -64,6 +69,7 @@ impl Lifecycle for Fake {
             }
             .into(),
             finished: String::new(),
+            limits: Default::default(),
             restarts: u64::from(self.restarted.get()),
         }))
     }
@@ -134,6 +140,8 @@ fn health_probe_is_bound_to_published_port() {
 impl InventoryReader for Fake {
     fn connection(&self) -> Connection {
         Connection {
+            generation: "session".into(),
+            affinity_unavailable: false,
             socket: "test".into(),
             version: "1".into(),
         }
@@ -226,4 +234,46 @@ fn image_failure_does_not_disconnect_container_list() {
     assert!(snapshot.network_names.is_none());
     assert!(snapshot.images.is_empty());
     assert_eq!(snapshot.server, "test-engine");
+}
+
+#[test]
+fn linked_requests_require_the_reviewed_session_container_and_binding() {
+    let session = Session::<Fake>::default();
+    let fake = session.reader(Engine::Local).unwrap();
+    let mut link = crate::domain::requests::Link {
+        engine: Engine::Local,
+        server: "test-engine".into(),
+        generation: "session".into(),
+        container: "a".repeat(64),
+        port: Port {
+            host: "8080".into(),
+            ip: "127.0.0.1".into(),
+            target: "80/tcp".into(),
+        },
+    };
+    let url = "http://127.0.0.1:8080/orders/1?detail=true";
+    session.verify_link(&link, url).unwrap();
+    for other in [
+        "https://127.0.0.1:8080/orders/1",
+        "http://localhost:8080/",
+        "http://127.0.0.1:8081/",
+    ] {
+        assert!(session.verify_link(&link, other).is_err());
+    }
+    for flag in [&fake.remapped, &fake.replaced, &fake.disconnected] {
+        flag.set(true);
+        assert!(session.verify_link(&link, url).is_err());
+        flag.set(false);
+    }
+    link.generation.push('x');
+    assert!(session.verify_link(&link, url).is_err());
+    link.generation.pop();
+    link.server.push('x');
+    assert!(session.verify_link(&link, url).is_err());
+    link.server.pop();
+    link.port.target = "81/tcp".into();
+    assert!(session.verify_link(&link, url).is_err());
+    link.port.target = "80/tcp".into();
+    link.port.ip = "0.0.0.0".into();
+    assert!(session.verify_link(&link, url).is_err());
 }

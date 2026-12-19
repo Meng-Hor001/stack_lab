@@ -10,10 +10,17 @@ export { engines, engineState, type Engine } from "./state/engine.ts";
 const bridge = desktopBridge(window);
 export const { engine, desktop, demo, firstLaunch, dockerDesktop, engineLabel, selectEngine } =
   engineSession(window, Boolean(bridge));
-const live = desktopClient(bridge, engine, dockerDesktop);
+export const installed = Boolean(bridge);
+export function switchDemo(enabled:boolean) {
+  if (enabled) window.sessionStorage.setItem("stacklab.simulated","yes");
+  else window.sessionStorage.removeItem("stacklab.simulated");
+  window.location.reload();
+}
+export const { windowAction, isMaximized, resizeWindow } = desktopClient(bridge, engine, dockerDesktop);
+const live = desktopClient(demo ? undefined : bridge, engine, dockerDesktop);
 const preview = demo ? demoInventory() : undefined;
-export const { inventory, resourceInventory, create, change } = preview ?? live;
-export const { aboutSystem, openProject, windowAction, isMaximized, resizeWindow, checkUpdate, hostMetrics, sendRequest, cancelRequest, recentLogs, health, containerStats, inspectEngine, installRuntime, manageStacklab, workspace } = live;
+export const { inventory, resourceInventory, create, change, configure } = preview ?? live;
+export const { sshImport, sshKeys, sshIdentities, apiLibrary, exportCollection, aboutSystem, openProject, checkUpdate, hostMetrics, apiCredentials, requestHistory, requestLogs, sendRequest, cancelRequest, recentLogs, health, containerStats, inspectEngine, installRuntime, manageStacklab, workspace } = live;
 
 export function resetDemo() {
   if (!preview) throw Error("Only the demo workspace can be reset.");
@@ -28,7 +35,7 @@ import { collect, type Fleet } from "./domain/runtimes.ts";
 import { engines, type Engine } from "./state/engine.ts";
 
 export function runtimeClient(target: Engine) {
-  return desktopClient(bridge, target, dockerDesktop);
+  return desktopClient(demo ? undefined : bridge, target, dockerDesktop);
 }
 
 export async function allContainers(): Promise<Fleet> {

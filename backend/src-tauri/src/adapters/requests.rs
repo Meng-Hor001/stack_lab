@@ -51,8 +51,15 @@ fn configuration(req: &Request) -> String {
     config
 }
 const MAX: usize = HEADER_LIMIT + LIMIT + 1;
+fn utc_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64
+}
 pub fn send(req: Request, cancel: &AtomicBool) -> Result<Response> {
     let input = configuration(&req);
+    let utc_start = utc_ms();
     let start = Instant::now();
     if cancel.load(Ordering::Acquire) {
         return Err(CANCELLED.into());
@@ -75,7 +82,7 @@ pub fn send(req: Request, cancel: &AtomicBool) -> Result<Response> {
         "--connect-timeout",
         "5",
         "--max-time",
-        "20",
+        "30",
         "--include",
         "--config",
         "-",
@@ -97,7 +104,7 @@ pub fn send(req: Request, cancel: &AtomicBool) -> Result<Response> {
         Ok::<_, std::io::Error>(bytes)
     });
     let status = loop {
-        if cancel.load(Ordering::Acquire) || start.elapsed() > Duration::from_secs(21) {
+        if cancel.load(Ordering::Acquire) || start.elapsed() > Duration::from_secs(31) {
             break None;
         }
         match child.try_wait() {
@@ -135,6 +142,8 @@ pub fn send(req: Request, cancel: &AtomicBool) -> Result<Response> {
         }
     }
     let mut response = parse(req.url, &output, start.elapsed().as_millis())?;
+    response.start = utc_start;
+    response.end = utc_ms();
     mask_echoes(&mut response, &req.sensitive);
     Ok(response)
 }
@@ -216,6 +225,8 @@ fn parse(url: String, bytes: &[u8], ms: u128) -> Result<Response> {
         }
         .filter(|s| !s.contains('\0'));
         return Ok(Response {
+            start: 0,
+            end: 0,
             url,
             status,
             ms,

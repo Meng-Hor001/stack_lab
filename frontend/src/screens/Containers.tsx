@@ -1,3 +1,4 @@
+import { ResourceLinks } from "../components/ResourceLinks";
 import { Icon } from "../components/Icon";
 import "./Containers.css";
 import { Select } from "../components/Select";
@@ -9,7 +10,7 @@ import { commandError } from "../ipc/errors";
 import { Monitor } from "../components/Monitor";
 import { useState, useEffect, useRef, type FormEvent } from "react";
 import {
-  advancedOptions, batchTargets, type Container, demo, desktop, runtimeClient, confirmed, resetDemo,
+  type Edit, type Settings, type HistoryEntry, readExtras, readLimits, readPorts, configure, advancedOptions, batchTargets, type Container, demo, desktop, runtimeClient, confirmed, resetDemo,
   create,
   change,
   label,
@@ -24,24 +25,32 @@ import { ContainerTable } from "../components/ContainerTable";
 import { ContainerDialog } from "../components/ContainerDialog";
 
 type Props = {
+  links?:Omit<React.ComponentProps<typeof ResourceLinks>,"row">;
   compose?: boolean;
+  openPort?: (port:string) => void;
   page: Page;
   navigate: (page: Page) => void;
   state: ReturnType<typeof useInventory>;
 };
 
-export function Containers({ page, navigate, state, compose = false }: Props) {
+export function Containers({ links,page, navigate, state, openPort, compose = false }: Props) {
   const {
     rows, sources, server, time, stale, busy, lock, error, fail, notice, tell,
     id, select, q, search, status, filter, refresh,
     monitor, setMonitor, menu, toggle, modal, show,
   } = state;
+  const [settings,setSettings]=useState<Settings>();
+  const [events,setEvents]=useState<HistoryEntry[]>([]);
+  const [copyFrom,duplicate] = useState<Container>();
   const [generation, reset] = useState(0);
   const dialog = useRef<HTMLDialogElement>(null);
   const [height, resize] = useState(410),
     [width, adjust] = useState(376);
   const row = rows.find(r => rowKey(r) === id);
-  const scope = compose ? rows.filter(r => r.compose_project) : rows;
+  const [runtime,restrict] = useState("");
+  const candidates = compose ? rows.filter(r => r.compose_project) : rows;
+  const scope = runtime ? candidates.filter(r => r.runtime?.engine === runtime) : candidates;
+  useEffect(() => { restrict(""); }, [page,compose]);
   const matching = q ? scope.filter(r => matches(r, q, "", server)) : scope;
   const visible = status ? matching.filter(r => matches(r, "", status, server)) : matching;
   const quickFilters: [string,string,number][] = [
@@ -49,6 +58,7 @@ export function Containers({ page, navigate, state, compose = false }: Props) {
     ["running", "Running", matching.filter(r => r.state === "running").length],
     ["exited", "Stopped", matching.filter(r => r.state === "exited").length],
   ];
+  if (matching.some(r=>r.state==="paused")) quickFilters.push(["paused","Paused",matching.filter(r=>r.state==="paused").length]);
   if (matching.some(r => r.health === "unhealthy") || status === "unhealthy")
     quickFilters.push(["unhealthy", "Unhealthy", matching.filter(r => r.health === "unhealthy").length]);
   if (!quickFilters.some(([value]) => value === status)) quickFilters.push([status, label(status), visible.length]);
@@ -72,7 +82,7 @@ export function Containers({ page, navigate, state, compose = false }: Props) {
   useEffect(() => {
     setChecked(new Set());
     deletion.current?.close();
-  }, [q, status, time, page, server, compose]);
+  }, [q, status, time, page, server, compose, runtime]);
   function check(keys: string[], enabled: boolean) {
     setChecked(old => {
       const next = new Set(old);
@@ -155,10 +165,45 @@ export function Containers({ page, navigate, state, compose = false }: Props) {
     setOpen(0);
   }, [id]);
   useEffect(() => {
-    if (modal) dialog.current?.showModal();
-    else dialog.current?.close();
+    const panel = dialog.current;
+    if (!panel) return;
+    if (modal) {
+      panel.showModal();
+      panel.scrollTop = 0;
+      if (modal === "rename") panel.querySelector<HTMLInputElement>('[name="newName"]')?.select();
+    } else if (panel.open) {
+      panel.close();
+      if (document.activeElement === document.body) actionTrigger.current?.focus();
+    }
   }, [modal]);
+  useEffect(() => {
+    if (modal && error) dialog.current?.querySelector('[role="alert"]')?.scrollIntoView({block:"center"});
+  }, [modal,error]);
+  async function control(target:Container,operation:Edit["operation"],changes:Edit["changes"]={},new_name?:string){
+    const source=target.runtime;
+    if (desktop && !source?.connection?.generation) throw Error("Refresh the runtime before editing.");
+    return (desktop ? runtimeClient(source!.engine).configure : configure)({
+      source:{id:target.id,server:source?.server??"",generation:source?.connection?.generation??""},
+      name:target.name,started:target.started??"",state:target.state,previous:target.limits??{},changes,operation,new_name,
+    });
+  }
+  async function reviewContainer(target:Container,operation:"settings"|"events"){
+    toggle(false);
+    lock(true);
+    fail("");
+    try{
+      const result=await control(target,operation);
+      if(Array.isArray(result)){setEvents(result);show("events");}
+      else if(result){setSettings(result);duplicate(target);show("create");}
+    }catch(error){
+      const {code,message}=commandError(error);
+      if(code!=="cancelled") fail(message);
+    }finally{lock(false)}
+  }
   function close() {
+    setSettings(undefined);
+    setEvents([]);
+    duplicate(undefined);
     show(null);
     fail("");
   }
@@ -190,14 +235,29 @@ export function Containers({ page, navigate, state, compose = false }: Props) {
       if (desktop && !source) throw Error("Select an available runtime first.");
       const client = source ? runtimeClient(source.engine) : undefined;
       let next = row?.id ?? "";
+      if(modal==="events"){close();return;}
+      if (modal==="configure"||modal==="rename"||modal==="pause"||modal==="resume"){
+        if(!row) throw Error("Select the current container.");
+        if(modal==="configure") await control(row,undefined,readLimits(fields,row.limits??{restart:"no"}));
+        else await control(row,modal,{},modal==="rename"?get("newName"):undefined);
+        close();
+        if(modal==="rename") search("");
+        if(modal==="pause"||modal==="resume") filter("");
+        if(await refresh(id)) tell({rename:"Container renamed.",pause:"Container paused.",resume:"Container resumed.",configure:"Container settings updated."}[modal]);
+        return;
+      }
       if (modal === "create") {
-        if (!!get("host") !== !!get("target"))
-          throw Error("Enter both ports or leave both empty.");
+        if (copyFrom && desktop && (!source?.connection?.generation || source.server!==copyFrom.runtime?.server ||
+            source.engine!==copyFrom.runtime?.engine || source.connection.generation!==copyFrom.runtime.connection?.generation))
+          throw Error("Runtime changed. Reopen Duplicate from the original container.");
         next = await (desktop ? client!.create : create)({
           name: get("name"),
           image: get("image"),
-          host: Number(get("host")) || null,
-          target: Number(get("target")) || null,
+          copy_from:copyFrom && (desktop||settings) ? {id:copyFrom.id,server:source?.server??"",generation:source?.connection?.generation??""} : undefined,
+          ...readExtras(fields),recreate:!!settings,
+          host:null, target:null, ports:readPorts(fields), limits:readLimits(fields),
+          command:String(fields.get("command")||"").replace(/\r?\n+$/,"").split(/\r?\n/).filter((s,_i,a)=>s || a.length>1),
+          entrypoint:get("entrypoint")||undefined,workdir:get("workdir")||undefined,
           ...advancedOptions(String(fields.get("environment") ?? ""), get("volumes")),
         });
       } else if (row) await (desktop ? client!.change : change)(row, modal);
@@ -218,7 +278,7 @@ export function Containers({ page, navigate, state, compose = false }: Props) {
         );
         return;
       }
-      if (modal === "create") { search(""); filter(""); }
+      if (modal === "create") { search(""); filter(""); restrict(""); }
       tell(
         {
           create: "Container created. Start it when ready.",
@@ -231,13 +291,13 @@ export function Containers({ page, navigate, state, compose = false }: Props) {
     } catch (e) {
       const { message, code } = commandError(e);
       if (code === "container_gone") {
-        show(null);
+        close();
         select("");
         if (await refresh("")) tell(message);
         return;
       }
       if (code === "outcome_unknown") {
-        show(null);
+        close();
         await refresh();
         fail(message);
       } else if (code === "cancelled") close();
@@ -280,6 +340,12 @@ export function Containers({ page, navigate, state, compose = false }: Props) {
                   id="container-query" aria-label="Search containers" value={q}
                   onChange={e => search(e.target.value)}/>
               </label>
+              {(sources.length > 1 || runtime) && <Select className="runtime-filter" aria-label="Filter by runtime"
+                value={runtime} onChange={e => restrict(e.target.value)}>
+                <option value="">All runtimes</option>
+                {sources.map(source => <option key={source.engine} value={source.engine}>{source.label}</option>)}
+                {runtime && !sources.some(s => s.engine === runtime) && <option value={runtime}>Disconnected</option>}
+              </Select>}
               <Select aria-label="Status" value={status} onChange={e => filter(e.target.value)}>
                 <option value="">All statuses</option>
                 {[...new Set([...scope.map(r => r.state), "unhealthy", status])]
@@ -313,7 +379,7 @@ export function Containers({ page, navigate, state, compose = false }: Props) {
                 onClick={() => review("remove",deleting)}>Delete selected ({deleting.length})</button>
             </div>}
             {!visible.length ? <EmptyInventory busy={busy} connected={!!server} compose={compose}
-              filtered={!!(q || status)} retry={() => void refresh()} clear={() => { search(""); filter(""); }}
+              filtered={!!(q || status || runtime)} retry={() => void refresh()} clear={() => { search(""); filter(""); restrict(""); }}
               navigate={navigate} hasImages={sources.some(s => s.images?.length > 0)}
               create={() => show("create")} error={error} /> : <div className="flex-1 overflow-auto">
               <ContainerTable batch={stale || !server ? undefined : review} reload={() => {tell(""); void refresh();}} checked={checked} check={stale || !server ? undefined : check} visible={visible} row={row} busy={busy} select={select}
@@ -332,7 +398,7 @@ export function Containers({ page, navigate, state, compose = false }: Props) {
                 <span className="text-danger">{error}</span>
               ) : row && !visible.includes(row) ? (
                 <span>Selection hidden by filters
-                  <button className="plain h-5 text-mint" onClick={() => { search(""); filter(""); }}>Clear filters</button>
+                  <button className="plain h-5 text-mint" onClick={() => { search(""); filter(""); restrict(""); }}>Clear filters</button>
                 </span>
               ) : (
                 notice ||
@@ -366,8 +432,18 @@ export function Containers({ page, navigate, state, compose = false }: Props) {
               </button>
             </div>
             {menu && (
-              <div ref={actionPanel} className="absolute right-3.5 top-11 z-4 w-64 rounded-xl border border-edge bg-raised p-1.5 shadow-xl [&_p]:mx-2 [&_p]:text-sm [&_p]:wrap-anywhere">
+              <div ref={actionPanel} className="absolute right-3.5 top-11 z-4 max-h-[45vh] overflow-auto w-64 rounded-xl border border-edge bg-raised p-1.5 shadow-xl [&_p]:mx-2 [&_p]:text-sm [&_p]:wrap-anywhere">
 
+                {row && !busy && !stale && <>
+                  <button className="plain w-full justify-start" onClick={()=>{toggle(false);show("rename")}}>Rename</button>
+                  {["running","paused"].includes(row.state) && <button className="plain w-full justify-start" onClick={()=>{toggle(false);show(row.state==="running"?"pause":"resume")}}>{row.state==="running"?"Pause":"Resume"}</button>}
+                  <button className="plain w-full justify-start" onClick={()=>reviewContainer(row,"settings")}>Edit and recreate</button>
+                  <button className="plain w-full justify-start" onClick={()=>reviewContainer(row,"events")}>Event history</button>
+                </>}
+                <button className="plain w-full justify-start" disabled={busy || stale}
+                  onClick={()=>{toggle(false);show("configure");}}>Resource limits and restart</button>
+                <button className="plain w-full justify-start" disabled={busy || stale}
+                  onClick={()=>{toggle(false);duplicate(row);show("create");}}>Duplicate container</button>
                 <button
                   disabled={!removable || busy}
                   className="plain w-full justify-start text-danger enabled:hover:bg-danger/10"
@@ -383,7 +459,7 @@ export function Containers({ page, navigate, state, compose = false }: Props) {
               </div>
             )}
             {row && (
-              <ContainerDetails
+              <ContainerDetails openPort={openPort}
                 row={row}
                 busy={busy || stale || !server}
                 focus={focus}
@@ -392,6 +468,7 @@ export function Containers({ page, navigate, state, compose = false }: Props) {
                 fail={fail}
               />
             )}
+            {links && !stale && <ResourceLinks row={row} {...links}/>}
           </aside>}
           <Splitter side={false} size={height} onResize={resize} />
         </div>
@@ -422,7 +499,11 @@ export function Containers({ page, navigate, state, compose = false }: Props) {
           <button disabled={busy || stale || !server || !selected.length} className="bg-danger text-canvas" onClick={applyBatch}>{verb} selected</button>
         </div>
       </dialog>
-      <ContainerDialog dialog={dialog} modal={modal} busy={busy} close={close}
+      <ContainerDialog settings={settings} events={events} namedVolumes={copyFrom?.runtime && links?.groups?.find(g=>
+        g.runtime===copyFrom.runtime?.label && g.data.server===copyFrom.runtime.server)?.data.references
+        ?.find(r=>r.id===copyFrom.id)?.mounts.flatMap(m=>m.kind==="volume" && m.name &&
+          !/[\r\n:]/.test(m.name+m.destination) ? [m.name+":"+m.destination+":ro"] : [])}
+        copyFrom={copyFrom} dialog={dialog} modal={modal} busy={busy} close={close}
         submit={submit} rows={rows} sources={sources} row={row} server={server} error={error} />
       </div>
   );

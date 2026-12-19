@@ -1,6 +1,7 @@
+import { useWorkspaces } from "../state/Workspaces";
 import { useRef } from "react";
 import { WorkspacePicker } from "./WorkspacePicker";
-import { demo, desktop, type Connection } from "../inventory";
+import { switchDemo, installed, demo, desktop, type Connection } from "../inventory";
 import type { Runtime } from "../domain/runtimes";
 
 type Props = {
@@ -14,6 +15,7 @@ type Props = {
 };
 
 export function Header({ server, busy, openCenter, sources = [], failures = [] }: Props) {
+  const {beforeLeave} = useWorkspaces();
   const settings = useRef<HTMLDialogElement>(null);
   const details = useRef<HTMLDialogElement>(null);
   return (
@@ -26,6 +28,10 @@ export function Header({ server, busy, openCenter, sources = [], failures = [] }
         <p className="mx-0 mb-1 text-sm">Active workspace</p>
       <WorkspacePicker />
       <p className="mx-0 mb-1 border-t border-line pt-4 text-sm">Runtime</p>
+      {installed && <button className="plain text-mint" onClick={async () => {
+        settings.current?.close();
+        if (!beforeLeave.current || await beforeLeave.current()) switchDemo(!demo);
+      }}>{demo ? "Exit simulated workspace" : "Try simulated workspace"}</button>}
       {desktop ? <>
         <button className="plain text-mint" onClick={() => details.current?.showModal()}>
           <img src="/icons/server.svg" alt="" />
@@ -47,7 +53,7 @@ export function Header({ server, busy, openCenter, sources = [], failures = [] }
             <button className="primary">Close</button>
           </form>
         </dialog>
-      </> : <a className="text-mint underline" href={demo ? "?" : "?demo=1"}>
+      </> : !installed && <a className="text-mint underline" href={demo ? "?" : "?demo=1"}>
         {demo ? "Exit demo" : "Open demo"}
       </a>}
       </dialog>

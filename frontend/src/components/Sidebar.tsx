@@ -10,6 +10,8 @@ type Destination = Exclude<Page, "Overview"> | "Compose";
 type Navigation = {
   counts: Partial<Record<Destination, number>>;
   compose: boolean;
+  collapsed: boolean;
+  toggleSidebar: () => void;
   projects: () => void;
   search: () => void;
   connected: boolean;
@@ -74,13 +76,19 @@ export function Sidebar({ page, navigate }: { page: Page; navigate: (page: Page)
         preview && <small className="side-preview">Preview</small>}
     </button>;
   }
-  return <nav className="stack-nav" aria-label="Main navigation">
-    <button className="plain workspace-link" aria-label="Workspace and runtimes" title={workspace + " · Workspace and runtimes"}
-      onClick={() => document.querySelector<HTMLDialogElement>("#stacklab-settings")?.showModal()}>
-      <span className="workspace-mark"><Icon name="stacks" size={21}/></span>
-      <span className="side-label"><small>Workspace</small><strong className="block truncate">{workspace}</strong></span>
-      <Icon name="switch" size={16}/>
-    </button>
+  const toggle = info?.collapsed ? "Expand sidebar" : "Collapse sidebar";
+  return <nav className="stack-nav" data-collapsed={!!info?.collapsed} aria-label="Main navigation">
+    <div className="side-top">
+      <button className="plain workspace-link" aria-label="Workspace and runtimes" title={workspace + " · Workspace and runtimes"}
+        onClick={() => document.querySelector<HTMLDialogElement>("#stacklab-settings")?.showModal()}>
+        <span className="workspace-mark"><Icon name="stacks" size={21}/></span>
+        <span className="side-label"><small>Workspace</small><strong className="block truncate">{workspace}</strong></span>
+      </button>
+      {info && <button className="plain side-toggle" aria-label={toggle} title={toggle}
+        aria-expanded={!info.collapsed} onClick={info.toggleSidebar}>
+        <Icon name={info.collapsed ? "expandSide" : "collapseSide"} size={18}/>
+      </button>}
+    </div>
     {info && <button className="side-search" onClick={info.search} title="Search containers (Ctrl+K)" aria-label="Search containers">
       <Icon name="search" size={16}/><span className="side-label">Find containers</span><kbd>Ctrl K</kbd>
     </button>}

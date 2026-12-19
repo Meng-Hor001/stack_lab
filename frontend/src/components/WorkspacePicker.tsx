@@ -42,7 +42,7 @@ export function WorkspacePicker() {
           </div>
           {desktop && <div className="mt-5 border-t border-edge pt-3">
             <h2>Local backup</h2>
-            <p className="mx-0 text-sm">Save workspace names and references on this computer. Recovery adds missing workspaces only.</p>
+            <p className="mx-0 text-sm">Save workspace names, API libraries and references on this computer. Recovery adds missing workspaces only.</p>
             <div className="flex gap-2">
               <button disabled={pending} onClick={() => void maintain("backup")}>Back up</button>
               <button disabled={pending} onClick={() => void maintain("restore")}>Recover missing</button>
@@ -58,7 +58,7 @@ export function WorkspacePicker() {
           mode === "rename" ? { kind: mode, id: current.id, name } : { kind: mode, id: current.id });
         if (ok) setMode("manage");
       }}>
-        {mode === "delete" ? <p className="mx-0 break-all">Delete “{current.name}” and its saved references? Docker resources will stay unchanged.</p> :
+        {mode === "delete" ? <p className="mx-0 break-all">Delete “{current.name}” including its API library, history, credentials and saved references? Docker resources will stay unchanged.</p> :
           <label className="mt-5 block">Workspace name
             <input autoFocus required name="name" maxLength={64} disabled={pending}
               defaultValue={mode === "rename" ? current.name : ""} className="mt-2 block w-full" />

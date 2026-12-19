@@ -32,7 +32,23 @@ pub async fn list_containers(app: AppHandle, engine: Engine) -> Reply<Snapshot> 
 }
 #[tauri::command]
 pub async fn create_container(app: AppHandle, engine: Engine, draft: Draft) -> Reply<String> {
-    work(move || app.state::<Session>().create(engine, &draft)).await
+    work(move || {
+        if !draft.binds.is_empty() {
+            draft.arguments()?;
+            let mounts = draft.binds.iter().map(|b| {
+                let access=if b.readonly {"read-only"} else {"READ AND WRITE"};
+                format!("{} → {} ({access})", b.name, b.destination)
+            }).collect::<Vec<_>>().join("\n");
+            let message = format!(
+                "Allow {} on {} to access these directories when started?\n{}\nThe container can read all accessible files and modify writable mounts.",
+                draft.name, engine.label(), mounts
+            );
+            if !confirm(&app, "Share host directories", message) {
+                return Err(CANCELLED.into());
+            }
+        }
+        app.state::<Session>().create(engine, &draft)
+    }).await
 }
 #[tauri::command]
 pub async fn change_container(
@@ -198,6 +214,66 @@ pub async fn resource_action(
                 return Err("Runtime changed. Refresh before continuing.".into());
             }
             client.resource_action(&action, |msg| confirm(&app, "StackLab", msg))
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn follow_logs(
+    app: AppHandle,
+    engine: Engine,
+    id: String,
+    server: String,
+    generation: String,
+) -> Reply<String> {
+    work(move || {
+        app.state::<Session>().access(engine, |docker| {
+            if !valid_id(&id)
+                || docker.server != server
+                || docker.connection.generation != generation
+            {
+                return Err(CONTAINER_GONE.into());
+            }
+            app.state::<crate::adapters::logs::Follow>()
+                .open(docker, &id)
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn read_logs(
+    app: AppHandle,
+    token: String,
+    close: bool,
+) -> Reply<crate::adapters::logs::Batch> {
+    work(move || {
+        app.state::<crate::adapters::logs::Follow>()
+            .read(&token, close)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn inventory_events(app: AppHandle, engine: Engine, since: u64) -> Reply<(u64, bool)> {
+    work(move || {
+        app.state::<Session>()
+            .reader(engine)?
+            .inventory_events(since)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn configure_container(
+    app: AppHandle,
+    engine: Engine,
+    edit: Edit,
+) -> Reply<serde_json::Value> {
+    work(move || {
+        app.state::<Session>().access(engine, |client| {
+            client.configure(&edit, |msg| confirm(&app, "Update container", msg))
         })
     })
     .await

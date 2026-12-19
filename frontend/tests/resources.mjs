@@ -99,3 +99,17 @@ test("desktop sends the resource action to the selected runtime and server exact
   await client.resourceAction("daemon",action);
   assert.deepEqual(calls,[["resource_action",{engine:"rootless",server:"daemon",action}]]);
 });
+
+test("bridge attachment candidates exclude members and stopped containers",async()=>{
+  const {entries}=await import("../src/domain/resources.ts");
+  const bridge={name:"qa",id:"network",scope:"local",driver:"bridge",builtin:false};
+  const ref=(id,state,networks={})=>({id,name:id,state,networks});
+  const data={networks:[bridge],references:[ref("one","running",{qa:{network_id:"network"}}),
+    ref("two","running"),ref("three","exited")]};
+  const row=entries(data,"Networks")[0];
+  assert.deepEqual(row.candidates,[{name:"two",id:"two"}]);
+  assert.equal(row.services[0].id,"one");
+  assert.equal(entries({...data,references:null},"Networks")[0].candidates,undefined);
+  for (const changes of [{builtin:true},{scope:"swarm"},{driver:"host"}])
+    assert.equal(entries({...data,networks:[{...bridge,...changes}]},"Networks")[0].candidates,undefined);
+});

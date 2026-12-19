@@ -5,6 +5,8 @@ import { batchTargets, removable } from "../domain/containers";
 import { Icon } from "./Icon";
 import { Status } from "./Status";
 
+type RowAction = Action | "resume";
+
 type Props = {
   visible: Container[];
   row: Container | undefined;
@@ -15,10 +17,11 @@ type Props = {
   check?: (keys: string[], enabled: boolean) => void;
   workspace?: { pins: Set<string>; pending: boolean; toggle: (id: string) => void };
   select: (id: string) => void;
-  action?: (id: string, verb: Action) => void;
+  action?: (id: string, verb: RowAction) => void;
 };
 
-const icons: Record<Action, string> = {
+const icons: Record<RowAction, string> = {
+  resume: "M5 3L16 10L5 17Z",
   start: "M5 3L16 10L5 17Z",
   stop: "M4 4H16V16H4Z",
   restart: "M3 9a7 7 0 1 1 2 6M3 3v6h6",
@@ -120,7 +123,7 @@ export function ContainerTable({ visible, row, busy, select, workspace, action, 
           const id = rowKey(r);
           const ports = r.ports.map(p => p.host + ":" + p.target.split("/")[0]).join(", ");
           const active = r.state === "running";
-          const actions: Action[] = [active ? "stop" : "start", "restart", "remove"];
+          const actions: RowAction[] = [r.state === "paused" ? "resume" : active ? "stop" : "start", "restart", "remove"];
           return <div key={id} ref={r === row ? selectedRow : undefined} data-selected={r === row} className="inventory-row flex items-center border-b border-line">
             {check && <label className="row-check"><input type="checkbox" className="sl-check"
               aria-label={"Select " + r.name}
@@ -149,6 +152,7 @@ export function ContainerTable({ visible, row, busy, select, workspace, action, 
                 {workspace.pins.has(r.id) ? "Remove" : "+ Add"}
               </button> : actions.map(verb => {
                 const enabled = verb === "remove" ? removable(r)
+                  : verb === "resume" ? r.state === "paused"
                   : verb === "start" ? ["created","exited"].includes(r.state) : active;
                 const title = label(verb) + " " + r.name;
                 return <button key={verb} data-action={verb} className="plain w-8 px-0!"

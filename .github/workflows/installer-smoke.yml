@@ -1,0 +1,116 @@
+name: Installer smoke checks
+on:
+  workflow_call:
+    inputs:
+      published:
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  installer:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+          persist-credentials: false
+        env:
+          GIT_DEFAULT_HASH: sha256
+      - name: Check revision and determine release
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          echo "TAG=v$(node -p 'require("./package.json").version')" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@v4
+        if: ${{ !inputs.published }}
+        with:
+          path: downloads
+          pattern: StackLab-*
+      - name: Download all five public installers and verify checksums
+        if: inputs.published
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D downloads
+          cd downloads
+          python3 - <<'PY'
+          import hashlib, pathlib
+          sums = pathlib.Path('SHA256SUMS').read_text().splitlines()
+          files = {p.name for p in pathlib.Path('.').iterdir() if p.name != 'SHA256SUMS'}
+          if len(files) != 5 or len(sums) != 5:
+              raise SystemExit("Expected exactly five installers")
+          for line in sums:
+              expected, name = line.split('  ', 1)
+              files.remove(name)
+              digest = hashlib.sha256()
+              with open(name, 'rb') as f:
+                  for data in iter(lambda: f.read(1024*1024), b''):
+                      digest.update(data)
+              if digest.hexdigest() != expected:
+                  raise SystemExit("Checksum failed for " + name)
+              print("Verified", name)
+          PY
+      - name: Exercise packaged Linux applications in isolated profiles
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y webkit2gtk-driver libwebkit2gtk-4.1-0 libayatana-appindicator3-1 xvfb xauth libarchive-tools
+          dpkg-deb -x "$(find downloads -name '*.deb' -print -quit)" deb
+          mkdir arch
+          bsdtar -xf "$(find downloads -name '*.pkg.tar.zst' -print -quit)" -C arch
+          image=$(find downloads -name '*.AppImage' -print -quit)
+          chmod +x "$image"
+          "$image" --appimage-extract >/dev/null
+          for binary in deb/usr/bin/stacklab arch/usr/bin/stacklab squashfs-root/AppRun; do
+            test -x "$binary"
+            echo "Checking $binary"
+            STACKLAB_TEST_BINARY="$PWD/$binary" dbus-run-session -- xvfb-run -a -s "-screen 0 1600x1000x24" python3 scripts/check-container-dialogs.py
+          done
+      - name: Mount DMG, verify universal app and launch
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          dmg=$(find downloads -name '*.dmg' -print -quit)
+          hdiutil verify "$dmg"
+          mount="$RUNNER_TEMP/stacklab-dmg"
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$dmg"
+          trap 'hdiutil detach "$mount"' EXIT
+          app="$mount/StackLab.app"
+          codesign --verify --deep --strict "$app"
+          bin="$app/Contents/MacOS/stacklab"
+          lipo "$bin" -verify_arch arm64 x86_64
+          "$bin" &
+          pid=$!
+          sleep 10
+          kill -0 "$pid"
+          kill "$pid"
+          wait "$pid" || true
+          echo "DMG app launched and remained running"
+      - name: Install, launch and uninstall NSIS package
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem downloads -Recurse -Filter *.exe | Select-Object -First 1
+          $dir = Join-Path $env:RUNNER_TEMP 'StackLabSmoke'
+          $install = Start-Process $installer.FullName -ArgumentList "/S /D=$dir" -Wait -PassThru
+          if ($install.ExitCode -ne 0) { throw "Installation failed" }
+          $binary = Join-Path $dir 'stacklab.exe'
+          $app = Start-Process $binary -PassThru
+          Start-Sleep -Seconds 10
+          if ($app.HasExited) { throw "App closed during startup" }
+          Stop-Process -Id $app.Id
+          $app.WaitForExit()
+          $remove = Start-Process (Join-Path $dir 'uninstall.exe') -ArgumentList '/S' -PassThru -Wait
+          if ($remove.ExitCode -ne 0 -or (Test-Path $binary)) { throw "Uninstall failed" }
+          Write-Output "NSIS installed, launched and uninstalled"

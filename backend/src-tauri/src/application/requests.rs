@@ -8,8 +8,9 @@ use std::sync::{
 };
 
 #[derive(Default)]
-pub struct Pending(Mutex<Option<(String, Arc<AtomicBool>)>>);
+pub struct Pending(Mutex<std::collections::HashMap<String, Arc<AtomicBool>>>);
 pub struct Ticket {
+    id: String,
     pending: Arc<Pending>,
     flag: Arc<AtomicBool>,
 }
@@ -19,23 +20,22 @@ impl Pending {
             return Err("Invalid request ID.".into());
         }
         let mut active = self.0.lock().map_err(|_| BUSY)?;
-        if active.is_some() {
-            return Err("Another request is still finishing.".into());
+        if active.len() >= 4 || active.contains_key(id) {
+            return Err("Request already pending or four requests in progress.".into());
         }
         let flag = Arc::new(AtomicBool::new(false));
-        *active = Some((id.into(), flag.clone()));
+        active.insert(id.into(), flag.clone());
         Ok(Ticket {
+            id: id.into(),
             pending: self.clone(),
             flag,
         })
     }
     pub fn cancel(&self, id: &str) -> bool {
         if let Ok(active) = self.0.lock() {
-            if let Some((key, flag)) = &*active {
-                if key == id {
-                    flag.store(true, Ordering::Release);
-                    return true;
-                }
+            if let Some(flag) = active.get(id) {
+                flag.store(true, Ordering::Release);
+                return true;
             }
         }
         false
@@ -44,7 +44,7 @@ impl Pending {
 impl Drop for Ticket {
     fn drop(&mut self) {
         if let Ok(mut active) = self.pending.0.lock() {
-            *active = None;
+            active.remove(&self.id);
         }
     }
 }
@@ -77,6 +77,10 @@ mod tests {
         let id = uuid::Uuid::new_v4().to_string();
         let ticket = pending.start(&id).unwrap();
         assert!(pending.start(&id).is_err());
+        let others: Vec<_> = (0..3)
+            .map(|_| pending.start(&uuid::Uuid::new_v4().to_string()).unwrap())
+            .collect();
+        assert!(pending.start(&uuid::Uuid::new_v4().to_string()).is_err());
         assert!(!pending.cancel("other"));
         assert!(pending.cancel(&id));
         let draft=serde_json::from_value(serde_json::json!({"id":id,"url":"http://localhost","method":"GET","params":[],"headers":[],"body":"","format":"none"})).unwrap();
@@ -86,6 +90,7 @@ mod tests {
             |_, _| panic!("cancelled request reached transport"),
         );
         assert_eq!(result.err().as_deref(), Some(CANCELLED));
+        assert!(others.iter().all(|t| !t.flag.load(Ordering::Acquire)));
         drop(ticket);
         assert!(pending.start(&id).is_ok());
     }

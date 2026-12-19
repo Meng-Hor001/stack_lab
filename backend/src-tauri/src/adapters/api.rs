@@ -1,9 +1,13 @@
 // Only Rust chooses API paths. No generic HTTP or socket command is exposed to the UI.
-use super::{engine::Engine, execute, Docker, LIMIT};
+use super::{engine::Engine, Docker};
+#[cfg(unix)]
+use super::{execute, LIMIT};
 use crate::domain::{valid_id, Container, Port, Result};
 use serde::Deserialize;
 use serde_json::Value;
-use std::{io::ErrorKind, path::Path, process::Command, time::Duration};
+use std::time::Duration;
+#[cfg(unix)]
+use std::{io::ErrorKind, path::Path, process::Command};
 
 #[derive(Deserialize)]
 struct Info {
@@ -20,15 +24,15 @@ use crate::domain::engine::Connection;
 #[cfg(unix)]
 use std::os::unix::fs::FileTypeExt;
 #[cfg(windows)]
-fn get(socket: &str, path: &str) -> Result<String> {
+pub(super) fn get(socket: &str, path: &str) -> Result<String> {
     let mut cmd = super::desktop_cli(socket);
     cmd.args(["system", "dial-stdio"]);
     let request = format!("GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
-    let raw=super::execute_input(cmd,false,Duration::from_secs(8),Some(request)).map_err(|_|"Cannot connect to Docker Desktop. Start Docker Desktop and check that its Docker CLI is installed.")?;
-    super::http::body(&raw)
+    let raw=super::execute_bytes(cmd,false,Duration::from_secs(8),Some(request)).map_err(|_|"Cannot connect to Docker Desktop. Start Docker Desktop and check that its Docker CLI is installed.")?;
+    super::http::body(path, &raw)
 }
 #[cfg(unix)]
-fn get(socket: &str, path: &str) -> Result<String> {
+pub(super) fn get(socket: &str, path: &str) -> Result<String> {
     let file = socket
         .strip_prefix("unix://")
         .ok_or("Local socket required.")?;
@@ -203,7 +207,11 @@ fn inspect_row(id: &str, raw: &str) -> Result<Container> {
             .to_owned()
     };
     let name = text("/Name").trim_start_matches('/').to_owned();
-    let state = text("/State/Status");
+    let state = if v["State"]["Paused"] == true {
+        "paused".to_string()
+    } else {
+        text("/State/Status")
+    };
     if name.is_empty() || state.is_empty() {
         return Err("Incomplete Docker inspection.".into());
     }
@@ -248,6 +256,7 @@ fn inspect_row(id: &str, raw: &str) -> Result<Container> {
         created: text("/Created"),
         started: text("/State/StartedAt"),
         finished: text("/State/FinishedAt"),
+        limits: crate::domain::Limits::observed(&v["HostConfig"]),
         restarts: v["RestartCount"].as_u64().unwrap_or_default(),
         health: v["State"]["Health"]["Status"]
             .as_str()
@@ -277,6 +286,8 @@ impl Docker {
             engine,
             server: data.id,
             connection: Connection {
+                affinity_unavailable: false,
+                generation: uuid::Uuid::new_v4().to_string(),
                 socket: socket.clone(),
                 version: data.version,
             },
@@ -321,6 +332,8 @@ impl Docker {
             server: data.id,
             engine,
             connection: Connection {
+                affinity_unavailable: false,
+                generation: uuid::Uuid::new_v4().to_string(),
                 socket: resolved.display().to_string(),
                 version: data.version,
             },
@@ -455,6 +468,32 @@ mod tests {
     }
 
     #[test]
+    fn refresh_reads_pause_health_and_updated_limits() {
+        let id = "a".repeat(64);
+        let mut raw = json!({"Id":id,"Name":"/worker","State":{"Status":"running","Paused":true,
+            "Health":{"Status":"unhealthy","Log":[{"Output":"private output"}]}},
+            "HostConfig":{"Memory":100663296,"MemorySwap":167772160,"PidsLimit":48,"CpusetCpus":"2"}});
+        let paused = inspect_row(&id, &raw.to_string()).unwrap();
+        assert_eq!(paused.state, "paused");
+        assert_eq!(paused.health, "unhealthy");
+        assert_eq!(paused.limits.memory, Some(96));
+        assert_eq!(paused.limits.swap, Some(160));
+        assert_eq!(paused.limits.pids, Some(48));
+        assert_eq!(paused.limits.affinity.as_deref(), Some("2"));
+        assert!(!serde_json::to_string(&paused)
+            .unwrap()
+            .contains("private output"));
+        raw["State"]["Paused"] = json!(false);
+        raw["State"]["Health"]["Status"] = json!("healthy");
+        raw["Name"] = json!("/renamed");
+        let resumed = inspect_row(&id, &raw.to_string()).unwrap();
+        assert_eq!(resumed.id, paused.id);
+        assert_eq!(resumed.name, "renamed");
+        assert_eq!(resumed.state, "running");
+        assert_eq!(resumed.health, "healthy");
+    }
+
+    #[test]
     fn network_names_are_exact_and_incomplete_scans_are_unknown() {
         assert_eq!(
             parse_network_names(
@@ -471,4 +510,56 @@ mod tests {
     fn local_tags_only() {
         assert_eq!(tags(r#"[{"RepoTags":null},{"RepoTags":["<none>:<none>","localhost:5000/app","app:dev","app:dev"]}]"#).unwrap(),["app:dev"]);
     }
+}
+
+// Query a closed interval on the pinned socket. Event payloads (including labels)
+// stay in Rust. Only an invalidation signal and the next cursor cross IPC.
+impl Docker {
+    pub fn inventory_events(&self, since: u64) -> Result<(u64, bool)> {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(|_| "Clock unavailable.")?
+            .as_secs();
+        if since > now || now - since > 60 {
+            return Ok((now, true));
+        }
+        let path = format!("/events?since={since}&until={now}");
+        let body = get(&self.socket, &path)?;
+        self.verify()?;
+        Ok((now, inventory_changed(&body)))
+    }
+}
+
+fn inventory_changed(body: &str) -> bool {
+    body.lines().filter(|line| !line.is_empty()).any(|line| {
+        let Ok(event) = serde_json::from_str::<Value>(line) else {
+            return true;
+        };
+        match event["Type"].as_str() {
+            Some("container") => !event["Action"].as_str().is_some_and(|action| {
+                action.starts_with("exec_")
+                    || matches!(
+                        action,
+                        "attach" | "detach" | "resize" | "top" | "export" | "logs"
+                    )
+            }),
+            Some("network" | "image" | "volume") | None => true,
+            _ => false,
+        }
+    })
+}
+
+#[test]
+fn events_invalidate_inventory_without_terminal_noise() {
+    assert!(!inventory_changed(""));
+    assert!(!inventory_changed(
+        r#"{"Type":"container","Action":"exec_start: bash"}"#
+    ));
+    assert!(inventory_changed(
+        r#"{"Type":"container","Action":"restart"}"#
+    ));
+    assert!(inventory_changed(
+        r#"{"Type":"network","Action":"connect"}"#
+    ));
+    assert!(inventory_changed("incomplete"));
 }

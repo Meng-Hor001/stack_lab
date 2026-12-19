@@ -7,7 +7,25 @@ pub const LIMIT: usize = 1024 * 1024;
 pub const HEADER_LIMIT: usize = 65536;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct Link {
+    pub engine: super::engine::Engine,
+    pub server: String,
+    pub generation: String,
+    pub container: String,
+    pub port: super::Port,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CredentialRef {
+    pub workspace: String,
+    pub id: String,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Draft {
+    pub credential: Option<CredentialRef>,
+    pub link: Option<Link>,
     pub id: String,
     pub method: String,
     pub url: String,
@@ -17,10 +35,10 @@ pub struct Draft {
     pub body: String,
     pub auth: Option<Auth>,
 }
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Auth {
-    origin: String,
+    pub origin: String,
     kind: String,
     name: String,
     secret: String,
@@ -35,6 +53,8 @@ pub struct Request {
 }
 #[derive(Serialize)]
 pub struct Response {
+    pub start: u64,
+    pub end: u64,
     pub url: String,
     pub status: u16,
     pub ms: u128,
@@ -241,6 +261,8 @@ mod tests {
     use super::*;
     fn draft() -> Draft {
         Draft {
+            credential: None,
+            link: None,
             id: uuid::Uuid::new_v4().to_string(),
             method: "POST".into(),
             url: "http://127.0.0.1:18080/orders?tag=old%20value".into(),

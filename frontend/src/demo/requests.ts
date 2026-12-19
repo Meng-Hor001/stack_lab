@@ -24,14 +24,28 @@ export function demoRequest(row: Container, method: string, url: string) {
 }
 
 
+const schema = {
+  openapi: "3.1.0", info: { title: "Orders", version: "1" },
+  paths: {
+    "/orders/{id}": { get: {
+      parameters: [{ name: "id", in: "path", required: true, schema: { type: "integer" } }],
+      responses: { "200": { description: "Order" }, "404": { description: "Missing order" } },
+    } },
+    "/health": { get: { responses: { "200": { description: "Healthy" } } } },
+  },
+};
+
 export function simulateHttp(draft: Draft, rows: Container[]): Reply {
   const url = new URL(draft.url);
   for (const [name, value] of draft.params) url.searchParams.append(name, value);
   const row = rows.find(r => r.state === "running" && r.ports.some(p =>
     p.target.endsWith("/tcp") && url.origin === "http://127.0.0.1:" + p.host));
   if (!row) throw Error("No running demo service at this address.");
-  const ok = fixtureService(row) && url.pathname === "/health" && ["GET", "HEAD"].includes(draft.method);
-  const body = draft.method === "HEAD" ? "" : JSON.stringify(ok ? { status: "ok" } : { error: "Not found" });
+  const data = url.pathname === "/openapi.json" ? schema :
+    url.pathname === "/orders/1" ? { id: 1, status: "confirmed" } :
+    url.pathname === "/health" ? { status: "ok" } : null;
+  const ok = fixtureService(row) && data && ["GET", "HEAD"].includes(draft.method);
+  const body = draft.method === "HEAD" ? "" : JSON.stringify(ok ? data : { error: "Not found" });
   return { status: ok ? 200 : 404, url: url.href, body, ms: 8, headers: [["Content-Type", "application/json"]],
     bytes: new TextEncoder().encode(body).length, truncated: false, binary: false };
 }

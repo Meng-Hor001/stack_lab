@@ -1,0 +1,181 @@
+import type { Operation } from "./openapi.ts";
+import type { Target } from "./serviceLink.ts";
+import { methods, originOf, prepare, type Draft, type Pair } from "./requests.ts";
+
+export type Named = { id:string; name:string };
+export type Group = Named & { parent:string };
+export type Switches = { disabledParams?:number[]; disabledHeaders?:number[] };
+export type Template = Omit<Draft,"id"|"link"|"auth"|"format"> & Switches & {
+  target?:Target;
+  format:Draft["format"] | "form"; form?:Pair[]; disabledForm?:number[];
+};
+export type Saved = Named & Template & { group:string };
+export type Variable = { key:string; value:string; secret:boolean };
+export type Environment = Named & { variables:Variable[] };
+export type SavedOperation = {origin:string; operation:Operation; target?:Target; imported:number; digest:string};
+export type Library = { specs?:SavedOperation[]; groups:Group[]; requests:Saved[]; environments:Environment[]; active:string };
+export const emptyLibrary = (): Library => ({groups:[],requests:[],environments:[],active:""});
+export const limit = 4 * 1024 * 1024;
+
+function check(value:unknown, message = "Invalid StackLab collection data."): asserts value {
+  if (!value) throw Error(message);
+}
+function validName(name:string) {
+  check(typeof name === "string" && name.trim() && name.length <= 80 && !/[\x00-\x1f]/.test(name),
+    "Enter a name of up to 80 characters.");
+}
+function validPairs(pairs:Pair[], max:number) {
+  check(Array.isArray(pairs) && pairs.length <= max && pairs.every(p =>
+    Array.isArray(p) && p.length === 2 && p.every(v => typeof v === "string" && v.length <= 8192)));
+}
+export function validate(lib:Library) {
+  check(lib && Array.isArray(lib.groups) && Array.isArray(lib.requests) && Array.isArray(lib.environments));
+  if (lib.specs !== undefined) {
+    check(Array.isArray(lib.specs) && lib.specs.length <= 500,"Save up to 500 operations per workspace.");
+    for (const s of lib.specs) check(s && s.origin && originOf(s.origin)===s.origin &&
+      methods.includes(s.operation.method) && typeof s.operation.path==="string" &&
+      Array.isArray(s.operation.names) && s.operation.names.length<=16 && Number.isFinite(s.imported));
+  }
+  const ids = new Set<string>();
+  const names = new Set<string>();
+  function named(item:Named, scope:string) {
+    check(item && typeof item.id === "string" && /^[\w-]{1,80}$/.test(item.id) && !ids.has(item.id));
+    ids.add(item.id);
+    validName(item.name);
+    const key = scope + "/" + item.name.trim().toLowerCase();
+    check(!names.has(key),"That name is already in use here.");
+    names.add(key);
+  }
+  const roots = new Set(lib.groups.filter(g => g?.parent === "").map(g => g.id));
+  const groups = new Set<string>();
+  for (const g of lib.groups) {
+    check(g && (g.parent === "" || roots.has(g.parent)), "Choose a collection.");
+    named(g,"group/"+g.parent);
+    groups.add(g.id);
+  }
+  for (const r of lib.requests) {
+    check(r && groups.has(r.group), "Choose a collection or folder.");
+    named(r,"request/"+r.group);
+    check(methods.includes(r.method) && typeof r.url === "string" && typeof r.body === "string" &&
+      ["json","none","raw","form"].includes(r.format) && !("auth" in r));
+    if (r.target !== undefined) {
+      const t = r.target;
+      check(t && ["local","native","stacklab","rootless"].includes(t.engine) &&
+        [t.server,t.container,t.port?.host,t.port?.target,t.port?.ip].every(v => typeof v === "string" && v.length));
+    }
+    validPairs(r.headers,64);
+    validPairs(r.params,100);
+    if (r.format === "form") validPairs(r.form ?? [],100);
+    else check(r.form === undefined && r.disabledForm === undefined);
+    for (const [indices,rows] of [[r.disabledParams,r.params],[r.disabledHeaders,r.headers],[r.disabledForm,r.form ?? []]] as const) {
+      check(indices === undefined || (Array.isArray(indices) && new Set(indices).size === indices.length &&
+        indices.every(i => Number.isInteger(i) && i >= 0 && i < rows.length)));
+    }
+    check(!r.headers.some(([key]) => /^(authorization|proxy-authorization|cookie|x-api-key|api-key|apikey|x-auth-token|x-access-token)$/i.test(key.trim().replaceAll("_","-"))),
+      "Remove credential headers and use the Auth tab.");
+    check(!/^[a-z]+:\/\/[^/?#]*@/i.test(r.url), "Remove credentials from the URL.");
+  }
+  for (const env of lib.environments) {
+    named(env,"environment");
+    check(Array.isArray(env.variables));
+    const keys = new Set<string>();
+    for (const v of env.variables) {
+      check(v && typeof v.key === "string" && /^[a-zA-Z_][\w.-]*$/.test(v.key) && !keys.has(v.key),
+        "Use unique variable names starting with a letter or underscore.");
+      check(typeof v.secret === "boolean" && typeof v.value === "string");
+      keys.add(v.key);
+    }
+  }
+  check(lib.active === "" || lib.environments.some(e => e.id === lib.active));
+  return lib;
+}
+
+export function serialize(lib:Library) {
+  validate(lib);
+  const environments = lib.environments.map(e => ({...e,variables:e.variables.map(v => v.secret ? {...v,value:""} : v)}));
+  const data = JSON.stringify({...lib,environments});
+  check(new TextEncoder().encode(data).length <= limit,"The API library exceeds 4 MiB.");
+  return data;
+}
+
+export function exportData(lib:Library, root:string) {
+  const groups = lib.groups.filter(g => g.id === root || g.parent === root);
+  const requests = lib.requests.filter(r => groups.some(g => g.id === r.group)).map(({target, ...portable}) => portable);
+  return JSON.stringify({version:requests.some(r => r.format === "form" || r.disabledParams?.length || r.disabledHeaders?.length) ? 2 : 1,groups,requests});
+}
+
+export function importData(data:string): Pick<Library,"groups"|"requests"> {
+  check(new TextEncoder().encode(data).length <= limit,"Choose a file up to 4 MiB.");
+  const parsed = JSON.parse(data);
+  check(parsed?.version === 1 || parsed?.version === 2, "Choose a StackLab collection JSON file.");
+  const {groups,requests} = validate({...emptyLibrary(),groups:parsed.groups,requests:parsed.requests});
+  check(groups.filter(g => !g.parent).length === 1,"Import one collection at a time.");
+  const ids = new Map(groups.map(g => [g.id,crypto.randomUUID()]));
+  return {
+    groups:groups.map(g => ({name:g.name,id:ids.get(g.id)!,parent:ids.get(g.parent) ?? ""})),
+    requests:requests.map(({name,group,url,method,params,headers,format,body,disabledParams,disabledHeaders,form,disabledForm}) =>
+      ({id:crypto.randomUUID(),name,group:ids.get(group)!,url,method,params,headers,format,body,disabledParams,disabledHeaders,form,disabledForm})),
+  };
+}
+
+export function interpolate(text:string, env?:Environment, auth = false) {
+  return text.replace(/\{\{\s*([\w.-]+)\s*\}\}/g, (_,key:string) => {
+    const v = env?.variables.find(v => v.key === key);
+    check(v && (!v.secret || v.value), "Set " + key + " in the active environment.");
+    check(auth || !v.secret, "Use secret variables only in Auth.");
+    return v.value;
+  });
+}
+export function destination(url:string, env?:Environment) {
+  try { return originOf(interpolate(url,env)); } catch { return ""; }
+}
+export function included(rows:Pair[], disabled:number[] = []) {
+  return rows.filter(([k,v],i) => (k || v) && !disabled.includes(i));
+}
+
+// Empty editing rows are not part of a saved request. Remap switches after removing them.
+export function templateOf(d:Template):Template {
+  function clean(rows:Pair[], skipped:number[] = []) {
+    const result:Pair[] = [], disabled:number[] = [];
+    rows.forEach(([key,value],i) => {
+      if (!key && !value) return;
+      if (skipped.includes(i)) disabled.push(result.length);
+      result.push([key,value]);
+    });
+    return {rows:result,disabled:disabled.length ? disabled : undefined};
+  }
+  const params = clean(d.params,d.disabledParams);
+  const headers = clean(d.headers,d.disabledHeaders);
+  const form = d.format === "form" ? clean(d.form ?? [],d.disabledForm) : undefined;
+  return {target:d.target,method:d.method,url:d.url,format:d.format,body:d.format === "none" || form ? "" : d.body,
+    form:form?.rows,disabledForm:form?.disabled,
+    params:params.rows,headers:headers.rows,disabledParams:params.disabled,disabledHeaders:headers.disabled};
+}
+
+export function resolveRequest(d:Template & Pick<Draft,"id"|"auth">, env?:Environment) {
+  const value = (s:string) => interpolate(s,env);
+  const pairs = (list:Pair[]) => list.map(([k,v]):Pair => [value(k),value(v)]);
+  const url = value(d.url);
+  const headers = pairs(included(d.headers,d.disabledHeaders));
+  let body = "";
+  if (d.format === "form") {
+    const fields = pairs(included(d.form ?? [],d.disabledForm));
+    check(fields.every(([key]) => key.trim()), "Each form field needs a name.");
+    body = new URLSearchParams(fields).toString();
+    const contentType = headers.find(([key]) => key.trim().toLowerCase() === "content-type");
+    const mime = "application/x-www-form-urlencoded";
+    if (!contentType) headers.push(["Content-Type",mime]);
+    else check(contentType[1].split(";")[0].trim().toLowerCase() === mime,
+      "Remove the conflicting Content-Type header to send a URL-encoded form.");
+  } else if (d.format !== "none") body = value(d.body);
+  return prepare({id:d.id,method:d.method,format:d.format === "form" ? "raw" : d.format,url,
+    params:pairs(included(d.params,d.disabledParams)),headers,body,
+    auth:d.auth && {...d.auth,name:value(d.auth.name),secret:interpolate(d.auth.secret,env,true)}});
+}
+
+export function newCollectionRequest(lib:Library, group:string):Saved {
+  const names = new Set(lib.requests.filter(r => r.group === group).map(r => r.name.trim().toLowerCase()));
+  let name = "New Request";
+  for (let n = 2; names.has(name.toLowerCase()); n++) name = "New Request " + n;
+  return {id:crypto.randomUUID(),group,name,method:"GET",url:"",params:[],headers:[],format:"none",body:""};
+}

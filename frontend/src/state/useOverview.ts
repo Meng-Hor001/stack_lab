@@ -37,6 +37,7 @@ import type { Runtime } from "../domain/runtimes";
 import type { Resources } from "../domain/resources";
 
 export type ResourceSnapshot = {
+  refreshing?: boolean;
   groups: {runtime: string; data: Resources}[];
   failed: string[];
 };
@@ -60,9 +61,12 @@ export function useResourceSummary(sources?: Runtime[]) {
     });
     return () => { active = false; };
   }, [sources]);
-  if (!summary || summary.sources !== sources) return;
+  if (!summary || !sources || summary.sources.length!==sources.length ||
+      summary.sources.some((previous,i)=>previous.server!==sources[i].server ||
+        previous.engine!==sources[i].engine || previous.connection?.generation!==sources[i].connection?.generation)) return;
   return {
     ...summary,
+    refreshing:summary.sources!==sources,
     data: summary.groups.length ? summary.groups.map(g => g.data) : undefined,
     issue: summary.failed.length ? "Unavailable · " + summary.failed.join(", ") : undefined,
   };

@@ -2,7 +2,7 @@
 identifier = "desktop-commands"
 description = "Local StackLab desktop operations"
 commands.allow = [
-  "check_update", "about_system", "open_stacklab_project", "host_metrics", "list_containers", "resource_inventory", "resource_action", "recent_logs", "local_terminal_open", "terminal_open", "terminal_control", "container_tool", "container_stats", "health",
-  "create_container", "change_container", "manage_stacklab", "engine_report",
-  "engine_doctor", "install_runtime", "workspace", "send_request", "cancel_request"
+  "check_update", "about_system", "open_stacklab_project", "host_metrics", "list_containers", "inventory_events", "resource_inventory", "resource_action", "recent_logs", "follow_logs", "read_logs", "request_logs", "local_terminal_open", "terminal_open", "terminal_control", "container_tool", "container_stats", "health",
+  "create_container", "configure_container", "change_container", "manage_stacklab", "engine_report",
+  "engine_doctor", "install_runtime", "workspace", "api_library", "request_history", "api_credentials", "export_collection", "send_request", "cancel_request"
 ]

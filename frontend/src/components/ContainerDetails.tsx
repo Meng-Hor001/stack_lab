@@ -1,5 +1,5 @@
 import { ContainerTools } from "./ContainerTools";
-import type { Action, Container } from "../inventory";
+import { healthPort, type Action, type Container } from "../inventory";
 import { Icon } from "./Icon";
 import { Status } from "./Status";
 
@@ -7,7 +7,8 @@ type Props = {
   row: Container;
   busy: boolean;
   focus: () => void;
-  show: (action: Action) => void;
+  openPort?: (port:string) => void;
+  show: (action: Action | "resume") => void;
   tell: (message: string) => void;
   fail: (message: string) => void;
 };
@@ -18,7 +19,7 @@ function Timestamp({ value }: {value: string}) {
     date.toLocaleString(undefined, {dateStyle:"medium", timeStyle:"short"})}</time>;
 }
 
-export function ContainerDetails({ row, busy, focus, show, tell, fail }: Props) {
+export function ContainerDetails({ row, busy, focus, show, tell, fail, openPort }: Props) {
   const active = row.state === "running";
   async function copy(value: string, label: string) {
     try { await navigator.clipboard.writeText(value); tell(label + " copied."); }
@@ -55,6 +56,12 @@ export function ContainerDetails({ row, busy, focus, show, tell, fail }: Props) 
       </dd>
       <dt>Created</dt><dd><Timestamp value={row.created}/></dd>
       {row.started && !row.started.startsWith("0001") && <><dt>Last start</dt><dd><Timestamp value={row.started}/></dd></>}
+      <dt>CPU limit</dt><dd>{row.limits?.cpu ? row.limits.cpu / 1000 + " cores" : "Unlimited"}</dd>
+      <dt>Memory limit</dt><dd>{row.limits?.memory ? row.limits.memory + " MiB" : "Unlimited"}</dd>
+      <dt>CPU affinity</dt><dd>{row.limits?.affinity??"All available"}</dd>
+      <dt>PID limit</dt><dd>{row.limits?.pids??"Engine default"}</dd>
+      <dt>RAM + swap</dt><dd>{row.limits?.swap ? row.limits.swap+" MiB":"Engine default"}</dd>
+      <dt>Restart policy</dt><dd>{row.limits?.restart ?? "no"}</dd>
       {row.restarts != null && <><dt>Restarts</dt><dd>{row.restarts}</dd></>}
     </dl>
     <h3>Network and storage</h3>
@@ -68,14 +75,18 @@ export function ContainerDetails({ row, busy, focus, show, tell, fail }: Props) 
       <img alt="to" src="/icons/arrow.svg"/>
       <div><small>Container</small><code>{p.target}</code></div>
       <span>Bound to {p.ip || "all interfaces"}</span>
+      {active && healthPort(p) && openPort && <button className="plain port-request" disabled={busy}
+        aria-label={"Open port " + p.host + " in API client"} onClick={() => openPort(p.host)}>
+        <Icon name="api" size={16}/>Open in API client
+      </button>}
     </div>)}
     {!row.ports.length && <p>No published ports</p>}
     <div className="detail-lifecycle">
       {active && <button disabled={busy} onClick={() => show("restart")}><Icon name="refresh" size={15}/>Restart</button>}
-      <button disabled={busy || (!active && !["created","exited"].includes(row.state))}
+      {row.state==="paused" ? <button className="primary" disabled={busy} onClick={()=>show("resume")}>Resume</button> : <button disabled={busy || (!active && !["created","exited"].includes(row.state))}
         className={active ? "text-danger" : "primary"} onClick={() => show(active ? "stop" : "start")}>
         {active ? "Stop" : "Start"}
-      </button>
+      </button>}
     </div>
   </div>;
 }
