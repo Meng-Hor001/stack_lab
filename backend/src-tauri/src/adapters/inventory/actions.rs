@@ -573,6 +573,19 @@ fn live_management() -> Result<()> {
         if docker.inspect(&[&copy])?[0].state != "created" {
             return Err("Duplicate must stay stopped.".into());
         }
+        let before = docker.inspect(&[&original])?.remove(0);
+        eprintln!("Checking restart and metrics");
+        let before_metrics = serde_json::to_value(docker.sample(&original)?).unwrap();
+        run(socket, &["restart", "--", &original])?;
+        let after = docker.inspect(&[&original])?.remove(0);
+        if before.started == after.started {
+            return Err("Restart did not change start time.".into());
+        }
+        let after_metrics = serde_json::to_value(docker.sample(&original)?).unwrap();
+        if before_metrics["started"] != before.started || after_metrics["started"] != after.started
+        {
+            return Err("Metrics did not follow restart.".into());
+        }
         perform(CreateNetwork { name: name.clone() })?;
         network = docker
             .inventory()?
@@ -591,19 +604,6 @@ fn live_management() -> Result<()> {
             name: name.clone(),
             container: original.clone(),
         })?;
-        let before = docker.inspect(&[&original])?.remove(0);
-        eprintln!("Checking restart and metrics");
-        let before_metrics = serde_json::to_value(docker.sample(&original)?).unwrap();
-        run(socket, &["restart", "--", &original])?;
-        let after = docker.inspect(&[&original])?.remove(0);
-        if before.started == after.started {
-            return Err("Restart did not change start time.".into());
-        }
-        let after_metrics = serde_json::to_value(docker.sample(&original)?).unwrap();
-        if before_metrics["started"] != before.started || after_metrics["started"] != after.started
-        {
-            return Err("Metrics did not follow restart.".into());
-        }
         eprintln!("Checking events");
         if !docker.inventory_events(since)?.1 {
             return Err("Event missing.".into());

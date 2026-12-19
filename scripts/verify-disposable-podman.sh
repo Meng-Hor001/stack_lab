@@ -34,9 +34,13 @@ start_service() {
   echo 'Rootless Podman API failed to start' >&2
   exit 1
 }
+failed=0
 run_case() {
-  cargo test --offline --locked --workspace "$1" -- --ignored --exact --nocapture | tee "$fixture.log"
-  grep -Fx "test $1 ... ok" "$fixture.log"
+  if ! cargo test --offline --locked --workspace "$1" -- --ignored --exact --nocapture | tee "$fixture.log" ||
+     ! grep -Fx "test $1 ... ok" "$fixture.log"; then
+    echo "::error::Podman check failed for $1"
+    failed=1
+  fi
   rm "$fixture.log"
 }
 start_service
@@ -62,3 +66,4 @@ start_service
 bash scripts/check-orders.sh localhost/stacklab-orders:ci
 remaining=$(podman ps -aq)
 [[ -z $remaining ]]
+exit "$failed"

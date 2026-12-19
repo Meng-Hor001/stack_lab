@@ -96,11 +96,22 @@ impl Docker {
             .pop()
             .filter(|r| r.id == id && r.state == "running")
             .ok_or("Container is not running. Refresh inventory.")?;
-        let raw = self.stats_json(id)?;
-        let data: Value = serde_json::from_str(&raw).map_err(|_| "Invalid Docker statistics.")?;
-        if data["id"].as_str() != Some(id) {
-            return Err("Unexpected stats identity.".into());
-        }
+        let sample = match self.stats_json(id) {
+            Ok(raw) => {
+                let data: Value =
+                    serde_json::from_str(&raw).map_err(|_| "Invalid Docker statistics.")?;
+                if data["id"].as_str() != Some(id) {
+                    return Err("Unexpected stats identity.".into());
+                }
+                parse(&data, row.started.clone())?
+            }
+            #[cfg(target_os = "linux")]
+            Err(reason) if self.engine.is_podman() && reason.contains("returned HTTP 500.") => {
+                self.verify()?;
+                self.podman_counters(id, &row.started).ok_or(reason)?
+            }
+            Err(reason) => return Err(reason),
+        };
         let current = self
             .inspect(&[id])?
             .pop()
@@ -111,7 +122,7 @@ impl Docker {
         {
             return Err("Container restarted during sampling. Waiting for a fresh reading.".into());
         }
-        parse(&data, row.started)
+        Ok(sample)
     }
 }
 
@@ -131,4 +142,114 @@ fn counters() {
     data["cpu_stats"]["system_cpu_usage"] = 200.into();
     data["cpu_stats"]["cpu_usage"]["total_usage"] = 1.into();
     assert_eq!(cpu_percent(&data), None);
+}
+
+// Some rootless Podman versions fail the whole stats request if network
+// accounting is unavailable. Only use counters from the exact container cgroup.
+#[cfg(target_os = "linux")]
+fn container_group(id: &str, membership: &str) -> Option<std::path::PathBuf> {
+    use std::path::{Component, Path};
+    let group = membership
+        .lines()
+        .find_map(|line| line.strip_prefix("0::/"))?;
+    let relative = Path::new(group);
+    if !valid_id(id)
+        || !relative
+            .components()
+            .all(|c| matches!(c, Component::Normal(_)))
+    {
+        return None;
+    }
+    let unit = format!("libpod-{id}.scope");
+    let plain = format!("libpod-{id}");
+    if !relative
+        .iter()
+        .any(|p| p == unit.as_str() || p == plain.as_str() || p == id)
+    {
+        return None;
+    }
+    Some(Path::new("/sys/fs/cgroup").join(relative))
+}
+
+#[cfg(target_os = "linux")]
+impl Docker {
+    fn podman_counters(&self, id: &str, started: &str) -> Option<Sample> {
+        use std::{
+            fs::read_to_string,
+            time::{Duration, Instant},
+        };
+        let pid = super::run(
+            &self.socket,
+            &[
+                "container",
+                "inspect",
+                "--format",
+                "{{.State.Pid}}",
+                "--",
+                id,
+            ],
+        )
+        .ok()?
+        .parse::<u32>()
+        .ok()?;
+        let file = format!("/proc/{pid}/cgroup");
+        let group = || container_group(id, &read_to_string(&file).ok()?);
+        let path = group()?;
+        let count = |key: &str| {
+            read_to_string(path.join(key))
+                .ok()?
+                .trim()
+                .parse::<u64>()
+                .ok()
+        };
+        let usage = || {
+            read_to_string(path.join("cpu.stat"))
+                .ok()?
+                .lines()
+                .find_map(|line| line.strip_prefix("usage_usec ")?.parse::<u64>().ok())
+        };
+        let start = Instant::now();
+        let before = usage();
+        if before.is_some() {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        let cpu = before
+            .and_then(|n| usage()?.checked_sub(n))
+            .map(|d| d as f64 / 10000.0 / start.elapsed().as_secs_f64());
+        let memory = count("memory.current");
+        let limit = count("memory.max");
+        if (cpu.is_none() && memory.is_none()) || group()? != path {
+            return None;
+        }
+        let mut date = std::process::Command::new("/usr/bin/date");
+        date.env_clear().args(["-u", "+%Y-%m-%dT%H:%M:%S.%3NZ"]);
+        let read = super::execute(date, false, Duration::from_secs(1)).ok()?;
+        Some(Sample {
+            started: started.into(),
+            read,
+            cpu,
+            memory,
+            limit,
+            rx: None,
+            tx: None,
+            disk_read: None,
+            disk_write: None,
+        })
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn podman_metrics_require_matching_cgroup() {
+    let id = "a".repeat(64);
+    assert!(container_group(&id, &format!("0::/user.slice/libpod-{id}.scope/container")).is_some());
+    for path in [
+        "0::/".to_string(),
+        format!("0::/libpod-{id}.scope/../other"),
+        format!("0::/libpod-{id}0.scope"),
+        format!("0:://{id}"),
+        format!("1:cpu:/{id}"),
+    ] {
+        assert!(container_group(&id, &path).is_none());
+    }
 }
