@@ -2,7 +2,7 @@
 use crate::domain::{requests::Link, Result, BUSY};
 use std::{
     io::{Read, Write},
-    net::{TcpListener, TcpStream, ToSocketAddrs},
+    net::{TcpListener, ToSocketAddrs},
     path::Path,
     process::{Child, Command, Stdio},
     sync::{
@@ -459,7 +459,7 @@ fn live_route_trust_conflict_and_cleanup() -> Result<()> {
         "Stopping must release the HTTPS port."
     );
     upstream_stop.store(true, Ordering::Release);
-    let _ = TcpStream::connect(("127.0.0.1", upstream_port));
+    let _ = std::net::TcpStream::connect(("127.0.0.1", upstream_port));
     let _ = server.join();
     let _ = std::fs::remove_dir_all(dir);
     Ok(())
