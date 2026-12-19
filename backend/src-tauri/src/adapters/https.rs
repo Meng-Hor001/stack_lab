@@ -410,7 +410,12 @@ fn live_route_trust_conflict_and_cleanup() -> Result<()> {
         .map_err(|_| "curl is required for the HTTPS integration check.")?;
     if !trusted.status.success() || trusted.stdout != b"ok" {
         proxy.stop();
-        return Err("The local hostname did not route over HTTPS with its explicit CA.".into());
+        return Err(format!(
+            "The local hostname did not route over HTTPS with its explicit CA (status {}, stdout {:?}, stderr {}).",
+            trusted.status,
+            String::from_utf8_lossy(&trusted.stdout),
+            String::from_utf8_lossy(&trusted.stderr)
+        ));
     }
 
     allowed.store(false, Ordering::Release);
