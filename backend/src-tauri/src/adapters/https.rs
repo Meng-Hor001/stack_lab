@@ -306,7 +306,7 @@ fn live_route_trust_conflict_and_cleanup() -> Result<()> {
     use std::sync::atomic::AtomicBool;
 
     let hostname = format!("sl{}", uuid::Uuid::new_v4().simple());
-    let route: Route = serde_json::from_value(serde_json::json!({
+    let mut route: Route = serde_json::from_value(serde_json::json!({
         "label": hostname,
         "port": 8443,
         "link": {"engine":"local","server":"test","generation":"test","container":"test",
@@ -315,8 +315,15 @@ fn live_route_trust_conflict_and_cleanup() -> Result<()> {
     .map_err(|error| error.to_string())?;
     let dir = std::env::temp_dir().join(format!("stacklab-https-{}", uuid::Uuid::new_v4()));
     let proxy = Proxy::default();
-    let occupied = TcpListener::bind(("127.0.0.1", route.port))
-        .map_err(|_| "Port 8443 must be available to run the HTTPS integration check.")?;
+    let (test_port, occupied) = [8443, 443]
+        .into_iter()
+        .find_map(|port| {
+            TcpListener::bind(("127.0.0.1", port))
+                .ok()
+                .map(|listener| (port, listener))
+        })
+        .ok_or("Ports 8443 and 443 must be available for the HTTPS integration check.")?;
+    route.port = test_port;
     let conflict = proxy.start(&dir, route, || Ok(())).unwrap_err();
     assert!(conflict.to_string().contains("HTTPS port unavailable"));
     drop(occupied);
@@ -349,7 +356,7 @@ fn live_route_trust_conflict_and_cleanup() -> Result<()> {
     });
 
     let route: Route = serde_json::from_value(serde_json::json!({
-        "label":hostname,"port":8443,
+        "label":hostname,"port":test_port,
         "link":{"engine":"local","server":"test","generation":"test","container":"test",
             "port":{"ip":"127.0.0.1","host":upstream_port.to_string(),"target":"8000/tcp"}}
     }))
@@ -357,7 +364,7 @@ fn live_route_trust_conflict_and_cleanup() -> Result<()> {
     let allowed = Arc::new(AtomicBool::new(true));
     let check_allowed = allowed.clone();
     let (host, _) = route.address()?;
-    let resolve = format!("{host}:8443:127.0.0.1");
+    let resolve = format!("{host}:{test_port}:127.0.0.1");
     let url = proxy.start(&dir, route, move || {
         if check_allowed.load(Ordering::Acquire) {
             Ok(())
@@ -461,8 +468,17 @@ fn live_route_trust_conflict_and_cleanup() -> Result<()> {
     assert!(proxy.status()?.is_none(), "A stale route must shut down.");
 
     allowed.store(true, Ordering::Release);
+    let restart_port = [8443, 443]
+        .into_iter()
+        .find_map(|port| {
+            TcpListener::bind(("127.0.0.1", port)).ok().map(|listener| {
+                drop(listener);
+                port
+            })
+        })
+        .ok_or("Caddy did not release a supported HTTPS port after route shutdown.")?;
     let route: Route = serde_json::from_value(serde_json::json!({
-        "label":hostname,"port":8443,
+        "label":hostname,"port":restart_port,
         "link":{"engine":"local","server":"test","generation":"test","container":"test",
             "port":{"ip":"127.0.0.1","host":upstream_port.to_string(),"target":"8000/tcp"}}
     }))
@@ -471,7 +487,7 @@ fn live_route_trust_conflict_and_cleanup() -> Result<()> {
     proxy.stop();
     assert!(proxy.status()?.is_none());
     assert!(
-        TcpListener::bind(("127.0.0.1", 8443)).is_ok(),
+        TcpListener::bind(("127.0.0.1", restart_port)).is_ok(),
         "Stopping must release the HTTPS port."
     );
     upstream_stop.store(true, Ordering::Release);
