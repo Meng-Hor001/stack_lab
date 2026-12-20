@@ -1,6 +1,6 @@
 # Signed desktop updates
 
-StackLab 1.8.1 and earlier require a manual install of the first signed release. Use **About → Check for updates on startup** to opt in. The app contacts GitHub for a stable release, shows notes and downloads only on request. On a successful signature and version check it asks for confirmation before installing and restarting. Save work first. Cancel discards the download. Older releases without an update feed, development builds, installations without a public key and unsupported packages use manual Downloads.
+StackLab 1.8.1 and earlier require a manual install of the first signed release. Use **About → Check for updates on startup** to opt in. The app contacts GitHub for a stable release, shows notes and downloads only on request. On a successful signature and version check it asks for confirmation before installing and restarting. Save work first. Cancel discards the download. If a signed update check fails, select **Retry update check** in About. Development builds, installations without a public key and unsupported packages use manual Downloads.
 
 | Installation | Update package |
 | --- | --- |

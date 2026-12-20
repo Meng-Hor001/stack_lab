@@ -1,6 +1,6 @@
 # StackLab roadmap
 
-## In development — v1.9.0 · Request tracing and log export
+## Released — v1.9.0 · Request tracing and log export
 
 - Follow a linked HTTP request by its generated X-Request-ID. Show a labeled time window when a service omits the ID and let users inspect nearby lines.
 - Combine severity, stream and text filters in the container and request log views. Preview a snapshot of the filtered lines, mask common credentials and export JSON or plain text.

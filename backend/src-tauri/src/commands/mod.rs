@@ -173,7 +173,7 @@ pub async fn install_update(
         if !confirm(&app, "Install StackLab update", message) {
             return Err(CANCELLED.into());
         }
-        update.install(bytes).map_err(|_|"Installation failed. Use Downloads to update manually.")?;
+        update.install(bytes).map_err(|_|"Installation failed. Check permissions and try updating again.")?;
         app.request_restart();
         Ok(())
     }).await

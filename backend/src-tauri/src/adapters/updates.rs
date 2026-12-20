@@ -1,6 +1,6 @@
 use super::{execute, Command, Duration, Result};
 
-const FAILURE: &str = "Could not check GitHub releases. Check your connection and try again.";
+const FAILURE: &str = "Could not check for updates. Check your connection and try again.";
 
 fn version(value: &str) -> Option<[u32; 3]> {
     let mut parts = value.split('.');
@@ -117,31 +117,30 @@ pub async fn candidate(app: &tauri::AppHandle) -> Result<Option<tauri_plugin_upd
         if !approved_url(item.download_url.as_str(), &item.version, filename)
             || item.signature.is_empty()
         {
-            return Err("Unexpected update package. Check the official release.".into());
+            return Err("Unexpected update package. Check for updates again later.".into());
         }
     }
     Ok(update)
 }
 
 pub async fn check(app: &tauri::AppHandle) -> Result<Option<Offer>> {
-    match candidate(app).await {
-        Ok(update) => Ok(update.map(|item| Offer {
+    // Only installations without an updater need the manual release lookup.
+    // A network or validation failure must keep supported users in the signed flow.
+    if artifact(app).is_some() {
+        return Ok(candidate(app).await?.map(|item| Offer {
             version: item.version,
             notes: item.body.map(|body| body.chars().take(1800).collect()),
             installable: true,
-        })),
-        // Unsupported installs and older releases without a manifest retain manual downloads.
-        Err(_) => tauri::async_runtime::spawn_blocking(latest)
-            .await
-            .map_err(|_| FAILURE)?
-            .map(|release| {
-                release.map(|version| Offer {
-                    version,
-                    notes: None,
-                    installable: false,
-                })
-            }),
+        }));
     }
+    let release = tauri::async_runtime::spawn_blocking(latest)
+        .await
+        .map_err(|_| FAILURE)??;
+    Ok(release.map(|version| Offer {
+        version,
+        notes: None,
+        installable: false,
+    }))
 }
 
 #[cfg(test)]

@@ -34,6 +34,7 @@ export function About({ openRuntimes, canUpdate }: { openRuntimes?: () => void; 
   const [automatic, enable] = useState(() => desktop && window.localStorage?.getItem(preference) === "yes");
   const [message, report] = useState("");
   const [busy, pending] = useState(false);
+  const [checkFailed, setCheckFailed] = useState(false);
   const [latest, offer] = useState<UpdateOffer | null>(null);
   const [notice,notify] = useState(false);
   const [progress,track] = useState<UpdateProgress>();
@@ -67,13 +68,15 @@ export function About({ openRuntimes, canUpdate }: { openRuntimes?: () => void; 
     pending(true);
     offer(null);
     notify(false);
-    report("Checking GitHub…");
+    setCheckFailed(false);
+    report("Checking for updates…");
     try {
       const next = await checkUpdate();
       offer(next);
       notify(!!next && !document.querySelector("#about-stacklab[open]"));
       report(next ? "StackLab v" + next.version + " is available." : "You’re up to date.");
     } catch (error) {
+      setCheckFailed(true);
       report(commandError(error).message);
     } finally {
       pending(false);
@@ -112,7 +115,7 @@ export function About({ openRuntimes, canUpdate }: { openRuntimes?: () => void; 
           window.localStorage.setItem(preference, on ? "yes" : "no");
           enable(on);
         }}/>Check for updates on startup</label>
-        <button className="link" disabled={busy || !desktop} onClick={check}>Check for updates</button>
+        <button className="link" disabled={busy || !desktop} onClick={check}>{checkFailed ? "Retry update check" : "Check for updates"}</button>
       </div>
       {message && <div className="update-panel">
         <strong role="status">{message}</strong>
@@ -123,12 +126,12 @@ export function About({ openRuntimes, canUpdate }: { openRuntimes?: () => void; 
         {latest?.installable && !progress && <>
           <small>Save your work first. StackLab will verify the download and ask before restarting.</small>
           <div><button className="btn" onClick={close}>Later</button>
-            <button className="btn primary" disabled={busy} onClick={()=>void install()}>Update to v{latest.version}</button></div>
+            <button className="btn primary" disabled={busy} onClick={()=>void install()}>Download and install v{latest.version}</button></div>
         </>}
       </div>}
       <div className="sheet-actions">
         <button disabled={!!progress} className="btn" onClick={() => { close(); openRuntimes?.(); }}>Runtimes</button>
-        <button className="btn" onClick={() => visit(true)}>Downloads</button>
+        {!latest?.installable && !progress && !checkFailed && <button className="btn" onClick={() => visit(true)}>Downloads</button>}
         <button className="btn" onClick={() => visit(false)}>GitHub</button>
       </div>
     </dialog>

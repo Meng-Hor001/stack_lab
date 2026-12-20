@@ -1,6 +1,10 @@
 # StackLab changes
 
-## 1.9.0 (unreleased)
+## 1.9.1
+
+- Keep supported installations in the app if an update check fails. Retry from About and use **Download and install** when an update is available.
+
+## 1.9.0
 
 - Highlight log lines matching the generated HTTP request ID and label time-based matches. Filter by severity and preview masked TXT or JSON exports.
 - Add opt-in startup checks and signed in-app downloads with progress and installation confirmation for supported packages.
