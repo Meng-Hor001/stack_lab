@@ -10,7 +10,7 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 sha2 = "0.10"
-age = { version = "0.11", default-features = false }
+age = { version = "0.13", default-features = false }
 tokio = { version = "1", features = ["macros", "sync", "time", "net"] }
 futures-util = { version = "0.3", features = ["sink"] }
 tokio-tungstenite = { version = "0.28", features = ["rustls-tls-native-roots"] }

@@ -309,6 +309,43 @@ mod tests {
         assert!(validate(&archive.model).is_err());
     }
 
+    #[test]
+    fn archives_open_only_with_their_password() {
+        let dir = tempfile::tempdir().unwrap();
+        let (file, part) = (dir.path().join("a.slproject"), dir.path().join("part"));
+        fs::write(&part, b"volume contents").unwrap();
+        let password = |text: &str| SecretString::from(text.to_owned());
+        let model = json!({"name":"demo"});
+        seal(
+            &file,
+            password("correct horse"),
+            &model,
+            std::slice::from_ref(&part),
+        )
+        .unwrap();
+        let sealed = fs::read(&file).unwrap();
+        assert!(!sealed.windows(6).any(|bytes| bytes == b"volume"));
+
+        let read = |bytes: &[u8], text: &str| -> Option<Vec<u8>> {
+            let identity = age::scrypt::Identity::new(password(text));
+            let mut out = vec![];
+            age::Decryptor::new(bytes)
+                .ok()?
+                .decrypt(std::iter::once(&identity as _))
+                .ok()?
+                .read_to_end(&mut out)
+                .ok()?;
+            Some(out)
+        };
+        let plain = read(&sealed, "correct horse").unwrap();
+        assert!(plain.starts_with(MAGIC) && plain.ends_with(b"volume contents"));
+        assert!(read(&sealed, "wrong").is_none());
+        let mut damaged = sealed.clone();
+        *damaged.last_mut().unwrap() ^= 1;
+        assert!(read(&damaged, "correct horse").is_none());
+        assert_eq!(open(&file, password("wrong")).err().unwrap(), BAD);
+    }
+
     #[cfg(target_os = "linux")]
     #[test]
     #[ignore = "requires local StackLab Engine and alpine:3.21"]
