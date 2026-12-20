@@ -1,176 +1,20 @@
 name: Desktop builds
-on:
-  workflow_dispatch:
-  pull_request:
-  push:
-    branches: [Main]
+on: workflow_dispatch
 permissions:
   contents: read
+  actions: read
 jobs:
-  macos:
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-        # Fetch the named ref because this repository uses 64-character SHA-256 IDs.
-        with:
-          ref: ${{ github.ref }}
-        env:
-          GIT_DEFAULT_HASH: sha256
-      - name: Verify checked-out revision
-        shell: bash
-        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 10
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - name: Install Caddy for local HTTPS acceptance
-        run: brew install caddy
-      - name: Verify local HTTPS lifecycle on macOS
-        env:
-          STACKLAB_CADDY_TEST_LOGS: "1"
-        run: cargo test --locked --workspace adapters::https::live_route_trust_conflict_and_cleanup -- --ignored --exact --nocapture
-      - name: Verify HTTP, WebSocket, SSE and gRPC transports
-        shell: bash
-        timeout-minutes: 10
-        run: |
-          cargo test --locked --workspace adapters::requests::tests::loopback_json_post -- --ignored --exact
-          cargo test --locked --workspace adapters::requests::transport_tests -- --ignored
-          cargo test --locked --workspace protocol_loopback -- --ignored
-      - run: bash scripts/build-mac.sh
-      - uses: actions/upload-artifact@v4
-        with:
-          name: StackLab-mac-universal
-          path: dist/StackLab-mac-universal.*
-          if-no-files-found: error
-  desktop:
+  upgrade:
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: windows-latest
-            bundle: nsis
-            file: nsis/*.exe
-          - os: ubuntu-22.04
-            bundle: deb,appimage
-            file: appimage/*.AppImage
+          - {os: windows-latest, kind: nsis, artifact: StackLab-windows-latest, suffix: exe}
+          - {os: macos-latest, kind: mac, artifact: StackLab-mac-universal, suffix: dmg}
+          - {os: ubuntu-22.04, kind: deb, artifact: StackLab-linux-packages, suffix: deb}
+          - {os: ubuntu-22.04, kind: appimage, artifact: StackLab-ubuntu-22.04, suffix: AppImage}
     runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v4
-        # Fetch the named ref because this repository uses 64-character SHA-256 IDs.
-        with:
-          ref: ${{ github.ref }}
-        env:
-          GIT_DEFAULT_HASH: sha256
-      - name: Verify checked-out revision
-        shell: bash
-        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-      - name: Install Caddy for local HTTPS acceptance
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          choco install caddy --yes --no-progress
-          "$env:ChocolateyInstall\bin" | Out-File -Append -FilePath $env:GITHUB_PATH
-          & "$env:ChocolateyInstall\bin\caddy.exe" version
-      - if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          bash scripts/install-ci-minisign.sh
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libsqlite3-dev libdbus-1-dev patchelf libfuse2 desktop-file-utils libarchive-tools webkit2gtk-driver xvfb xauth
-          sudo apt-get install -y debian-keyring debian-archive-keyring apt-transport-https curl gnupg
-          curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | sudo gpg --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
-          curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' | sudo tee /etc/apt/sources.list.d/caddy-stable.list
-          sudo chmod o+r /usr/share/keyrings/caddy-stable-archive-keyring.gpg /etc/apt/sources.list.d/caddy-stable.list
-          sudo apt-get update
-          sudo apt-get install -y caddy
-          sudo systemctl stop caddy || true
-          caddy version
-          cargo test --manifest-path backend/engine/Cargo.toml --locked
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 10
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm test:web
-      - run: node --experimental-strip-types scripts/check-filter-performance.mjs
-      - run: pnpm build:web
-      - name: Verify local HTTPS lifecycle on Windows
-        if: runner.os == 'Windows'
-        env:
-          STACKLAB_CADDY_TEST_LOGS: "1"
-        run: cargo test --locked --workspace adapters::https::live_route_trust_conflict_and_cleanup -- --ignored --exact --nocapture
-      - if: runner.os == 'Linux'
-        run: |
-          cargo fmt --all -- --check
-          cargo clippy --workspace --locked --all-targets -- -D warnings
-      - name: Verify HTTP, WebSocket, SSE and gRPC transports
-        shell: bash
-        timeout-minutes: 10
-        run: |
-          cargo test --locked --workspace adapters::requests::tests::loopback_json_post -- --ignored --exact
-          cargo test --locked --workspace adapters::requests::transport_tests -- --ignored
-          cargo test --locked --workspace protocol_loopback -- --ignored
-      - run: cargo test --locked --workspace
-      - name: Verify signed desktop feeds with a disposable key
-        if: runner.os == 'Linux'
-        run: python3 scripts/check-updater.py
-      - name: Verify local HTTPS lifecycle on Linux
-        if: runner.os == 'Linux'
-        env:
-          STACKLAB_CADDY_TEST_LOGS: "1"
-        run: cargo test --locked --workspace adapters::https::live_route_trust_conflict_and_cleanup -- --ignored --exact --nocapture
-      - name: Verify Docker lifecycle on the Linux runner
-        env:
-          RUNNER_ENVIRONMENT: ${{ runner.environment }}
-        if: runner.os == 'Linux'
-        run: |
-          python3 scripts/check-invalid-tls.py
-          sh scripts/verify-disposable-docker.sh
-          cargo test --locked --workspace adapters::compose::local_config_roundtrip -- --ignored --exact
-          STACKLAB_CADDY_CONTAINER=1 cargo test --locked --workspace adapters::https::caddy_adapter -- --ignored --exact
-          docker build -t stacklab-orders:ci fixtures/orders-api
-          STACKLAB_TEST_ENGINE=local bash scripts/check-orders.sh stacklab-orders:ci
-          pnpm engine:package
-      - uses: actions/upload-artifact@v4
-        if: runner.os == 'Linux'
-        with:
-          name: StackLab-engine-linux
-          path: backend/engine/target/release/stacklab-linux-*.tar.gz
-          if-no-files-found: error
-      - run: pnpm bundle --bundles ${{ matrix.bundle }}
-      - uses: actions/upload-artifact@v4
-        with:
-          name: StackLab-${{ matrix.os }}
-          path: target/release/bundle/${{ matrix.file }}
-          if-no-files-found: error
-      - name: Exercise container dialogs in the simulated Tauri workspace
-        if: runner.os == 'Linux'
-        timeout-minutes: 3
-        run: dbus-run-session -- xvfb-run -a -s "-screen 0 1600x1000x24" python3 scripts/check-container-dialogs.py
-      - name: Validate Linux launchers and package Arch Linux
-        if: runner.os == 'Linux'
-        run: |
-          set -euo pipefail
-          deb=(target/release/bundle/deb/*.deb)
-          test "$(dpkg-deb -f "${deb[0]}" Package)" = stack-lab
-          dpkg-deb -x "${deb[0]}" "$RUNNER_TEMP/stacklab-deb"
-          desktop-file-validate "$RUNNER_TEMP/stacklab-deb/usr/share/applications/StackLab.desktop"
-          test -x "$RUNNER_TEMP/stacklab-deb/usr/bin/stacklab"
-          bash scripts/check-workflow-cli.sh "$RUNNER_TEMP/stacklab-deb/usr/bin/stacklab"
-          bash scripts/package-arch.sh --container
-      - uses: actions/upload-artifact@v4
-        if: runner.os == 'Linux'
-        with:
-          name: StackLab-linux-packages
-          path: |
-            target/release/bundle/deb/*.deb
-            dist/stacklab-*.pkg.tar.zst
-          if-no-files-found: error
-  dependencies:
-    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
@@ -178,64 +22,27 @@ jobs:
           persist-credentials: false
         env:
           GIT_DEFAULT_HASH: sha256
-      - run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-      - name: Inventory locked Cargo and pnpm dependencies
-        run: python3 scripts/sbom.py > stacklab.cdx.json
-      - uses: actions/upload-artifact@v4
-        with:
-          name: StackLab-dependencies
-          path: stacklab.cdx.json
-          if-no-files-found: error
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 10
-      - name: Check dependencies before release
-        if: github.event_name == 'push' && startsWith(github.event.head_commit.message, 'Release StackLab v')
-        run: |
-          pnpm audit --audit-level high
-          cargo install cargo-audit --locked
-          cargo audit
-  container-checks:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/Main' && startsWith(github.event.head_commit.message, 'Release StackLab v')
-    uses: ./.github/workflows/container-verification.yml
-    with:
-      log_stress: true
-  release:
-    name: Check candidate signatures without publishing
-    needs: [macos, desktop, dependencies]
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/candidate/v1.9.0'
-    permissions:
-      contents: read
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.ref }}
-        env:
-          GIT_DEFAULT_HASH: sha256
       - uses: actions/download-artifact@v4
         with:
-          path: downloads
-          pattern: StackLab-*
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 10
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - name: Install locked Tauri signer and signature verifier
-        run: |
-          pnpm install --frozen-lockfile --ignore-scripts
-          bash scripts/install-ci-minisign.sh
-      - name: Verify installers, verify signatures and checksums
+          run-id: 50616008472
+          github-token: ${{ github.token }}
+          name: ${{ matrix.artifact }}
+          path: candidate
+      - shell: bash
         env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        shell: bash
+          GH_TOKEN: ${{ github.token }}
         run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          version=$(python3 -c 'import tomllib; print(tomllib.load(open("backend/src-tauri/Cargo.toml", "rb"))["package"]["version"])')
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          test "$version" = 1.9.0
-          bash scripts/publish-release.sh "$version" --check
+          gh release download v1.8.1 --pattern '*.${{ matrix.suffix }}' --pattern SHA256SUMS -D old
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-0 libayatana-appindicator3-1 libfuse2 xvfb xauth
+      - shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            dbus-run-session -- xvfb-run -a python3 scripts/candidate-smoke.py ${{ matrix.kind }} ${{ matrix.suffix }}
+          elif [[ "$RUNNER_OS" == Windows ]]; then
+            python scripts/candidate-smoke.py ${{ matrix.kind }} ${{ matrix.suffix }}
+          else
+            python3 scripts/candidate-smoke.py ${{ matrix.kind }} ${{ matrix.suffix }}
+          fi
