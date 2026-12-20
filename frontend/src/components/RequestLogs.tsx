@@ -1,6 +1,7 @@
+import { LogExport, LogLevel } from "./LogTools";
 import { useEffect, useState, type ReactNode } from "react";
 import { demo, requestLogs } from "../inventory";
-import { matchesRequestId } from "../domain/requests";
+import { correlate, filterLogs } from "../domain/logs";
 import type { Link } from "../domain/serviceLink";
 import { commandError } from "../ipc/errors";
 import { ApiPanes } from "./ApiPanes";
@@ -17,7 +18,8 @@ export function RequestLogs({evidence,children}:{evidence?:Evidence; children:Re
 
 function WindowLogs({evidence}:{evidence:Evidence}) {
   const {link,start,end,name,simulated} = evidence;
-  const [exact,onlyExact] = useState(false);
+  const [windowOnly,showWindow] = useState(false);
+  const [level,setLevel] = useState("");
   const [margin,setMargin] = useState(1);
   const [version,reload] = useState(0);
   const [lines,setLines] = useState<string[]>();
@@ -49,22 +51,21 @@ function WindowLogs({evidence}:{evidence:Evidence}) {
     let timer:number | undefined;
     return () => { live = false; window.clearTimeout(timer); };
   },[link,start,end,margin,version,simulated]);
-  const matches=lines?.filter(line=>matchesRequestId(line,evidence.requestId)) ?? [];
-  const useMatches=exact && matches.length>0;
-  const visible = (useMatches ? matches : lines)?.filter(line => (!stream || line.endsWith("["+stream+"]")) &&
-    line.toLowerCase().includes(query.toLowerCase()));
+  const trace = correlate(lines ?? [],evidence.requestId,windowOnly);
+  const visible = filterLogs(trace.lines,query,stream,level);
+  const scope = trace.exact ? "Request ID match" : "Approximate time window";
   async function copy() {
-    try { await navigator.clipboard.writeText(visible!.join("\n")); report("Copied"); }
+    try { await navigator.clipboard.writeText(visible.join("\n")); report("Copied"); }
     catch { report("Copy failed"); }
   }
   return <section className="request-logs" aria-label="Container logs">
-    <div className="log-title"><h3 title={name + " " + link.container}>Recent logs near this request</h3>
+    <div className="log-title"><h3 title={name + " " + link.container}>{trace.exact ? "Request ID match" : "Recent logs near this request"}</h3>
       <button className="link" aria-expanded={open} onClick={()=>expand(!open)}>{open ? "Hide filters" : "Open logs"}</button></div>
     <div className="log-controls" hidden={!open}>
-      <strong>{demo ? "Simulated, " : ""}{useMatches ? "ID match" : "Approximate"}</strong>
+      <strong>{demo ? "Simulated, " : ""}{scope}</strong>
       {evidence.requestId && <button className="btn ghost small" title={evidence.requestId}
-        disabled={!matches.length} aria-pressed={useMatches} onClick={()=>onlyExact(!useMatches)}>
-        {useMatches ? "Show time window" : matches.length+" ID matches"}
+        disabled={!trace.count} aria-pressed={trace.exact} onClick={()=>showWindow(trace.exact)}>
+        {trace.exact ? "Show time window" : trace.count+(trace.count===1 ? " ID match" : " ID matches")}
       </button>}
       <Select aria-label="Log time margin" value={margin} onChange={e=>setMargin(Number(e.target.value))}>
         {[1,5,30].map(n=><option key={n} value={n}>{"±"+n+" s"}</option>)}
@@ -72,14 +73,18 @@ function WindowLogs({evidence}:{evidence:Evidence}) {
       <Select aria-label="Filter stream" value={stream} onChange={e=>filter(e.target.value)}>
         <option value="">All streams</option><option>stdout</option><option>stderr</option>
       </Select>
+      <LogLevel level={level} change={setLevel}/>
       <input aria-label="Search logs" placeholder="Search logs" value={query} onChange={e=>search(e.target.value)}/>
       <button className="btn ghost small" onClick={()=>reload(v=>v+1)}>Refresh</button>
-      <button className="btn ghost small" disabled={!visible?.length} onClick={copy}>Copy</button>
-      <span role="status">{notice}</span>
+      <button className="btn ghost small" disabled={!visible.length} onClick={copy}>Copy</button>
+      <LogExport lines={visible} scope={name+" · "+scope}/>
+      <span role="status">{notice} {visible.length} of {trace.lines.length} lines</span>
+      {evidence.requestId && <code className="trace-id">X-Request-ID {evidence.requestId}</code>}
+      {lines && evidence.requestId && !trace.count && <small>No matching ID recorded. Nearby lines may belong to other requests.</small>}
       <time title={new Date(start).toISOString()}>{name}, {new Date(start).toISOString().slice(11,23)} to {new Date(end).toISOString().slice(11,23)} UTC</time>
     </div>
     {error ? <p role="alert">{error}</p> : !lines ? <p role="status">Reading logs…</p> :
-      !visible?.length ? <p>{lines.length ? "No matching lines" : "No lines in this window"}</p> :
+      !visible.length ? <p>{lines.length ? "No matching lines" : "No lines in this window"}</p> :
       <pre tabIndex={0}>{visible.map((line,i)=><LogLine key={i} line={line}/>)}</pre>}
     {lines?.length === 200 && <small>Showing the latest 200 lines. Earlier lines may be missing.</small>}
   </section>;

@@ -107,6 +107,45 @@ pub async fn api_library(
     .await
 }
 
+fn log_export(
+    json: &serde_json::Value,
+    document: &str,
+) -> crate::domain::Result<(&'static str, String)> {
+    let lines = json["lines"]
+        .as_array()
+        .filter(|lines| !lines.is_empty() && lines.len() <= 5000)
+        .ok_or("Expected 1 to 5000 log lines.")?;
+    let rows = lines
+        .iter()
+        .map(|line| line.as_str().ok_or("Invalid log line."))
+        .collect::<Result<Vec<_>, _>>()?;
+    match json["type"].as_str() {
+        Some("txt") => Ok(("stacklab-logs.txt", rows.join("\n"))),
+        Some("json") => Ok(("stacklab-logs.json", document.to_owned())),
+        _ => Err("Invalid log format.".into()),
+    }
+}
+
+#[test]
+fn log_exports_match_preview() {
+    let mut data = serde_json::json!({"type":"txt","lines":["first","second"]});
+    assert_eq!(
+        log_export(&data, "").unwrap(),
+        ("stacklab-logs.txt", "first\nsecond".into())
+    );
+    data["type"] = "json".into();
+    let doc = data.to_string();
+    assert_eq!(
+        log_export(&data, &doc).unwrap(),
+        ("stacklab-logs.json", doc)
+    );
+    data["type"] = "exe".into();
+    assert!(log_export(&data, "").is_err());
+    data["type"] = "txt".into();
+    data["lines"] = serde_json::json!([1]);
+    assert!(log_export(&data, "").is_err());
+}
+
 #[tauri::command]
 pub async fn export_collection(app: tauri::AppHandle, document: String) -> Reply<()> {
     use std::io::Write;
@@ -131,17 +170,27 @@ pub async fn export_collection(app: tauri::AppHandle, document: String) -> Reply
         } else {
             "collection.json"
         };
+        let (filename, document) = if json["format"] == "stacklab-logs-v1" {
+            log_export(&json, &document)?
+        } else {
+            (filename, document)
+        };
+        let (label, ext) = if filename.ends_with(".txt") {
+            ("Text", "txt")
+        } else {
+            ("JSON", "json")
+        };
         let file = app
             .dialog()
             .file()
-            .add_filter("JSON", &["json"])
+            .add_filter(label, &[ext])
             .set_file_name(filename)
             .blocking_save_file()
             .ok_or(CANCELLED)?
             .into_path()
-            .map_err(|_| "Select a local JSON file.")?;
-        if file.extension().and_then(|s| s.to_str()) != Some("json") {
-            return Err("Choose a file ending in .json.".into());
+            .map_err(|_| "Select a local file.")?;
+        if file.extension().and_then(|s| s.to_str()) != Some(ext) {
+            return Err(format!("Choose a file ending in .{ext}."));
         }
         let mut options = std::fs::OpenOptions::new();
         options.create_new(true).write(true);
@@ -154,7 +203,7 @@ pub async fn export_collection(app: tauri::AppHandle, document: String) -> Reply
             .open(file)
             .map_err(|_| "Choose a new filename in a writable folder.")?;
         out.write_all(document.as_bytes())
-            .map_err(|_| "Could not write the JSON file.".into())
+            .map_err(|_| "Could not write the export file.".into())
     })
     .await
 }

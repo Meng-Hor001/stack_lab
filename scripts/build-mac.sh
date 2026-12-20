@@ -29,6 +29,8 @@ if [[ ${#images[@]} != 1 ]]; then
 fi
 hdiutil verify "${images[0]}"
 mkdir -p dist
+# The updater installs a signed application archive, while manual installs use the DMG.
+COPYFILE_DISABLE=1 tar -czf dist/StackLab-mac-universal.app.tar.gz -C "$bundle/macos" StackLab.app
 cp "${images[0]}" dist/StackLab-mac-universal.dmg
 (cd dist && shasum -a 256 StackLab-mac-universal.dmg > StackLab-mac-universal.dmg.sha256)
 echo "Verified $PWD/dist/StackLab-mac-universal.dmg"

@@ -1,12 +1,15 @@
 # StackLab roadmap
 
-## v1.8.1 — Community documentation and Apache 2.0 licensing
+## In development — v1.9.0 · Request tracing and log export
 
-Improve installation instructions, demo screenshots, contributor guidance and reporting templates. Prepare a public project site.
+- Follow a linked HTTP request by its generated X-Request-ID. Show a labeled time window when a service omits the ID and let users inspect nearby lines.
+- Combine severity, stream and text filters in the container and request log views. Preview a snapshot of the filtered lines, mask common credentials and export JSON or plain text.
+- Ship a version-bound Tauri update feed. Test a signed upgrade on each supported installer and preserve manual Downloads for older builds and Arch.
+- Before release, exercise the native save picker on Linux, Windows and macOS. Confirm that cancellation and an existing filename preserve files. Test two simultaneous requests against a real service, including a failed response, and repeat the sustained log check.
 
-## Proposed next milestone — v1.9.0
+## Released — [v1.8.1](https://github.com/Meng-Hor001/stack_lab/releases/tag/v1.8.1)
 
-Explore container log search, filtering and export. Use a request ID to connect a failed request to relevant logs where the service records it. Test sustained output and make gaps visible. Scope and timing are subject to feedback.
+Updated installation instructions, demo screenshots, contributor guidance and reporting templates. Adopted the Apache 2.0 license.
 
 ## Released — [v1.8.0](https://github.com/Meng-Hor001/stack_lab/releases/tag/v1.8.0)
 
@@ -18,7 +21,7 @@ Explore container log search, filtering and export. Use a request ID to connect 
 - Build the frontend and debug desktop app, then run `python3 scripts/check-desktop-local.py --library` on Linux with port 1420 free. The test uses a disposable profile and starts the app twice.
 - Repeat the workflow on macOS and Windows. Confirm that the selected environment, templates and ordinary values survive restart while session secrets clear.
 
-**Later candidates.** Add remote volume transfers once local recovery is reliable. Prioritize search and export for container logs if troubleshooting is the bigger need. Revisit automatic updates after signing and upgrade checks are in place. Keep Kubernetes optional until a real project needs it.
+**Later candidates.** Add remote volume transfers once local recovery is reliable. Prioritize search and export for container logs if troubleshooting is the bigger need. Verify signed upgrades before enabling them in a release. Keep Kubernetes optional until a real project needs it.
 
 ## Earlier milestones
 

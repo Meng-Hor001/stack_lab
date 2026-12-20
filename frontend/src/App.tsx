@@ -142,7 +142,7 @@ export function App() {
           notify({ title: "Demo data restored", detail: "Sample containers are back to their first state" });
         }}/>
       <Toast notice={toast} dismiss={() => notify(null)}/>
-      <About openRuntimes={() => void navigate("Engine Center")}/>
+      <About canUpdate={()=>!beforeLeave?.current} openRuntimes={() => void navigate("Engine Center")}/>
     </NavigationContext.Provider>
   );
 }

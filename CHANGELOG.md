@@ -1,5 +1,10 @@
 # StackLab changes
 
+## 1.9.0 (unreleased)
+
+- Highlight log lines matching the generated HTTP request ID and label time-based matches. Filter by severity and preview masked TXT or JSON exports.
+- Add opt-in startup checks and signed in-app downloads with progress and installation confirmation for supported packages.
+
 ## 1.8.1
 
 - License StackLab under Apache 2.0 and include license files with distributed packages.

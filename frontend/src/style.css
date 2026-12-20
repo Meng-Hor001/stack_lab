@@ -340,3 +340,11 @@ body:has(.window-title) { padding-top: 36px; }
 .metrics-body b { display: block; font: 500 14px/20px var(--font-sans); }
 .metrics-body small { display: block; margin-top: 2px; font-size: 13px; line-height: 18px; color: var(--color-muted); }
 .metrics-body > div:last-child span { gap: 6px; align-items: baseline; font: 12px/16px var(--font-mono); color: var(--color-muted); }
+.log-preview.sheet { white-space: normal; }
+.log-preview.sheet pre { display: block; min-height: 100px; max-height: 42vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; padding: 12px; border: var(--rule); border-radius: 8px; background: var(--color-field); font: 12px/18px var(--font-mono); }
+.log-controls .trace-id { width: 100%; overflow-wrap: anywhere; user-select: text; }
+#about-stacklab .update-panel { display: grid; gap: 10px; padding: 12px 24px 18px; overflow: auto; flex: none; max-height: 36vh; color: var(--color-soft); font-size: 13px; border-top: var(--rule); }
+.update-panel strong { color: var(--color-mint); font-weight: 500; }
+.update-panel p { max-height: 110px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.update-panel progress { width: 100%; accent-color: var(--color-mint); }
+.update-panel > div { display: flex; justify-content: flex-end; gap: 8px; }

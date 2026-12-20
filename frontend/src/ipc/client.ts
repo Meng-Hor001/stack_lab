@@ -9,6 +9,8 @@ import type { Sample } from "../domain/history";
 import type { Action as WorkspaceAction, Snapshot as Workspaces } from "../domain/workspaces";
 import { commandError } from "./errors.ts";
 
+export type UpdateOffer = {version:string;notes:string|null;installable:boolean};
+export type UpdateProgress = [received:number,total:number|null];
 export type SshIdentity = {id:string; name:string; user:string; key:string; fingerprint:string};
 export type KeyInventory = {agent:boolean; known:string[]; keys:{name:string; public:string; fingerprint:string; loaded:boolean}[]};
 export type KeyTask = {kind:"generate";name:string;algorithm:"ed25519"|"rsa"} | {kind:"load"|"unload";name:string;fingerprint:string};
@@ -47,7 +49,9 @@ export function desktopClient(bridge: ReturnType<typeof desktopBridge>, engine: 
     resizeWindow: (direction: string) => call<void>("plugin:window|start_resize_dragging", {label: "main", value: direction}),
     aboutSystem: () => call<SystemDetails>("about_system"),
     openProject: (releases: boolean) => call<void>("open_stacklab_project", { releases }),
-    checkUpdate: () => call<string | null>("check_update"),
+    checkUpdate: () => call<UpdateOffer | null>("check_update"),
+    installUpdate: (version:string, receive:(progress:UpdateProgress)=>void) =>
+      call<void>("install_update",{version,output:new Channel<UpdateProgress>(receive)}),
     hostMetrics: () => call<HostMetrics>("host_metrics"),
     volumeArchive:(server:string,generation:string,name:string,created:string|null,job:string)=>
       call<string>("volume_archive",{engine,server,generation,name,created,job}),

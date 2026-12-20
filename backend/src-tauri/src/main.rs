@@ -44,6 +44,7 @@ fn main() {
                 win.state::<adapters::logs::Follow>().clear();
             }
         })
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
         .plugin(
             tauri::plugin::Builder::<tauri::Wry>::new("navigation")
@@ -60,6 +61,7 @@ fn main() {
             commands::run_workflow,
             commands::inventory_events,
             commands::check_update,
+            commands::install_update,
             commands::host_metrics,
             commands::about_system,
             commands::open_stacklab_project,

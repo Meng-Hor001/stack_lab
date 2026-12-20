@@ -1,3 +1,5 @@
+import { filterLogs } from "../domain/logs";
+import { LogExport, LogLevel } from "./LogTools";
 import {logBuffer} from "../domain/logBuffer";
 import { Icon } from "./Icon";
 import { LogLine } from "./LogLine";
@@ -134,16 +136,15 @@ function Logs({ row, visible, offline, open, close, terminal, metrics }: Props &
   const search = useRef<HTMLInputElement>(null);
   const owner = row.runtime?.engine ?? engine;
   const running = row.state === "running";
-  const query = filter.trim().toLowerCase();
-  const filtered = logs.filter(line => (!stream || line.endsWith("[" + stream + "]")) &&
-    line.toLowerCase().includes(query));
+  const [level,setLevel] = useState("");
+  const filtered = filterLogs(logs,filter,stream,level);
 
   useEffect(() => {
     if (open && visible) search.current?.focus();
   }, [open, visible]);
   useEffect(() => {
     if (pin.current && output.current) output.current.scrollTop = output.current.scrollHeight;
-  }, [logs, filter, stream, wrap, visible]);
+  }, [logs, filter, stream, level, wrap, visible]);
   useEffect(() => {
     if (!visible || offline || demo) return;
     if (!follow && revision === manual.current) {
@@ -220,8 +221,10 @@ function Logs({ row, visible, offline, open, close, terminal, metrics }: Props &
       <Select aria-label="Log stream" value={stream} disabled={demo} onChange={e => setStream(e.target.value)}>
         <option value="">All streams</option><option value="stdout">stdout</option><option value="stderr">stderr</option>
       </Select>
+      <LogLevel level={level} change={setLevel}/>
       <button className="btn ghost" aria-pressed={wrap} title={wrap ? "Show each line on one row" : "Wrap long lines"} onClick={() => setWrap(!wrap)}>Wrap</button>
       <button className="btn ghost" disabled={!filtered.length} onClick={copy}>Copy</button>
+      <LogExport lines={filtered} scope={row.name + (skipped ? " · "+skipped+" dropped or expired" : "")}/>
       {running && <button className="btn ghost" data-resume={!follow} disabled={offline} onClick={() => {
         if (follow) stamp(new Date().toISOString().slice(11,19));
         setFollow(!follow);
