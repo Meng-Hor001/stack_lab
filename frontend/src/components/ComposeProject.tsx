@@ -1,5 +1,6 @@
+import { ProjectBackups } from "./ProjectBackups";
 import { useRef, useState } from "react";
-import type { Runtime } from "../domain/runtimes";
+import { isRemote, type Runtime } from "../domain/runtimes";
 import { projectActions, type ComposeOperation, type Project, type Preview, type Instance } from "../domain/compose";
 import { runtimeClient } from "../inventory";
 import { commandError } from "../ipc/errors";
@@ -21,7 +22,7 @@ export function ServicePreview({preview,logs,disabled}:{preview:Preview;logs?:(r
         <div className="compose-line"><Icon name="cube" size={17}/><strong>{s.name}</strong>
           <code>{s.image}</code></div>
         <dl>
-          {([["Depends on",s.dependencies],["Ports",s.ports],["Volumes",s.mounts],["Networks",s.networks]] as const)
+          {([["Build",s.build?[s.build]:[]],["Profiles",s.profiles??[]],["Depends on",s.dependencies],["Ports",s.ports],["Volumes",s.mounts],["Networks",s.networks]] as const)
             .map(([label,values])=>values.length>0 && <div key={label}><dt>{label}</dt><dd>{values.join(" · ")}</dd></div>)}
         </dl>
         {s.instances.length===0 && <small>No containers</small>}
@@ -35,10 +36,11 @@ export function ServicePreview({preview,logs,disabled}:{preview:Preview;logs?:(r
 }
 
 export function ComposeProject({state}:Props) {
-  const choices=state.sources.filter(s=>s.connection?.generation);
+  const choices=state.sources.filter(s=>s.connection?.generation && !isRemote(s));
   const dialog=useRef<HTMLDialogElement>(null);
   const [selected,select]=useState<string>();
   const [project,setProject]=useState<Project>();
+  const [backups,showBackups]=useState(false);
   const [pending,wait]=useState("");
   const [error,fail]=useState("");
   const [editor,edit]=useState<{original:string;draft:string}>();
@@ -56,18 +58,19 @@ export function ComposeProject({state}:Props) {
   }
   function back(){
     if(pending)return;
+    if(backups){showBackups(false);return;}
     if(dirty && !discard){ask(true);return;}
     if(!editor && !log){dialog.current?.close();setProject(undefined);select(undefined);}
     reset();
   }
-  async function run(op:ComposeOperation){
+  async function run(op:ComposeOperation,profiles=project?.selected){
     if(!source?.connection?.generation || pending)return;
     wait(op);fail("");ask(false);
-    const change=["up","stop","restart","down"].includes(op);
+    const change=["build","up","stop","restart","down"].includes(op);
     try{
       const result=await runtimeClient(source.engine).composeWorkspace(source.server,
         source.connection.generation,op,op==="open"?undefined:project?.token,
-        op==="save"||op==="validate"?editor?.draft:undefined);
+        op==="save"||op==="validate"?editor?.draft:undefined,profiles);
       if("yaml" in result){
         const original=result.yaml.replaceAll("\r\n","\n");
         edit({original,draft:original});
@@ -96,12 +99,12 @@ export function ComposeProject({state}:Props) {
     <dialog className="sheet compose-dialog" ref={dialog} aria-labelledby="compose-title"
       onCancel={e=>{e.preventDefault();back();}}>
       {selected!==undefined && <>
-      <header><div><h2 id="compose-title">{log?log.name+" logs":editor?"Edit Compose YAML":preview?.name ?? "Docker Compose"}</h2>
+      <header><div><h2 id="compose-title">{backups?"Project backups":log?log.name+" logs":editor?"Edit Compose YAML":preview?.name ?? "Docker Compose"}</h2>
         {project && <small>{source?.label} · {project.file}{project.dotenv?" · .env detected":""}</small>}</div>
         <button className="icon-btn" aria-label="Close Compose view" disabled={!!pending} onClick={back}><Icon name="close" size={16}/></button>
       </header>
       <div className="sheet-body">
-        {!project ? <>
+        {backups ? source && <ProjectBackups source={source} project={project} busy={!!pending} wait={wait} refresh={state.refresh}/> : !project ? <>
           <p>Open a trusted compose.yaml or docker-compose.yml file to inspect services, dependencies, volumes and ports before running anything.</p>
           <label>Runtime<Select aria-label="Compose runtime" value={selected} disabled={!!pending} onChange={e=>select(e.target.value)}>
             <option value="">Choose runtime</option>
@@ -120,19 +123,29 @@ export function ComposeProject({state}:Props) {
               <button className="btn small" disabled={disabled} onClick={()=>void run("refresh")}>Refresh</button>
               <button className="btn small" disabled={disabled} onClick={()=>void run("edit")}>Edit YAML</button>
             </div>
+            {!!project.available?.length && <div className="compose-line" role="group" aria-label="Compose profiles">
+              <strong>Profiles</strong>
+              {project.available.map(name=>{
+                const active=project.selected.includes(name);
+                return <label key={name}><input type="checkbox" disabled={disabled} checked={active}
+                  onChange={()=>void run("refresh",active?project.selected.filter(p=>p!==name):[...project.selected,name])}/>{name}</label>;
+              })}
+            </div>}
             {project.error && <p role="alert" className="banner banner-danger">{project.error}</p>}
             {preview && <ServicePreview preview={preview} logs={logs} disabled={disabled}/>}
+            {preview?.services.some(s=>s.build) && <p>Build runs trusted Dockerfiles and can replace local image tags. Review context files and .dockerignore first.</p>}
             {preview && !preview.blocked && <p>Start uses local images without recreating containers. Stop keeps them. Down removes containers and project networks but retains named volumes.</p>}
           </>}
       </div>
-      {project?.message && !editor && !log && !error && <div className="compose-status" role="status">{project.message}</div>}
-      {pending && <div className="compose-status" role="status">Waiting for {pending==="open"?"file selection":"Docker Compose"}…</div>}
+      {!backups && project?.message && !editor && !log && !error && <div className="compose-status" role="status">{project.message}</div>}
+      {pending && <div className="compose-status" role="status">Waiting for {pending==="open"?"file selection":backups?"project backup operation":"Docker Compose"}…</div>}
       {(error || (!source && project)) && <div role="alert" className="banner banner-danger">{error||"Runtime changed. Reopen the project."}</div>}
       <footer className="sheet-actions">
         {discard ? <><strong>Discard unsaved edits?</strong><button className="btn" onClick={()=>ask(false)}>Keep editing</button>
           <button className="btn danger" onClick={back}>Discard</button></> : <>
-          <button className="btn" disabled={!!pending} onClick={back}>{editor||log?"Back":"Close"}</button>
-          {!project ? <button className="btn primary" disabled={disabled} onClick={()=>void run("open")}>Open YAML…</button> :
+          <button className="btn" disabled={!!pending} onClick={back}>{backups||editor||log?"Back":"Close"}</button>
+          {!backups && !editor && !log && <button className="btn" disabled={disabled} onClick={()=>{fail("");showBackups(true);}}>Backups…</button>}
+          {backups ? null : !project ? <button className="btn primary" disabled={disabled} onClick={()=>void run("open")}>Open YAML…</button> :
             editor ? <>
               <button className="btn" disabled={disabled||!editor.draft} onClick={()=>void run("validate")}>Validate</button>
               <button className="btn primary" disabled={disabled||!dirty||!editor.draft} onClick={()=>void run("save")}>Save YAML…</button>
@@ -140,6 +153,7 @@ export function ComposeProject({state}:Props) {
               <button className="btn danger" disabled={disabled||!actions.down} onClick={()=>void run("down")}>Down…</button>
               <button className="btn" disabled={disabled||!actions.stop} onClick={()=>void run("stop")}>Stop</button>
               <button className="btn" disabled={disabled||!actions.restart} onClick={()=>void run("restart")}>Restart</button>
+              {preview?.services.some(s=>s.build) && <button className="btn" disabled={disabled||!!preview.blocked} onClick={()=>void run("build")}>Build…</button>}
               <button className="btn primary" disabled={disabled||!actions.up} onClick={()=>void run("up")}>Start</button>
             </>}
         </>}

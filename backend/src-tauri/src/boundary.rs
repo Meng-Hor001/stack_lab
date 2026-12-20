@@ -20,22 +20,23 @@ fn valid(command: &str, payload: &Value) -> bool {
         return false;
     };
     let fields: &[&str] = match command {
-        "about_system" | "check_update" | "host_metrics" | "engine_doctor" | "install_runtime" => {
-            &[]
-        }
+        "about_system" | "check_update" | "host_metrics" | "install_runtime" => &[],
         "install_update" => &["version", "output"],
         "open_stacklab_project" => &["releases"],
         "inventory_events" => &["engine", "since"],
-        "list_containers" | "engine_report" | "resource_inventory" => &["engine"],
+        "list_containers" | "engine_report" | "resource_inventory" | "container_usage" => {
+            &["engine"]
+        }
         "resource_action" => &["engine", "server", "action"],
         "configure_container" => &["engine", "edit"],
         "local_https" => &["action", "route"],
         "run_workflow" => &["engine", "id", "generation", "document"],
-        "compose_workspace" => &["engine", "server", "generation", "request"],
+        "project_archive" | "compose_workspace" => &["engine", "server", "generation", "request"],
         "compose_project" => &["engine", "server", "generation", "up"],
         "create_container" => &["engine", "draft"],
         "change_container" => &["engine", "id", "name", "action"],
         "manage_stacklab" => &["engine", "start"],
+        "remote_docker" => &["action"],
         "follow_logs" => &["engine", "id", "server", "generation"],
         "read_logs" => &["token", "close"],
         "recent_logs" | "container_stats" => &["engine", "id"],
@@ -71,6 +72,7 @@ fn valid(command: &str, payload: &Value) -> bool {
     if let Some(engine) = args.get("engine") {
         if !engine.as_str().is_some_and(|s| s.len() < 32)
             || serde_json::from_value::<Engine>(engine.clone()).is_err()
+            || (engine == "remote" && !remote_ready(command))
         {
             return false;
         }
@@ -113,6 +115,16 @@ fn valid(command: &str, payload: &Value) -> bool {
                 .as_str()
                 .is_some_and(|s| !s.is_empty() && s.len() <= 128)
                 && args["document"].as_str().is_some_and(|s| s.len() <= 16384)
+        }
+        "project_archive" => {
+            ["server", "generation"].iter().all(|k| {
+                args[*k]
+                    .as_str()
+                    .is_some_and(|s| !s.is_empty() && s.len() <= 1024)
+            }) && serde_json::from_value::<crate::commands::projects::Request>(
+                args["request"].clone(),
+            )
+            .is_ok_and(|r| r.valid())
         }
         "compose_workspace" => {
             ["server", "generation"].iter().all(|key| {
@@ -166,6 +178,12 @@ fn valid(command: &str, payload: &Value) -> bool {
             )
         }
         "open_stacklab_project" => args["releases"].is_boolean(),
+        #[cfg(target_os = "linux")]
+        "remote_docker" => {
+            args["action"].to_string().len() <= 4096
+                && serde_json::from_value::<crate::adapters::remote::Action>(args["action"].clone())
+                    .is_ok_and(|action| action.valid())
+        }
         "health" => args["url"].as_str().is_some_and(|url| url.len() <= 128),
         "manage_stacklab" => args["start"].is_boolean(),
         "api_credentials" => {
@@ -367,6 +385,27 @@ fn valid(command: &str, payload: &Value) -> bool {
     }
 }
 
+// Commands that never read local paths or treat a published port as local.
+// New commands stay unavailable to a remote host until they are listed here.
+fn remote_ready(command: &str) -> bool {
+    matches!(
+        command,
+        "list_containers"
+            | "inventory_events"
+            | "resource_inventory"
+            | "resource_action"
+            | "create_container"
+            | "configure_container"
+            | "change_container"
+            | "recent_logs"
+            | "follow_logs"
+            | "container_stats"
+            | "container_usage"
+            | "container_tool"
+            | "terminal_open"
+    )
+}
+
 fn valid_request(value: &Value) -> bool {
     let Some(d) = value.as_object() else {
         return false;
@@ -418,7 +457,6 @@ fn released(command: &str) -> bool {
     matches!(
         command,
         "list_containers"
-            | "engine_doctor"
             | "inventory_events"
             | "check_update"
             | "install_update"
@@ -436,6 +474,7 @@ fn released(command: &str) -> bool {
             | "engine_report"
             | "install_runtime"
             | "manage_stacklab"
+            | "remote_docker"
             | "api_library"
             | "api_credentials"
             | "request_history"
@@ -445,6 +484,7 @@ fn released(command: &str) -> bool {
             | "local_https"
             | "run_workflow"
             | "compose_project"
+            | "project_archive"
             | "compose_workspace"
             | "create_container"
             | "change_container"
@@ -464,6 +504,7 @@ fn released(command: &str) -> bool {
             | "follow_logs"
             | "read_logs"
             | "container_stats"
+            | "container_usage"
             | "health"
     )
 }
@@ -537,7 +578,59 @@ mod tests {
         assert!(valid("container_archive", &archive));
         archive["path"] = json!("/tmp/file");
         assert!(!valid("container_archive", &archive));
-        assert!(!released("remote_docker"));
+    }
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn remote_runtime_is_limited_to_host_independent_commands() {
+        assert!(include_str!("../permissions/desktop.toml").contains("\"remote_docker\""));
+        assert!(released("remote_docker"));
+        for command in ["project_archive", "compose_workspace", "local_https"] {
+            assert!(released(command) && !remote_ready(command));
+        }
+        let allowed = |action: Value| valid("remote_docker", &json!({"action":action}));
+        assert!(allowed(json!({"kind":"status"})) && allowed(json!({"kind":"disconnect"})));
+        let mut connect = json!({"kind":"connect","target":{"ssh":{"host":"build","user":"deploy","port":null,"folder":""},"socket":"/var/run/docker.sock"}});
+        assert!(allowed(connect.clone()));
+        connect["target"]["ssh"]["host"] = json!("-oProxyCommand=id");
+        assert!(!allowed(connect.clone()));
+        connect["target"]["ssh"]["host"] = json!("build");
+        connect["target"]["command"] = json!("id");
+        assert!(!allowed(connect));
+
+        let id = "a".repeat(64);
+        for engine in ["local", "remote"] {
+            assert!(valid("list_containers", &json!({"engine":engine})));
+            assert!(valid("recent_logs", &json!({"engine":engine,"id":id})));
+        }
+        let blocked = [
+            (
+                "health",
+                json!({"id":id,"url":"http://127.0.0.1:8080/health"}),
+            ),
+            ("manage_stacklab", json!({"start":true})),
+            (
+                "compose_project",
+                json!({"server":"s","generation":"g","up":true}),
+            ),
+            (
+                "run_workflow",
+                json!({"id":id,"generation":"g","document":"{}"}),
+            ),
+            (
+                "container_archive",
+                json!({"server":"s","generation":"g","container":null,"name":"orders"}),
+            ),
+            (
+                "volume_archive",
+                json!({"server":"s","generation":"g","created":null,"name":"orders","job":uuid::Uuid::new_v4().to_string()}),
+            ),
+        ];
+        for (command, mut payload) in blocked {
+            payload["engine"] = json!("local");
+            assert!(valid(command, &payload), "{command}");
+            payload["engine"] = json!("remote");
+            assert!(!valid(command, &payload), "{command}");
+        }
     }
     #[test]
     fn protocol_commands_accept_only_typed_inputs() {
@@ -573,6 +666,15 @@ mod tests {
         assert!(!valid("list_containers", &json!({"engine":"kiri"})));
         assert!(released("change_container"));
         assert!(released("host_metrics") && valid("host_metrics", &json!({})));
+        assert!(include_str!("../permissions/desktop.toml").contains("\"container_usage\""));
+        for engine in ["native", "remote"] {
+            assert!(valid("container_usage", &json!({"engine":engine})));
+        }
+        assert!(released("container_usage"));
+        assert!(!valid(
+            "container_usage",
+            &json!({"engine":"local","id":"a"})
+        ));
         assert!(!valid("host_metrics", &json!({"engine":"local"})));
         let mut update = json!({"version":"1.9.1","output":"__CHANNEL__:123"});
         assert!(released("install_update") && valid("install_update", &update));
@@ -586,7 +688,6 @@ mod tests {
         assert!(valid("install_runtime", &json!({})));
         assert!(!valid("install_runtime", &json!({"packages":["extra"]})));
         assert!(valid("list_containers", &json!({"engine":"local"})));
-        assert!(!valid("list_containers", &json!({"engine":"remote"})));
         assert!(!valid("unknown", &json!({})));
         assert!(valid("workspace", &json!({"action":{"kind":"list"}})));
         assert!(!valid(

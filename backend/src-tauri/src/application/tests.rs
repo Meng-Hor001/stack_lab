@@ -140,6 +140,7 @@ fn health_probe_is_bound_to_published_port() {
 impl InventoryReader for Fake {
     fn connection(&self) -> Connection {
         Connection {
+            host: None,
             generation: "session".into(),
             affinity_unavailable: false,
             socket: "test".into(),

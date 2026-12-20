@@ -6,6 +6,7 @@ export const engines = {
   podman: "Rootless Podman",
   rootless: "Rootless Docker",
   stacklab: "Private Docker",
+  remote: "Remote Docker",
 };
 export type Engine = keyof typeof engines;
 export function engineSession(win: Window, ipc: boolean) {

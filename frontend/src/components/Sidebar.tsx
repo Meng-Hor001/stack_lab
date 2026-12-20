@@ -5,6 +5,10 @@ import { Icon } from "./Icon";
 import type { HostMetrics } from "../domain/overview";
 import type { Page } from "../domain/resources";
 import type { EngineControl } from "../state/useEngineControl";
+import { demo, engine as profile, multiRuntime } from "../inventory";
+
+// Host metrics always describe this computer, never the remote Docker host.
+const remote = !demo && profile === "remote";
 
 type Navigation = {
   counts: Partial<Record<Page, number>>;
@@ -20,7 +24,7 @@ type Navigation = {
 export const NavigationContext = createContext<Navigation | null>(null);
 
 const glyph = {
-  Overview:"overview", Containers:"cube", Images:"stacks", Volumes:"volume", Networks:"network",
+  Overview:"overview", Monitoring:"activity", Containers:"cube", Images:"stacks", Volumes:"volume", Networks:"network",
   "API client":"api", "Engine Center":"server", Settings:"settings",
 } as const;
 
@@ -62,17 +66,17 @@ function RuntimeSummary({ info }: { info: Navigation }) {
   const state = info.connected ? "Online" : info.stale ? "Stale" : info.busy ? "Checking" : "Offline";
   return <div className="runtime-summary">
     <div className="runtime-head">
-      <strong>Local runtimes</strong>
+      <strong>{multiRuntime ? "Runtimes" : remote ? "Remote runtime" : "Local runtimes"}</strong>
       <span className="dot" data-tone={info.connected ? "mint" : "amber"}>{state}</span>
     </div>
     <div className="runtime-stat"><span>Running</span>
       <b>{(info.connected || info.stale) && info.counts.Containers != null ? info.running + " / " + info.counts.Containers : "—"}</b></div>
     {cpu != null && <>
-      <div className="runtime-stat"><span>Host CPU</span><b>{Math.round(cpu)}%</b></div>
+      <div className="runtime-stat"><span>{remote ? "Local CPU" : "Host CPU"}</span><b>{Math.round(cpu)}%</b></div>
       <Meter name="Host CPU usage" value={cpu} max={100}/>
     </>}
     {ram && ram[1] > 0 && <>
-      <div className="runtime-stat"><span>Memory</span><b>{gib(ram[0])} / {gib(ram[1])} GiB</b></div>
+      <div className="runtime-stat"><span>{remote ? "Local memory" : "Memory"}</span><b>{gib(ram[0])} / {gib(ram[1])} GiB</b></div>
       <Meter name="Host memory usage" value={ram[0]} max={ram[1]}/>
     </>}
     {info.engine?.supported && <EngineSwitch engine={info.engine}/>}
@@ -95,6 +99,7 @@ export function Sidebar({ page, navigate }: { page: Page; navigate: (page: Page)
   return <div className="nav-frame">
     <nav className="stack-nav" data-collapsed={!!info?.collapsed} aria-label="Main navigation">
       {item("Overview")}
+      {item("Monitoring")}
       <div className="side-group"><h2>Docker</h2>
         {(["Containers","Images","Volumes","Networks"] as const).map(item)}
       </div>

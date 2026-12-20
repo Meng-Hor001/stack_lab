@@ -1,6 +1,6 @@
 import {useState} from "react";
 import type {Container} from "../domain/containers";
-import type {Runtime} from "../domain/runtimes";
+import { isRemote, type Runtime } from "../domain/runtimes";
 import {runtimeClient} from "../inventory";
 import {commandError} from "../ipc/errors";
 import type {useInventory} from "../state/useInventory";
@@ -14,7 +14,7 @@ export function ContainerArchive({state,backup,close,volumes}:{volumes:()=>void;
   const [busy,wait]=useState(false);
   const [error,fail]=useState("");
   const source=backup?.runtime ?? selected;
-  const available=state.sources.filter(s=>s.connection?.generation);
+  const available=state.sources.filter(s=>s.connection?.generation && !isRemote(s));
   const valid=source && available.some(s=>s.engine===source.engine && s.server===source.server &&
     s.connection?.generation===source.connection?.generation);
   function dismiss(){

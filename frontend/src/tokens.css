@@ -80,3 +80,49 @@
   --radius-12: 12px;
   --radius-16: 16px;
 }
+
+/* Shadows and dialog backdrops. Older webviews do not inherit variables into ::backdrop. */
+:root, ::backdrop {
+  --shade: 0 0 0;
+  --shade-strength: 1;
+  --scrim: #060a0fb8;
+}
+:root { --ssh-tile: #123d57; }
+
+/* Light theme. Same variable names as the Figma file's white mode. */
+:root[data-theme=light] {
+  color-scheme: light;
+  --color-canvas: #ffffff;
+  --color-surface: #f5f8fa;
+  --color-raised: #ebf1f4;
+  --color-active: #dbe5eb;
+  --color-field: #ffffff;
+  --color-line: #dfe7ec;
+  --color-edge: #c3cfd8;
+  --color-ink: #0f1c27;
+  --color-soft: #3f5163;
+  --color-muted: #586a7b;
+  --color-mint: #0a7560;
+  --color-danger: #b3261e;
+  --color-amber: #85560a;
+  --color-blue: #1d5fc4;
+  --color-mint-dim: #dcf4ed;
+  --color-mint-line: #8ccdbb;
+  --color-on-mint: #ffffff;
+  --color-danger-dim: #fdeceb;
+  --color-danger-tint: #fbdcd9;
+  --color-danger-line: #e0a09b;
+  --color-amber-dim: #fdf4e1;
+  --color-amber-line: #dfc288;
+  --ssh-tile: #dcebff;
+}
+:root[data-theme=light], :root[data-theme=light] ::backdrop {
+  --shade: 15 28 39;
+  --shade-strength: .34;
+  --scrim: #0f1c276b;
+}
+/* The same drawings with the light colors. */
+:root[data-theme=light] img[src="/stacklab.svg"] { content: url(/stacklab-light.svg); }
+:root[data-theme=light] img[src="/icons/mark.svg"] { content: url(/icons/mark-light.svg); }
+:root[data-theme=light] img[src="/icons/chevron.svg"] { content: url(/icons/chevron-light.svg); }
+:root[data-theme=light] select { background-image: url(/icons/chevron-light.svg); }

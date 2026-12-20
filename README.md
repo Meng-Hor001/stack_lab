@@ -38,7 +38,7 @@ Open [the browser demo](http://127.0.0.1:1420/?demo=1). Select **API client → 
 | Organize API requests into reusable collections | [Postman collections](https://learning.postman.com/docs/collections/collections-overview/) |
 | Follow a local service from its published port to a request, response and logs | StackLab on a supported runtime. On Windows and macOS, start Docker Desktop with Linux containers first. |
 
-See [local tools and limitations](docs/local-tools.md) for Compose, HTTPS, workflows and diagnostics. Check the [release notes](docs/releases/v1.9.1.md) before upgrading.
+See [local tools and limitations](docs/local-tools.md) for Compose, HTTPS, workflows and diagnostics. Check the [release notes](docs/releases/v1.14.0.md) before upgrading.
 
 ## How it works
 
@@ -60,8 +60,8 @@ on Linux, `shasum -a 256` on macOS or `Get-FileHash` in PowerShell.
 
 | Platform | Install | Remove |
 | --- | --- | --- |
-| Arch Linux x86-64 | `sudo pacman -U ./stacklab-1.9.1-1-x86_64.pkg.tar.zst` | `sudo pacman -R stacklab` |
-| Ubuntu x86-64 | `sudo apt install ./StackLab_1.9.1_amd64.deb` | `sudo apt remove stack-lab` |
+| Arch Linux x86-64 | `sudo pacman -U ./stacklab-1.14.0-1-x86_64.pkg.tar.zst` | `sudo pacman -R stacklab` |
+| Ubuntu x86-64 | `sudo apt install ./StackLab_1.14.0_amd64.deb` | `sudo apt remove stack-lab` |
 | Linux AppImage | Grant execute permission and open the file. FUSE 2 may be required. | Delete the AppImage |
 | Windows x64 | Run the unsigned setup executable | Settings → Apps → Installed apps → StackLab → Uninstall |
 | macOS | Drag StackLab from the DMG to Applications. This build is ad hoc signed and may be blocked by Gatekeeper. | Move StackLab from Applications to Trash |
@@ -81,6 +81,8 @@ Export masks common credential patterns and query strings. It can miss sensitive
 ## Navigation
 
 Open **Tools → API client** for standalone HTTP requests, collections and environments. After sending, use **Response → Checks** to verify status, maximum duration, required headers and JSON values. Save the request to retain the checks.
+
+Open **Monitoring** to compare CPU, memory, network and disk use across running containers. See the [monitoring guide](docs/releases/v1.14.0.md) for history, alerts and limits.
 
 Open **Containers** for the full list. Compose projects are grouped in it; choose **Compose** in the status menu to show only those.
 Press Ctrl+K to find containers. Use the refresh icon on the inventory page for a new snapshot.
@@ -291,8 +293,12 @@ If your service logs an exact field such as `X-Request-ID=<uuid>`, select
 across tabs. Cancellation stops local waiting and cannot undo a server write.
 
 After a second send, click **Previous** in the response bar to inspect the earlier
-status, URL, headers and body. Each tab retains one previous response in memory.
+status, URL, headers and body. Use **Compare** to pin a baseline and inspect changed fields.
+The previous reply and optional baseline stay in the current tab.
 Changing service or origin clears it. Logs remain associated with the current response.
+
+Choose **Run collection** to select and reorder requests, run saved checks and export a report.
+See the [Advanced API Client guide](docs/releases/v1.13.0.md) for chaining and failure handling.
 
 Use **Review saved fields** in the Save request dialog to inspect the template.
 StackLab checks common credential names in URL queries, headers, parameters,
@@ -462,6 +468,14 @@ for the listed packages and their dependencies through polkit and pacman.
 This requires a desktop authentication agent. Other distributions use manual
 package installation. Choosing Local Docker skips this installer.
 StackLab leaves socket permissions and external engine services alone.
+
+### Remote Docker over SSH
+
+On Linux, choose **Engine Center → Remote Docker** to manage Docker Engine on
+another computer. Sign in once with `ssh` in a terminal and accept the host key,
+then enter the host, the Docker socket path and an optional key. Access to a
+Docker socket gives full control of that host. See
+[what works on a remote host](docs/local-tools.md#remote-docker-over-ssh).
 
 ## Using Docker Engine directly
 

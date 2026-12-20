@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { removable } from "../domain/containers";
 import { ContainerTools } from "./ContainerTools";
 import { healthPort, type Action, type Container } from "../inventory";
+import { isRemote } from "../domain/runtimes";
 import { Icon } from "./Icon";
 import { Status } from "./Status";
 
@@ -44,13 +45,13 @@ export function ContainerDetails({ row, busy, focus, metrics, test, show, tell, 
     </div>
     <div className="port-cards" role="group" aria-label="Published ports">
       {row.ports.map((p,i) => {
-        const open = active && healthPort(p);
+        const open = active && !isRemote(row.runtime) && healthPort(p);
         return <div className="port-mapping" key={i}>
           <button disabled={!open || busy} title={open ? "Test this port here" : undefined} aria-label={"Test port " + p.host} onClick={() => test(p.host)}>
             <span><small>Host</small><b>{p.host}</b></span><i/><Icon name="arrow" size={16}/>
             <span><small>Container</small><b>{p.target.replace("/tcp", "")}</b></span>
           </button>
-          <div><small>Bound to {p.ip || "all interfaces"}</small></div>
+          <div><small>Bound to {p.ip || "all interfaces"}{isRemote(row.runtime) && " on the remote host"}</small></div>
         </div>;
       })}
       {!row.ports.length && <p>No published ports</p>}

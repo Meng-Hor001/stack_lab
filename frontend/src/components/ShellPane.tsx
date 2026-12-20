@@ -6,6 +6,7 @@ import "@xterm/xterm/css/xterm.css";
 import { engine as defaultEngine, dockerDesktop, runtimeClient, type Container } from "../inventory";
 import { connectShell } from "../ipc/terminal";
 import { commandError } from "../ipc/errors";
+import { onThemeChange, terminalColors } from "../state/theme";
 
 import type { KeyTask, SshTarget } from "../ipc/client";
 
@@ -28,8 +29,7 @@ export default function ShellPane({row, shell, active, ssh, task}: Props) {
     const term = new Terminal({
       fontFamily:'"IBM Plex Mono", "Liberation Mono", monospace',
       fontSize:14, lineHeight:1.2, scrollback:4000, cursorBlink:true, disableStdin:true,
-      theme:{background:"#0b121a",foreground:"#ecf2f7",cursor:"#6fe1c2",
-        selectionBackground:"#2a3c4b",green:"#6fe1c2",red:"#ffa5a1",blue:"#85baff"},
+      ...terminalColors(),
       linkHandler:{activate: () => {}},
     });
     const fit = new FitAddon(), search = new SearchAddon();
@@ -84,6 +84,9 @@ export default function ShellPane({row, shell, active, ssh, task}: Props) {
     fit.fit();
     term.focus();
   }, [active, fontSize, attempt]);
+  useEffect(() => onThemeChange(() => {
+    if (instance.current) Object.assign(instance.current.term.options, terminalColors());
+  }), []);
   useEffect(() => {
     if (!message) return;
     const timeout = window.setTimeout(() => tell(""), 2500);

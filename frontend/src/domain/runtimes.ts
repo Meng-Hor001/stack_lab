@@ -1,6 +1,6 @@
 import type { Container, Snapshot } from "./containers.ts";
 
-export type Profile = "native" | "local" | "stacklab" | "rootless" | "podman";
+export type Profile = "native" | "local" | "stacklab" | "rootless" | "podman" | "remote";
 export type Runtime = Pick<Snapshot, "server" | "connection" | "images" | "images_unavailable" | "network_names"> & {
   engine: Profile;
   label: string;
@@ -10,6 +10,11 @@ export type Fleet = {
   rows: Container[];
   failures: string[];
 };
+
+/** Published ports, host paths and local archives only work with an engine on this computer. */
+export function isRemote(runtime?: { engine: Profile }) {
+  return runtime?.engine === "remote";
+}
 
 export function rowKey(row: Pick<Container, "id" | "runtime">) {
   return row.runtime ? JSON.stringify([row.runtime.engine, row.runtime.server, row.id]) : row.id;
@@ -37,7 +42,7 @@ export async function collect(
     if (socket && sockets.has(socket)) return;
     if (socket) sockets.add(socket);
     const runtime = { engine, server, connection, images, network_names: result.value.network_names, images_unavailable: result.value.images_unavailable,
-      label: labels[engine] };
+      label: connection?.host ? labels[engine] + " · " + connection.host : labels[engine] };
     fleet.sources.push(runtime);
     fleet.rows.push(...rows.map(row => ({ ...row, runtime })));
   });

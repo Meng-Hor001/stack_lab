@@ -1,12 +1,12 @@
 import { destination, resolveRequest, reviewTemplate, type Environment, type Saved } from "./apiLibrary.ts";
-import { evaluateChecks, emptyChecks, readPointer } from "./responseChecks.ts";
+import { checkProblem, evaluateChecks, emptyChecks, readPointer } from "./responseChecks.ts";
 import { fillPath, originOf, pathNames, pathValue, type Draft, type Reply } from "./requests.ts";
 import { publishedServices, targetKey } from "./serviceLink.ts";
 
 export type Step = { request:Saved; values:Record<string,string> };
 export type Outcome = {
   step:number; method:Draft["method"]; status?:number; ms?:number;
-  checks:ReturnType<typeof evaluateChecks>; result:"Passed"|"Failed"|"Cancelled"|"Invalid path"|"Request error";
+  checks:ReturnType<typeof evaluateChecks>; result:"Passed"|"Failed"|"Cancelled"|"Invalid path"|"Request error"|"Skipped";
 };
 type Services = ReturnType<typeof publishedServices>;
 
@@ -49,11 +49,14 @@ export function planRun(steps:Step[], env:Environment|undefined, services:Servic
   if (!steps.length || steps.length > 50) throw Error("Select 1–50 requests.");
   let previous:string|undefined;
   return steps.map(step => {
+    const problem=step.request.checks && checkProblem(step.request.checks);
+    if(problem)throw Error(step.request.name+" · "+problem);
     const priorOrigin = previous;
     const draft = build(step,env,services,priorOrigin ? {origin:priorOrigin} : undefined);
     const origin = originOf(draft.url);
     previous = origin;
-    return {step,origin,draft,resolve:(reply?:Reply) => {
+    const chained=pathNames(step.request.url).some(name=>Object.hasOwn(step.values,name)&&step.values[name].startsWith("@/"));
+    return {step,origin,draft,chained,resolve:(reply?:Reply) => {
       const next = build(step,env,services,reply && priorOrigin ? {origin:priorOrigin,reply} : undefined);
       if (originOf(next.url) !== origin) throw Error("Destination changed.");
       return next;
@@ -62,11 +65,15 @@ export function planRun(steps:Step[], env:Environment|undefined, services:Servic
 }
 
 export async function executeRun(plan:ReturnType<typeof planRun>, send:(d:Draft)=>Promise<Reply>,
-  signal:AbortSignal, progress:(o:Outcome)=>void) {
+  signal:AbortSignal, progress:(o:Outcome)=>void, continueOnFailure=false) {
   let prior:Reply|undefined;
   for (const [i,item] of plan.entries()) {
     if (signal.aborted) return;
     const row:Outcome = {step:i+1,method:item.draft.method,checks:[],result:"Invalid path"};
+    if(item.chained && !prior){
+      progress({...row,result:"Skipped"});
+      continue;
+    }
     try {
       const draft = item.resolve(prior);
       row.result = "Request error";
@@ -82,6 +89,9 @@ export async function executeRun(plan:ReturnType<typeof planRun>, send:(d:Draft)
       }
     } catch { if (signal.aborted) row.result = "Cancelled"; }
     progress(row);
-    if (row.result !== "Passed") return;
+    if (row.result !== "Passed") {
+      prior=undefined;
+      if(!continueOnFailure || signal.aborted)return;
+    }
   }
 }

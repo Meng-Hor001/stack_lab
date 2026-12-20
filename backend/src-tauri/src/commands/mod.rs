@@ -1,4 +1,5 @@
 mod error;
+pub mod projects;
 pub mod requests;
 pub mod terminal;
 use error::{Code, Failure, Reply};
@@ -95,6 +96,20 @@ pub async fn container_stats(
 }
 
 #[tauri::command]
+pub async fn container_usage(
+    app: AppHandle,
+    engine: Engine,
+) -> Reply<crate::adapters::metrics::Fleet> {
+    work(move || {
+        let client = app.state::<Session>().reader(engine)?;
+        let usage = client.usage()?;
+        client.verify()?;
+        Ok(usage)
+    })
+    .await
+}
+
+#[tauri::command]
 pub async fn resource_inventory(
     app: AppHandle,
     engine: Engine,
@@ -107,9 +122,35 @@ pub async fn manage_stacklab(app: AppHandle, engine: Engine, start: bool) -> Rep
     work(move || app.state::<Session>().manage_stacklab(engine, start)).await
 }
 
+#[cfg(target_os = "linux")]
 #[tauri::command]
-pub async fn engine_doctor() -> Reply<Vec<String>> {
-    work(crate::adapters::engine::doctor).await
+pub async fn remote_docker(
+    app: AppHandle,
+    action: crate::adapters::remote::Action,
+) -> Reply<Option<crate::adapters::remote::Status>> {
+    use crate::adapters::remote::{self, Action};
+    work(move || {
+        let session = app.state::<Session>();
+        match action {
+            Action::Status => {}
+            Action::Connect { target } => {
+                session.replace_remote(|| remote::connect(&target).map(Some))?
+            }
+            Action::Disconnect => session.replace_remote(|| {
+                remote::disconnect();
+                Ok(None)
+            })?,
+        }
+        Ok(remote::status())
+    })
+    .await
+}
+
+#[cfg(not(target_os = "linux"))]
+#[tauri::command]
+pub async fn remote_docker(action: serde_json::Value) -> Reply<()> {
+    let _ = action;
+    Err("Remote Docker requires the Linux desktop app.".into())
 }
 
 #[tauri::command]

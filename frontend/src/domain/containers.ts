@@ -37,7 +37,7 @@ export type Draft = Settings & {
   volumes?: { name: string; destination: string; readonly: boolean }[];
 };
 export type Action = "start" | "stop" | "restart" | "remove";
-export type Connection = { affinity_unavailable?: boolean; generation?: string; version: string; socket: string };
+export type Connection = { affinity_unavailable?: boolean; generation?: string; version: string; socket: string; host?: string };
 export type Snapshot = { network_names?: string[] | null; images_unavailable?: boolean; rows: Container[]; images: string[]; server: string; connection?: Connection };
 export type EngineReport = {
   packages: string[];
@@ -101,7 +101,10 @@ export function checkConflicts(snapshot: Container[], name: string, port: string
   const reusable = (r: Container) => recreate && recreate.id === r.id &&
     recreate.runtime?.engine === r.runtime?.engine && recreate.runtime?.server === r.runtime?.server &&
     ["created","exited"].includes(r.state);
-  if (port && snapshot.some(r => !reusable(r) && r.ports.some(p =>
+  // A remote host has its own ports. Local runtimes share this computer's.
+  const samePorts = (r: Container) => !destination ||
+    (r.runtime?.engine === "remote") === (destination.engine === "remote");
+  if (port && snapshot.some(r => samePorts(r) && !reusable(r) && r.ports.some(p =>
     p.target.endsWith("/" + protocol) && Number(p.host) === Number(port) &&
     ["", "0.0.0.0", "127.0.0.1"].includes(p.ip)
   ))) return "Port " + port + " is already in use.";
@@ -116,12 +119,6 @@ export function healthPort(port: Port) {
   return (port.ip === "127.0.0.1" || port.ip === "0.0.0.0")
     && validPort(port.host) && port.target.endsWith("/tcp")
     && validPort(port.target.slice(0, -4));
-}
-
-export function healthUrl(row: Container | undefined, selected: string) {
-  if (row?.state !== "running") return "";
-  const port = row.ports.find(p => healthPort(p) && (!selected || p.host === selected));
-  return port ? "http://127.0.0.1:" + port.host + "/health" : "";
 }
 
 export function removable(row: Container) {

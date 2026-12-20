@@ -19,3 +19,15 @@ test("Compose IPC binds operations to a runtime and a picker token",async()=>{
     ["compose_workspace",{...base,request:{operation:"save",token:"token",yaml:"# unchanged"}}]
   ]);
 });
+test("Compose build uses the reviewed profiles and picker token",async()=>{
+  const client=desktopClient({invoke:async(_,args)=>args.request},"native",false);
+  assert.deepEqual(await client.composeWorkspace("daemon","session","build","token",undefined,["dev","test"]),
+    {operation:"build",token:"token",profiles:["dev","test"]});
+});
+test("project backup binds the runtime, project and profiles without an arbitrary path",async()=>{
+  const client=desktopClient({invoke:async(command,args)=>({command,args})},"native",false);
+  const request={operation:"schedule",token:"project",profiles:["dev"],password:"example password",hours:24,keep:7};
+  assert.deepEqual(await client.projectArchive("server","session",request),{
+    command:"project_archive",args:{engine:"native",server:"server",generation:"session",request}
+  });
+});

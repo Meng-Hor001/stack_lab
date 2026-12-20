@@ -1,6 +1,6 @@
 import { LocalHttps } from "../components/LocalHttps";
 import { useEffect, useState, type ReactNode } from "react";
-import { multiRuntime, setMultiRuntime, apiCredentials, demo, desktop, disconnect, dockerDesktop, engine, engines, installed, selectEngine, switchDemo, type Engine } from "../inventory";
+import { multiRuntime, setMultiRuntime, apiCredentials, demo, desktop, disconnect, dockerDesktop, engine, engines, installed, remote, selectEngine, switchDemo, type Engine } from "../inventory";
 import { commandError } from "../ipc/errors";
 import { version } from "../components/About";
 import { ConfirmDialog } from "../components/ConfirmDialog";
@@ -11,8 +11,11 @@ import { WorkspacePicker } from "../components/WorkspacePicker";
 import { sessionOnly, setSessionOnly } from "../state/credentialMode";
 import { useRequestHistory } from "../state/useRequestHistory";
 import { useWorkspaces } from "../state/Workspaces";
+import { setTheme, themeChoice, type Theme } from "../state/theme";
 import type { Session } from "../state/session";
 import "./Settings.css";
+
+const themes: [Theme, string][] = [["dark", "Dark"], ["light", "Light"], ["system", "System"]];
 
 type Store = "locked" | "unlocked" | "session" | "checking";
 const stores: Record<Store, [string, string]> = {
@@ -30,6 +33,7 @@ export function Settings({ header, containers, rows=[] }: { header: Session; con
   const { current } = useWorkspaces();
   const { enabled, entries, workflows, timelines, error, apply } = useRequestHistory(current?.id);
   const [store, setStore] = useState<Store>(sessionOnly() ? "session" : desktop ? "checking" : "locked");
+  const [theme, chooseTheme] = useState<Theme>(themeChoice);
   const [problem, report] = useState("");
   const [dialog, open] = useState<"diagnostics" | "history" | null>(null);
   const [notice, notify] = useState<Notice | null>(null);
@@ -55,14 +59,14 @@ export function Settings({ header, containers, rows=[] }: { header: Session; con
           <label className="field">Engine profile
             <Select aria-label="Engine profile" value={demo ? "local" : engine} disabled={!desktop}
               onChange={e => { if (e.target.value !== engine) selectEngine(e.target.value as Engine); }}>
-              {(Object.keys(engines) as Engine[]).filter(key => !dockerDesktop || key === "local").map(key => <option key={key} value={key}>{engines[key]}</option>)}
+              {(Object.keys(engines) as Engine[]).filter(key => dockerDesktop ? key === "local" : key !== "remote" || engine === key || remote.available()).map(key => <option key={key} value={key}>{engines[key]}</option>)}
             </Select></label>
           {demo && !installed ? <a className="btn danger" href="?">Disconnect</a> :
             <button className="btn danger" disabled={!installed} onClick={() => demo ? switchDemo(false) : disconnect()}>Disconnect</button>}
         </div>
         {desktop && !dockerDesktop && <label className="flex gap-2">
           <input type="checkbox" checked={multiRuntime} onChange={e=>setMultiRuntime(e.target.checked)}/>
-          Include other local runtimes in inventory (reloads the app)
+          Include other runtimes in inventory (reloads the app)
         </label>}
       </Section>
       {desktop && <Section title="Local HTTPS · Experimental" hint="Optional Caddy 2 route on loopback. Direct published ports remain available.">
@@ -95,6 +99,12 @@ export function Settings({ header, containers, rows=[] }: { header: Session; con
       <Section title="Workspace" hint="Collections, environments and history belong to the active workspace.">
         <div className="settings-engine"><WorkspacePicker/>
           {installed && !demo && <button className="btn" onClick={() => switchDemo(true)}>Explore demo</button>}</div>
+      </Section>
+      <Section title="Appearance" hint="Saved on this device. System follows your desktop setting.">
+        <div className="segmented" role="group" aria-label="Theme">
+          {themes.map(([key, label]) => <button key={key} aria-pressed={theme === key}
+            onClick={() => { setTheme(key); chooseTheme(key); }}>{label}</button>)}
+        </div>
       </Section>
     </div>
     <ConfirmDialog open={dialog === "diagnostics"} title="Sanitized diagnostics" description="Review the content before copying it."

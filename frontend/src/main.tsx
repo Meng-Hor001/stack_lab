@@ -1,12 +1,14 @@
 import { TitleBar } from "./components/TitleBar";
 import { Workspaces } from "./state/Workspaces";
 import { firstLaunch, installed } from "./inventory";
-import { EnginePicker } from "./screens/EnginePicker";
+import { Welcome } from "./screens/Welcome";
+import { startTheme } from "./state/theme";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import "./style.css";
 
+startTheme();
 createRoot(document.getElementById("root")!).render(<>
   {installed && <TitleBar/>}
-  {firstLaunch ? <EnginePicker /> : <Workspaces><App /></Workspaces>}
+  {firstLaunch ? <Welcome /> : <Workspaces><App /></Workspaces>}
 </>);

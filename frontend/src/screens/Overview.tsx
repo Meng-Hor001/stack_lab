@@ -3,7 +3,7 @@ import { Icon } from "../components/Icon";
 import { PageState, ProgressLine } from "../components/PageState";
 import { Status } from "../components/Status";
 import "./Overview.css";
-import { demo, desktop, type Container } from "../inventory";
+import { demo, desktop, engine, type Container } from "../inventory";
 import { hostSample, type HostPoint } from "../state/useOverview";
 import type { ResourceSnapshot } from "../state/useOverview";
 import { bridgeInfo, gib, kib, scaleMax, smoothPath } from "../domain/overview";
@@ -38,6 +38,8 @@ export function Overview(props: Props) {
   const label = header.sources?.map(s => s.label).join(", ") || (header.server || snapshotServer ? "Local Docker" : "No runtime");
   const stale = !header.server && !!snapshotServer;
   const offline = !header.server;
+  // Host metrics describe this computer even when Docker runs elsewhere.
+  const here = !demo && engine === "remote" ? "Local " : "";
   const running = rows.filter(r => r.state === "running").length;
   const stopped = rows.length - running;
   const unhealthy = rows.filter(row => row.health === "unhealthy").length;
@@ -61,9 +63,9 @@ export function Overview(props: Props) {
       {!!header.failures?.length && <button className="overview-note" onClick={() => navigate("Engine Center")}>
         <Icon name="info" size={14}/>Unavailable: {header.failures.join(", ")}</button>}
       <div className="overview-metrics">
-        <Metric title="CPU" percent={metrics?.cpu} tone="blue" note={metrics?.cores ? metrics.cores + " logical cores" : ""}/>
-        <Metric title="Memory" pair={metrics?.memory} tone="mint"/>
-        <Metric title="Disk" pair={metrics?.disk} tone="soft"/>
+        <Metric title={here + "CPU"} percent={metrics?.cpu} tone="blue" note={metrics?.cores ? metrics.cores + " logical cores" : ""}/>
+        <Metric title={here + "Memory"} pair={metrics?.memory} tone="mint"/>
+        <Metric title={here + "Disk"} pair={metrics?.disk} tone="soft"/>
         <section>
           <h2>Containers</h2>
           <strong>{snapshotServer || header.server ? rows.length : "–"}</strong>

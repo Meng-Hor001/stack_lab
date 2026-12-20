@@ -31,7 +31,7 @@ Updated installation instructions, demo screenshots, contributor guidance and re
 
 The current container backup saves the image and writable filesystem. A Docker volume stores data separately. For example, restoring an orders container can bring back its executable while leaving the order records behind. Closing that gap makes the existing backup feature useful for more projects.
 
-Check installation and upgrades on Windows and macOS before publishing. The standalone SSH terminal and Remote Docker management over SSH are deferred to a later release.
+Check installation and upgrades on Windows and macOS before publishing. Remote Docker management over SSH arrived in v1.12.0. The standalone SSH terminal is deferred to a later release.
 
 ## What the first release should do
 

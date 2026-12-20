@@ -34,7 +34,7 @@ export function useInventory(page: Page) {
     const request = ++revision.current;
     if (!background) {lock(true);fail("");}
     try {
-      const data = await allContainers();
+      const data = await allContainers(!background);
       if (request !== revision.current || (background && suspended())) return;
       if (!connected) fail("");
       setSnapshot(data);

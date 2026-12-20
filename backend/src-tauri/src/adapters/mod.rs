@@ -11,6 +11,8 @@ pub mod keychain;
 pub mod logs;
 mod ports;
 pub mod proto;
+#[cfg(target_os = "linux")]
+pub mod remote;
 pub mod requests;
 pub mod sqlite;
 pub mod streams;
@@ -292,6 +294,12 @@ fn execute_bytes(
 impl Docker {
     pub fn create(&self, d: &Draft) -> Result<String> {
         self.check_affinity(&d.limits)?;
+        let remote = self.engine == Engine::Remote;
+        if remote && !d.binds.is_empty() {
+            return Err(
+                "Host directories are unavailable on Remote Docker. Use a named volume.".into(),
+            );
+        }
         let mut args = d.arguments()?;
         let image = if let Some(source) = &d.copy_from {
             if !valid_id(&source.id)
@@ -342,7 +350,10 @@ impl Docker {
                 r.ports.iter().any(|p| {
                     p.host == h.to_string() && p.target.ends_with(&format!("/{}", port.protocol))
                 })
-            }) || if port.protocol == "udp" {
+            }) || if remote {
+                // The port opens on the remote host. Its engine reports conflicts.
+                false
+            } else if port.protocol == "udp" {
                 std::net::UdpSocket::bind(("127.0.0.1", h)).is_err()
             } else {
                 std::net::TcpListener::bind(("127.0.0.1", h)).is_err()
@@ -404,7 +415,7 @@ impl Docker {
         if !confirm(format!(
             "Update {} on {}?\n{}\nLowering memory may terminate the workload.",
             edit.name,
-            self.server,
+            crate::domain::engine::Identity::place(self),
             flags.join(" ")
         )) {
             return Err(CANCELLED.into());

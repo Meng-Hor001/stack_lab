@@ -6,7 +6,6 @@ import { join } from "node:path";
 import { desktopClient } from "../src/ipc/client.ts";
 import { commandError } from "../src/ipc/errors.ts";
 import { demoInventory } from "../src/demo/containers.ts";
-import { demoRequest } from "../src/demo/requests.ts";
 
 test("only the typed client talks to Tauri and domain modules stay independent", () => {
   const root = fileURLToPath(new URL("../src/", import.meta.url));
@@ -42,11 +41,9 @@ test("workspace storage has no implicit Docker target", async () => {
   assert.deepEqual(calls, [["workspace", { action: { kind: "list" } }]]);
 });
 
-test("each demo owns its fixtures and only simulates matching ports", async () => {
+test("each demo owns its fixtures", async () => {
   const a = demoInventory(), b = demoInventory();
   const [row] = (await a.inventory()).rows;
-  assert.equal(demoRequest(row, "GET", "http://127.0.0.1:18080/health").status, "200 OK");
-  assert.equal(demoRequest(row, "GET", "http://127.0.0.1:8080/health"), null);
   await a.change(row, "stop");
   assert.equal((await a.inventory()).rows[0].state, "exited");
   assert.equal((await b.inventory()).rows[0].state, "running");

@@ -4,6 +4,9 @@ import { ConfirmDialog } from "./components/ConfirmDialog";
 import { Toast, type Notice } from "./components/Toast";
 import { lazy, Suspense } from "react";
 import { Overview } from "./screens/Overview";
+import { Monitoring } from "./screens/Monitoring";
+import { useMonitoring } from "./state/useMonitoring";
+import { percent } from "./domain/monitoring";
 import { Settings } from "./screens/Settings";
 import { EnginePicker } from "./screens/EnginePicker";
 import { useEngineControl } from "./state/useEngineControl";
@@ -12,7 +15,7 @@ import { useWorkspaces } from "./state/Workspaces";
 import { ResourceView } from "./screens/ResourceView";
 import { About } from "./components/About";
 import { useState, useEffect } from "react";
-import { demo, desktop, engine, resetDemo } from "./inventory";
+import { demo, desktop, engine, remote, resetDemo } from "./inventory";
 import { rowKey } from "./domain/runtimes";
 import type { Page } from "./domain/resources";
 
@@ -27,7 +30,7 @@ const ApiClient = lazy(async () => ({default:(await import("./screens/ApiClient"
 export function App() {
   const [page, setPage] = useState<Page>(() =>
     desktop && engine === "native" && window.sessionStorage.getItem("stacklab.setup") === "native"
-      ? "Engine Center" : "Containers"
+      || desktop && engine === "remote" && !remote.available() ? "Engine Center" : "Containers"
   );
   const { current, beforeLeave } = useWorkspaces();
   const [sidebarPreference, setSidebarPreference] = useState<boolean | undefined>(() => {
@@ -60,6 +63,10 @@ export function App() {
   const [resetting, askReset] = useState(false);
   const [toast, notify] = useState<Notice | null>(null);
   useEffect(() => { if (!state.stale) setReconnecting(true); }, [state.stale]);
+  const monitoring = useMonitoring(state.sources, page === "Monitoring", alert => {
+    if (page !== "Monitoring") notify({ tone: "amber", title: alert.name + " is above its " + (alert.measure === "cpu" ? "CPU" : "memory") + " limit",
+      detail: percent(alert.value) + " on " + alert.label + ", limit " + alert.limit + "%" });
+  });
   async function navigate(next: Page) {
     if (page === "API client" && next !== page && beforeLeave?.current && !await beforeLeave.current()) return false;
     if (desktop && page === "Engine Center" && next !== page && !["Containers","Overview"].includes(next)) void state.refresh();
@@ -122,9 +129,11 @@ export function App() {
           header={header} navigate={navigate} inventory={inventory} metrics={metrics} history={history} latest={entries[0]}
           inspect={id => { void navigate("Containers"); state.filter(""); state.search(""); state.select(id); }}
           containers={status => { void navigate("Containers"); state.search(""); state.filter(status); }}/>}
+        {page === "Monitoring" && <Monitoring state={monitoring} connected={!!state.server} busy={state.busy} navigate={navigate}
+          inspect={key => { void navigate("Containers"); state.filter(""); state.search(""); state.select(desktop ? key : JSON.parse(key)[2]); }}/>}
         {(page === "Images" || page === "Networks" || page === "Volumes") &&
           <ResourceView initialKey={resourceKey} inspectContainer={inspectContainer} inventory={inventory} page={page} navigate={navigate} header={header} />}
-        {page === "Engine Center" && (state.stale && reconnecting ?
+        {page === "Engine Center" && (state.stale && reconnecting && engine !== "remote" ?
           <EnginePicker lost={state.time} reconnect={() => void state.refresh()} dismiss={() => setReconnecting(false)}/> :
           <EngineCenter navigate={navigate} control={control}/>)}
         {page === "Settings" && <Settings header={header} containers={state.rows.length} rows={state.stale ? [] : state.rows}/>}

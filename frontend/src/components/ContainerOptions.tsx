@@ -75,9 +75,9 @@ export function PortFields({source,rows,recreate}:{recreate?:boolean;source?:Con
   </>;
 }
 
-export function ExtraFields({settings}:{settings?:Settings}){
+export function ExtraFields({settings,remote=false}:{settings?:Settings;remote?:boolean}){
   const h=settings?.probe;
-  return <details className="fold" open={!!settings}><summary>Health check, labels and host directories<Icon name="chevron" size={14}/></summary>
+  return <details className="fold" open={!!settings}><summary>{remote ? "Health check and labels" : "Health check, labels and host directories"}<Icon name="chevron" size={14}/></summary>
     <label className="field">Health command inside container
       <input name="probe" defaultValue={h?.command} placeholder="Leave blank for image default"/>
     </label>
@@ -90,9 +90,9 @@ export function ExtraFields({settings}:{settings?:Settings}){
     <label className="field">Labels · one key=value per line
       <textarea className="py-2 font-mono" name="labels" defaultValue={settings?.labels?.join("\n")} placeholder="team=backend"/>
     </label>
-    <label className="field">Host directories · one per line
+    {!remote && <><label className="field">Host directories · one per line
       <textarea className="py-2 font-mono" name="binds" placeholder="/home/me/project:/app:ro"/>
     </label>
-    <small className="text-soft">Use absolute paths such as C:\Projects\app:/app on Windows. Mounts default to read-only. Append :rw to allow writes. Share only trusted directories with trusted images.</small>
+    <small className="text-soft">Use absolute paths such as C:\Projects\app:/app on Windows. Mounts default to read-only. Append :rw to allow writes. Share only trusted directories with trusted images.</small></>}
   </details>;
 }

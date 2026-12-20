@@ -187,7 +187,7 @@ fn eligible(v: &Value, name: &str, created: Option<&str>) -> Result<()> {
     Ok(())
 }
 impl Docker {
-    fn volume_info(&self, name: &str, created: Option<&str>) -> Result<Value> {
+    pub(super) fn volume_info(&self, name: &str, created: Option<&str>) -> Result<Value> {
         self.verify()?;
         let json = run(
             &self.socket,
@@ -393,4 +393,13 @@ impl Docker {
         result.map_err(|e| format!("{e} Inspect {name} before use. It may be incomplete."))?;
         Ok(format!("Restored {name} · {} files · {} bytes. Attach {name} to a separate test container and verify your data before switching over.",r.files,r.bytes))
     }
+}
+
+pub(super) fn verify_archive(path: &Path) -> Result<()> {
+    validate(
+        &mut File::open(path).map_err(|_| IO)?,
+        false,
+        &Job::default(),
+    )
+    .map(|_| ())
 }

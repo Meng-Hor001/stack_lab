@@ -4,7 +4,7 @@ import { ExtraFields, LimitFields, PortFields } from "./ContainerOptions";
 import { Facts } from "./ConfirmDialog";
 import { Icon } from "./Icon";
 import { Select } from "./Select";
-import type { Runtime } from "../domain/runtimes";
+import { isRemote, type Runtime } from "../domain/runtimes";
 import { useState, type FormEvent, type RefObject } from "react";
 import { demo, desktop, readPorts, duplicateName, engineLabel, checkConflicts, label, type Container, type Action } from "../inventory";
 
@@ -59,7 +59,7 @@ function CreateFields({ rows, target,copyFrom,namedVolumes,settings }: { setting
       <PortFields source={copyFrom} rows={rows} recreate={!!settings}/>
       {check.port && <small className="invalid" role="alert">{check.port}</small>}
       <div className="create-check">
-        <span>{check.clear ? <b role="status">No conflicts in this snapshot</b> : "Binds to 127.0.0.1 only"}</span>
+        <span>{check.clear ? <b role="status">No conflicts in this snapshot</b> : isRemote(target) ? "Binds to 127.0.0.1 on the remote host" : "Binds to 127.0.0.1 only"}</span>
         <button type="button" className="link" onClick={e => {
           const form = e.currentTarget.form!;
           if (!form.reportValidity()) return;
@@ -93,7 +93,7 @@ function CreateFields({ rows, target,copyFrom,namedVolumes,settings }: { setting
       <details className="fold" open={!!copyFrom}><summary>Resource limits and restart<Icon name="chevron" size={14}/></summary>
         <LimitFields limits={copyFrom?.limits} affinityUnavailable={target.connection?.affinity_unavailable}/>
       </details>
-      <ExtraFields settings={settings}/>
+      <ExtraFields settings={settings} remote={isRemote(target)}/>
       <details open={!!settings} className="fold"><summary>Startup command and working directory<Icon name="chevron" size={14}/></summary>
         <label className="field">Entrypoint executable<input name="entrypoint" defaultValue={settings?.entrypoint??""} placeholder="/bin/sh"/></label>
         <label className="field">Command and arguments

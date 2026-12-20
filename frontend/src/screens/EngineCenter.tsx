@@ -9,6 +9,7 @@ import type { EngineControl } from "../state/useEngineControl";
 import { CommandLine } from "../components/CommandLine";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { Icon } from "../components/Icon";
+import { RemoteDocker } from "../components/RemoteDocker";
 import "./EngineCenter.css";
 
 const descriptions: Record<Engine, string> = {
@@ -17,6 +18,7 @@ const descriptions: Record<Engine, string> = {
   podman: "Existing user socket",
   rootless: "User Docker socket",
   stacklab: "Rootless Docker service",
+  remote: "Another computer, over SSH",
 };
 
 export function EngineCenter({ navigate, control }: { navigate: (page: Page) => void; control?: EngineControl }) {
@@ -28,7 +30,8 @@ export function EngineCenter({ navigate, control }: { navigate: (page: Page) => 
   const [action, setAction] = useState("");
   const [checked, stamp] = useState("");
   const [asking, ask] = useState<"start" | "stop" | null>(null);
-  const busy = !!action || !!control?.pending || (available && !report && !error);
+  const remote = target === "remote";
+  const busy = !!action || !!control?.pending || (available && !remote && !report && !error);
 
   function refresh() {
     fail("");
@@ -37,7 +40,7 @@ export function EngineCenter({ navigate, control }: { navigate: (page: Page) => 
   }
 
   useEffect(() => {
-    if (!available) return;
+    if (!available || remote) return;
     let current = true;
     inspectEngine(target).then(result => {
       if (!current) return;
@@ -67,20 +70,20 @@ export function EngineCenter({ navigate, control }: { navigate: (page: Page) => 
     <div className="page-head">
       <h1>Engine Center</h1><div className="spacer"/>
       {report && checked && <span className="note">Checked {checked}</span>}
-      {available && <button className="btn" disabled={busy} onClick={refresh}>{busy ? action || "Checking…" : "Check again"}</button>}
+      {available && !remote && <button className="btn" disabled={busy} onClick={refresh}>{busy ? action || "Checking…" : "Check again"}</button>}
     </div>
     <div className="engine-center">
       <section aria-label="Available engines">
-        <h2>Local engines</h2>
+        <h2>Engines</h2>
         {(Object.keys(engines) as Engine[]).filter(key => !dockerDesktop || key === "local").map(key =>
           <button key={key} className="engine-card" disabled={!!action || asking !== null} aria-pressed={target === key}
             onClick={() => { if (target !== key) { choose(key); refresh(); } }}>
             <span><b>{engines[key]}</b>{available && engine === key && <small>Setup default</small>}</span>
             <em>{descriptions[key]}</em>
           </button>)}
-        <p>Enable other local runtimes in Settings to combine inventories. Shared sockets appear once.</p>
+        <p>Enable other runtimes in Settings to combine inventories. Shared sockets appear once.</p>
       </section>
-      <section aria-label={engines[target]} className="engine-detail">
+      {remote ? <RemoteDocker open={() => navigate("Containers")}/> : <section aria-label={engines[target]} className="engine-detail">
         <div className="engine-head">
           <Icon name="server" size={20} className="text-mint"/><h2>{engines[target]}</h2>
           {report && <span role="status" className="dot" data-tone={report.server ? "mint" : report.active === false ? "muted" : "amber"}>
@@ -94,7 +97,7 @@ export function EngineCenter({ navigate, control }: { navigate: (page: Page) => 
         </div> : report ? <EngineDetails report={report} target={target} busy={busy} manage={manage}
           install={() => void perform("Installing…", installRuntime)} connect={() => desktop && !multiRuntime && target !== engine ? selectEngine(target) : navigate("Containers")}/> :
           !error && <p className="engine-wait" role="status">Checking the local socket and service…</p>}
-      </section>
+      </section>}
     </div>
     <ConfirmDialog open={asking !== null} danger={asking === "stop"}
       title={(asking === "start" ? "Start " : "Stop ") + engines[target]}

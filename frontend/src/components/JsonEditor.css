@@ -1,10 +1,6 @@
 .body-panel, .json-editor { display:flex; flex-direction:column; min-width:0; }
 .body-panel { height:100%; gap:12px; }
-.body-modes { display:flex; flex-wrap:wrap; gap:3px; align-self:flex-start; padding:3px; background:var(--color-field); border:var(--rule); border-radius:8px; }
-.body-modes button, .json-tools button { background:transparent; color:var(--color-soft); font-size:14px; height:28px; padding:0 9px; border:none; }
-.body-modes button[aria-pressed=true] { background:var(--color-raised); color:var(--color-mint); box-shadow:inset 0 0 0 1px var(--color-edge); }
-.body-hint { margin:auto; text-align:center; padding:16px; color:var(--color-muted); font-size:14px; max-width:360px; }
-.body-hint h2 { color:var(--color-soft); margin-bottom:6px; }
+.json-tools button { background:transparent; color:var(--color-soft); font-size:14px; height:28px; padding:0 9px; border:none; }
 .json-editor { flex:1; min-height:176px; border:1px solid var(--color-edge); border-radius:8px; background:var(--color-field); overflow:auto; }
 .json-editor:focus-within { border-color:var(--color-mint); }
 .json-tools, .json-status { display:flex; align-items:center; flex-wrap:wrap; gap:4px; padding:5px 7px; background:var(--color-panel); font-size:13px; }

@@ -56,7 +56,11 @@ impl Docker {
             }
             _ => return Err("Refresh the container state.".into()),
         };
-        if !confirm(format!("{description}\n{} · {id}", self.server)) {
+        if !confirm(format!(
+            "{description}\n{} · {} · {id}",
+            crate::domain::engine::Identity::place(self),
+            self.server
+        )) {
             return Err(CANCELLED.into());
         }
         check()?;

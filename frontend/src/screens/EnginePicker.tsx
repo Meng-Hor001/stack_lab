@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "../components/Icon";
-import { demo, installed, switchDemo, dockerDesktop, engine, engines, engineState, inspectEngine, installRuntime, manageStacklab, selectEngine, type EngineReport } from "../inventory";
+import { demo, installed, switchDemo, dockerDesktop, engine, engines, engineState, inspectEngine, selectEngine, type EngineReport } from "../inventory";
 import { commandError } from "../ipc/errors";
+import { setupEngine, setupMessages } from "../state/setupEngine";
 import "./EngineCenter.css";
 
 const profiles = [
@@ -10,12 +11,13 @@ const profiles = [
   ["rootless", "User Docker socket"],
   ["stacklab", "Private Docker service"],
   ["local", dockerDesktop ? "Docker Desktop" : "Local Unix socket"],
+  ["remote", "Another computer, over SSH"],
 ] as const;
 const options = dockerDesktop ? profiles.filter(([key]) => key === "local") :
   profiles;
 type Choice = typeof profiles[number][0];
 
-/** First launch, or a lost connection when `lost` holds the time of the last good snapshot. */
+/** Choosing an engine on first launch, or a lost connection when `lost` holds the time of the last good snapshot. */
 export function EnginePicker({ lost, reconnect, dismiss }: { lost?: string; reconnect?: () => void; dismiss?: () => void }) {
   const [selected, choose] = useState<Choice>(engine);
   const [reports, update] = useState<Partial<Record<Choice, EngineReport | null>>>({});
@@ -29,13 +31,15 @@ export function EnginePicker({ lost, reconnect, dismiss }: { lost?: string; reco
     update({});
     cancel(false);
     for (const [key] of options) {
+      if (key === "remote") continue;
       inspectEngine(key).catch(() => null).then(report => {
         if (request === revision.current) update(previous => ({ ...previous, [key]: report }));
       });
     }
     return () => { revision.current++; };
   }, [attempt]);
-  const report = reports[selected];
+  const remote = selected === "remote";
+  const report = remote ? null : reports[selected];
   const state = report && engineState(report);
   const checking = report === undefined && !canceled;
   const setup = selected === "native" && !state?.reachable;
@@ -44,23 +48,9 @@ export function EnginePicker({ lost, reconnect, dismiss }: { lost?: string; reco
     if (lost && selected === engine && reconnect) { reconnect(); return; }
     if (selected !== "native" || !setup) { selectEngine(selected); return; }
     setSetupError("");
-    setSetupProgress("Preparing StackLab Engine…");
     try {
-      let current = await inspectEngine("native");
-      if (current.packages.length) {
-        setSetupProgress("Installing required components…");
-        await installRuntime();
-        current = await inspectEngine("native");
-      }
-      if (current.checks.some(check => !check.ok)) {
-        selectEngine("native", true);
-        return;
-      }
-      if (!current.active || !current.server || current.error) {
-        setSetupProgress("Starting StackLab Engine…");
-        await manageStacklab(true, "native");
-      }
-      selectEngine("native");
+      const ready = await setupEngine(step => setSetupProgress(setupMessages[step]));
+      selectEngine("native", !ready);
     } catch (reason) {
       const failure = commandError(reason);
       if (failure.code !== "cancelled") setSetupError(failure.message);
@@ -90,16 +80,16 @@ export function EnginePicker({ lost, reconnect, dismiss }: { lost?: string; reco
           <span className="connect-title"><span className="state-tile"><img src="/icons/mark.svg" width="32" alt="StackLab"/></span>
             <span className="block!"><h2>{engines[selected]}</h2>
               <small className="detected" role="status" data-tone={lost ? "amber" : state?.reachable ? "mint" : "muted"}>
-                {lost ? "Last connected " + lost : canceled ? "Check canceled" : checking ? "Checking…" : state?.reachable ? "Detected profile" : state?.status ?? "Unavailable"}</small></span></span>
-          <label>Docker socket<input readOnly value={report?.socket ?? (selected === "local" ? "unix:///var/run/docker.sock" : "")} placeholder="Waiting for the socket check"/></label>
+                {lost ? "Last connected " + lost : remote ? "Set up in Engine Center" : canceled ? "Check canceled" : checking ? "Checking…" : state?.reachable ? "Detected profile" : state?.status ?? "Unavailable"}</small></span></span>
+          {!remote && <label>Docker socket<input readOnly value={report?.socket ?? (selected === "local" ? "unix:///var/run/docker.sock" : "")} placeholder="Waiting for the socket check"/></label>}
           {setupError ? <p className="banner banner-danger" role="alert">{setupError}</p> :
-            <p role={setupProgress ? "status" : undefined}>{setupProgress || report?.error || (dockerDesktop ? "Start Docker Desktop with Linux containers, then check again." : setup && report !== undefined ?
+            <p role={setupProgress ? "status" : undefined}>{setupProgress || (remote && "Continue to add the host. StackLab connects with your SSH keys and known hosts, without a password prompt.") || report?.error || (dockerDesktop ? "Start Docker Desktop with Linux containers, then check again." : setup && report !== undefined ?
               "Continue to install any supported requirements and start StackLab Engine." : "Your Linux user needs permission to access this socket. Check the profile and try again.")}</p>}
         </div>
         <div>
           <button className="btn primary" disabled={checking || !!setupProgress} onClick={() => void continueWithEngine()}>
-            {lost && selected === engine ? "Reconnect" : setup && report !== undefined ? "Set up StackLab Engine" : "Connect"}</button>
-          <button className="btn" disabled={!!setupProgress} onClick={() => retry(n => n + 1)}>Retry</button>
+            {lost && selected === engine ? "Reconnect" : setup && report !== undefined ? "Set up StackLab Engine" : remote ? "Continue" : "Connect"}</button>
+          <button className="btn" disabled={!!setupProgress || remote} onClick={() => retry(n => n + 1)}>Retry</button>
           <button className="btn ghost" disabled={!!setupProgress || (!checking && !dismiss)} onClick={() => { revision.current++; if (dismiss) dismiss(); else cancel(true); }}>Cancel</button>
         </div>
       </section>

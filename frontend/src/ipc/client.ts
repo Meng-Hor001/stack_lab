@@ -1,4 +1,4 @@
-import type {ComposeOperation, ComposeResponse} from "../domain/compose";
+import type {BackupRequest,BackupStatus,ComposeOperation, ComposeResponse} from "../domain/compose";
 import { Channel } from "@tauri-apps/api/core";
 import type { HostMetrics } from "../domain/overview";
 import type { Draft as HttpDraft, Reply as HttpReply } from "../domain/requests";
@@ -6,6 +6,8 @@ import type { Engine } from "../state/engine";
 import type { Action, Container, Draft, EngineReport, HealthResponse, Snapshot } from "../domain/containers";
 import type { Resources, ResourceAction } from "../domain/resources";
 import type { Sample } from "../domain/history";
+import type { FleetUsage } from "../domain/monitoring";
+import type { RemoteStatus, RemoteTarget } from "../domain/remote";
 import type { Action as WorkspaceAction, Snapshot as Workspaces } from "../domain/workspaces";
 import { commandError } from "./errors.ts";
 
@@ -52,14 +54,18 @@ export function desktopClient(bridge: ReturnType<typeof desktopBridge>, engine: 
     checkUpdate: () => call<UpdateOffer | null>("check_update"),
     installUpdate: (version:string, receive:(progress:UpdateProgress)=>void) =>
       call<void>("install_update",{version,output:new Channel<UpdateProgress>(receive)}),
+    remoteDocker: (action: {kind:"status"} | {kind:"disconnect"} | {kind:"connect"; target:RemoteTarget}) =>
+      call<RemoteStatus | null>("remote_docker", { action }),
     hostMetrics: () => call<HostMetrics>("host_metrics"),
     volumeArchive:(server:string,generation:string,name:string,created:string|null,job:string)=>
       call<string>("volume_archive",{engine,server,generation,name,created,job}),
     volumeControl:(job:string,cancel:boolean)=>call<[number,number,number]>("volume_control",{job,cancel}),
     archive:(server:string,generation:string,container:string|null,name:string)=>
       call<string>("container_archive",{engine,server,generation,container,name}),
-    composeWorkspace:(server:string,generation:string,operation:ComposeOperation,token?:string,yaml?:string)=>
-      call<ComposeResponse>("compose_workspace",{engine,server,generation,request:{operation,...(token?{token}:{}),...(yaml!==undefined?{yaml}:{})}}),
+    projectArchive:(server:string,generation:string,request:BackupRequest)=>
+      call<BackupStatus>("project_archive",{engine,server,generation,request}),
+    composeWorkspace:(server:string,generation:string,operation:ComposeOperation,token?:string,yaml?:string,profiles?:string[])=>
+      call<ComposeResponse>("compose_workspace",{engine,server,generation,request:{operation,...(profiles?.length?{profiles}:{}),...(token?{token}:{}),...(yaml!==undefined?{yaml}:{})}}),
     composeProject: (server:string,generation:string,up:boolean) => call<string>("compose_project",{engine,server,generation,up}),
     localHttps: (action:"status"|"stop"|"start"|"export_ca"|`remove:${string}`,route:{label:string;port:number;link:import("../domain/serviceLink").Link}|null=null)=>call<string[]>("local_https",{action,route}),
     runWorkflow: (id:string,generation:string,document:string) => call<{history:"saved"|"disabled"|"unavailable";passed:boolean;started:boolean;steps:{index:number;expected:number;actual:number;ms:number;passed:boolean}[]}>("run_workflow",{engine,id,generation,document}),
@@ -106,6 +112,7 @@ export function desktopClient(bridge: ReturnType<typeof desktopBridge>, engine: 
     readLogs: (token:string,close=false) => call<{lines:string[];dropped:number;ended:boolean}>("read_logs",{token,close}),
     recentLogs: (id: string) => call<string[]>("recent_logs", { engine, id }),
     health: (id: string, url: string) => call<HealthResponse>("health", { engine, id, url }),
+    containerUsage: () => call<FleetUsage>("container_usage", { engine }),
     containerStats: (id: string) => call<Sample>("container_stats", { engine, id }),
     workspace: (action: WorkspaceAction) => call<Workspaces>("workspace", { action }),
     async installRuntime() {

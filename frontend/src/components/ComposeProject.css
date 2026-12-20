@@ -19,3 +19,12 @@ dialog.sheet.compose-dialog { width: min(700px, 94vw); text-align: left; }
 .compose-dialog textarea { width:100%; resize:vertical; }
 .compose-status { padding:6px 24px 14px; font-size:13px; }
 .compose-dialog footer strong { margin-right:auto; }
+.compose-dialog .compose-line label { display:flex; align-items:center; overflow-wrap:anywhere; }
+.compose-dialog .compose-line input[type=checkbox] { width:16px; height:16px; accent-color:var(--color-mint); }
+.compose-dialog footer { flex-wrap:wrap; }
+.project-backups, .project-backups section { display:grid; gap:12px; min-width:0; overflow-wrap:anywhere; }
+.project-backups section { padding:16px; border:1px solid var(--color-line); border-radius:10px; }
+.project-backups :is(p,h3) { margin:0; }
+.project-backups .compose-line { align-items:end; }
+.project-backups .compose-line label { display:grid; }
+.project-backups input[type=number] { width:100px; }

@@ -13,6 +13,7 @@ pub struct Session<C> {
     stacklab: Mutex<Option<C>>,
     native: Mutex<Option<C>>,
     podman: Mutex<Option<C>>,
+    remote: Mutex<Option<C>>,
 }
 impl<C> Session<C> {
     fn slot(&self, engine: Engine) -> &Mutex<Option<C>> {
@@ -22,6 +23,7 @@ impl<C> Session<C> {
             Engine::Stacklab => &self.stacklab,
             Engine::Native => &self.native,
             Engine::Podman => &self.podman,
+            Engine::Remote => &self.remote,
         }
     }
 }
@@ -33,6 +35,7 @@ impl<C> Default for Session<C> {
             stacklab: Mutex::new(None),
             native: Mutex::new(None),
             podman: Mutex::new(None),
+            remote: Mutex::new(None),
         }
     }
 }
@@ -43,6 +46,13 @@ impl<C: Provider> Session<C> {
         }
         let mut guard = self.slot(target).try_lock().map_err(|_| ENGINE_BUSY)?;
         *guard = C::manage(target, start)?;
+        Ok(())
+    }
+    /// Swaps the remote client while no other remote operation holds it.
+    pub fn replace_remote(&self, f: impl FnOnce() -> Result<Option<C>>) -> Result<()> {
+        let mut guard = self.remote.try_lock().map_err(|_| BUSY)?;
+        *guard = None;
+        *guard = f()?;
         Ok(())
     }
     pub(crate) fn access<T>(&self, engine: Engine, f: impl FnOnce(&C) -> Result<T>) -> Result<T> {
@@ -115,6 +125,10 @@ impl<C: Provider + InventoryReader + Lifecycle> Session<C> {
     pub fn verify_link(&self, link: &crate::domain::requests::Link, url: &str) -> Result<()> {
         const STALE: &str = crate::domain::CONTAINER_GONE;
         check_id(&link.container)?;
+        // A remote container's loopback port is a different service on this computer.
+        if link.engine == Engine::Remote {
+            return Err(STALE.into());
+        }
         let port = &link.port;
         let address = format!("http://127.0.0.1:{}", port.host);
         if !port.local_tcp()
@@ -219,7 +233,7 @@ fn change(
             "{action:?} {} ({}) on {} {}?\n{}",
             before.name,
             &id[..12],
-            client.profile().label(),
+            client.place(),
             client.server(),
             if action == Action::Remove {
                 "The writable layer will be lost. Volumes are retained."

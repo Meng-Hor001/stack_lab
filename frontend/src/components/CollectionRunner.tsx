@@ -13,6 +13,7 @@ export function CollectionRunner({store,rows,root,close}:{
   const [steps,set] = useState<Step[]>([]);
   const [report,record] = useState<Outcome[]>([]);
   const [started,start] = useState("");
+  const [keepGoing,allowFailures] = useState(false);
   const [busy,wait] = useState(false);
   const [error,fail] = useState("");
   const running = useRef<AbortController | null>(null);
@@ -27,6 +28,11 @@ export function CollectionRunner({store,rows,root,close}:{
   function edit(next:Step[]) {
     set(next); record([]); start(""); fail("");
   }
+  function move(i:number,delta:number){
+    const next=steps.slice();
+    next.splice(i+delta,0,...next.splice(i,1));
+    edit(next);
+  }
   async function run() {
     if (!review.plan || running.current) return;
     const controller = new AbortController();
@@ -40,7 +46,7 @@ export function CollectionRunner({store,rows,root,close}:{
         controller.signal.addEventListener("abort",cancel);
         try { return await sendRequest(draft); }
         finally { controller.signal.removeEventListener("abort",cancel); }
-      },controller.signal,row => record(old=>[...old,row]));
+      },controller.signal,row => record(old=>[...old,row]),keepGoing);
     } finally { running.current = null; wait(false); }
   }
   async function save() {
@@ -63,14 +69,23 @@ export function CollectionRunner({store,rows,root,close}:{
     confirm={busy ? "Running…" : writes ? "Run including writes" : "Run selected"} error={error}>
     <p>{demo ? "Simulated responses" : "Live HTTP"} · {store.env?.name ?? "No environment"}. Select saved requests in execution order. Session authentication and unsaved edits are excluded.</p>
     <fieldset className="run-picker" disabled={busy}>
+      <div className="run-order">
+        <strong>{steps.length} of {available.length} selected</strong>
+        <button className="btn small" disabled={!available.length || available.length>50}
+          onClick={()=>edit(available.map(request=>steps.find(s=>s.request.id===request.id)??{request,values:{}}))}>Select all</button>
+        <button className="btn small" disabled={!steps.length} onClick={()=>edit([])}>Clear</button>
+      </div>
       {available.map(request => <label className="api-check" key={request.id}>
-        <input type="checkbox" className="sl-check" checked={selected.has(request.id)}
+        <input type="checkbox" className="sl-check" checked={selected.has(request.id)} disabled={steps.length>=50&&!selected.has(request.id)}
           onChange={e=>edit(e.target.checked ? [...steps,{request,values:{}}] : steps.filter(s=>s.request.id!==request.id))}/>
         {request.method} {request.name}
       </label>)}
       {!available.length && <p>Save a request in this collection first.</p>}
       {steps.map(({request,values},i)=><div key={request.id}>
-        <strong>{i+1}. {request.method} {request.name}</strong>
+        <div className="run-order"><strong>{i+1}. {request.method} {request.name}</strong>
+          <button className="btn small" aria-label={"Move "+request.name+" up"} disabled={!i} onClick={()=>move(i,-1)}>Up</button>
+          <button className="btn small" aria-label={"Move "+request.name+" down"} disabled={i===steps.length-1} onClick={()=>move(i,1)}>Down</button>
+        </div>
         <p className="mono">{review.plan?.[i].origin} · {request.url.split("?")[0]}</p>
         {pathNames(request.url).map(name=><label className="field" key={name}>{name}
           <input value={Object.hasOwn(values,name) ? values[name] : ""} maxLength={512} autoComplete="off"
@@ -81,9 +96,13 @@ export function CollectionRunner({store,rows,root,close}:{
     </fieldset>
     {review.error && <p>{review.error}</p>}
     {writes && <p>Writes can change server data. Stopping cannot undo a request.</p>}
-    <p>Stops at the first failure. Without a saved status check, only 2xx passes.</p>
-    <div role="status">{report.map(r=><div key={r.step} data-tone={r.result==="Passed"?"mint":"danger"}>
-      {r.step}. {r.result} {r.status} {r.ms !== undefined && r.ms+" ms"}
+    <label className="api-check"><input type="checkbox" className="sl-check" checked={keepGoing} disabled={busy}
+      onChange={e=>{allowFailures(e.target.checked);edit(steps);}}/>Continue independent requests after failures</label>
+    <p>{keepGoing?"Chained requests are skipped if the previous step fails.":"Stops at the first failure."} Without a saved status check, only 2xx passes.</p>
+    <div className="run-results" role="status">
+      {(busy || report.length>0) && <strong>{report.length}/{steps.length} complete · {report.filter(r=>r.result==="Passed").length} passed · {report.filter(r=>r.result==="Skipped").length} skipped</strong>}
+      {report.map(r=><div key={r.step} data-tone={r.result==="Passed"?"mint":"danger"}>
+      {r.step}. {steps[r.step-1]?.request.name} · {r.result} {r.status} {r.ms !== undefined && r.ms+" ms"}
       {r.checks.filter(c=>!c.passed).map(c=><p key={c.label}>{c.label}</p>)}
     </div>)}</div>
     {!!report.length && !busy && <button className="btn" onClick={save}>Export JSON report</button>}

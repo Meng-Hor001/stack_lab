@@ -41,7 +41,7 @@ export function ContainerTools({ row, busy }: {row: Container; busy: boolean}) {
     </button>
     {!path && error && <p role="alert" className="text-danger">{error}</p>}
     <dialog ref={dialog} aria-label="Container files" onClose={() => { revision.current++; wait(false); setPath(""); setResult({}); fail(""); }}
-      className="m-auto w-[800px] max-w-[94vw] rounded-2xl border border-edge bg-panel p-7 text-ink shadow-xl backdrop:bg-[#060a0fb8]">
+      className="m-auto w-[800px] max-w-[94vw] rounded-2xl border border-edge bg-panel p-7 text-ink shadow-xl backdrop:bg-[var(--scrim)]">
       <div className="flex items-center gap-3">
         <h2 className="truncate">Files · {row.name}</h2><small className="text-soft">Read only</small>
         <button className="ml-auto" onClick={() => dialog.current?.close()}>Close</button>

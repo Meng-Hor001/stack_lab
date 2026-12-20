@@ -325,6 +325,7 @@ impl Docker {
             engine,
             server: data.id,
             connection: Connection {
+                host: None,
                 affinity_unavailable: false,
                 generation: uuid::Uuid::new_v4().to_string(),
                 socket: socket.clone(),
@@ -370,11 +371,18 @@ impl Docker {
         let data = info(&socket)?;
         #[cfg(target_os = "linux")]
         let data = normalize_podman(engine, &resolved, data)?;
+        #[cfg(target_os = "linux")]
+        let host = (engine == Engine::Remote)
+            .then(super::remote::host)
+            .flatten();
+        #[cfg(not(target_os = "linux"))]
+        let host = None;
         Ok(Self {
             socket,
             server: data.id,
             engine,
             connection: Connection {
+                host,
                 affinity_unavailable: false,
                 generation: uuid::Uuid::new_v4().to_string(),
                 socket: resolved.display().to_string(),

@@ -179,7 +179,7 @@ impl Docker {
         };
         if !confirm(format!(
             "{prompt}\n\n{} · {}",
-            self.engine.label(),
+            crate::domain::engine::Identity::place(self),
             self.server
         )) {
             return Err(CANCELLED.into());

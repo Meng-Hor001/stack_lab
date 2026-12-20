@@ -1,5 +1,7 @@
+mod fleet;
 use super::Docker;
 use crate::domain::{valid_id, Result};
+pub use fleet::Fleet;
 use serde_json::Value;
 
 #[derive(serde::Serialize, Debug)]

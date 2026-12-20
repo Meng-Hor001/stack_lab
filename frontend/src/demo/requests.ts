@@ -18,16 +18,6 @@ export function fixtureService(row?: Container) {
   return row?.id.startsWith("8f2c9a14d7b1");
 }
 
-export function demoRequest(row: Container, method: string, url: string) {
-  if (row.state !== "running" ||
-      !row.ports.some(p => url.startsWith("http://127.0.0.1:" + p.host + "/"))) return null;
-  const ok = fixtureService(row) && method === "GET" && url === "http://127.0.0.1:18080/health";
-  return {
-    status: ok ? "200 OK" : "404 Not Found",
-    log: new Date().toISOString().slice(11, 23) + "   INFO   " + method + " request " + (ok ? "200" : "404"),
-  };
-}
-
 
 const origin = "http://127.0.0.1:18080";
 const schema = {

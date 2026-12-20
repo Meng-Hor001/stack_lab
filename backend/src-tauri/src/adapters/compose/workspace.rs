@@ -16,6 +16,7 @@ const LIMIT: usize = 1024 * 1024;
 const INVALID:&str="Cannot resolve Compose YAML. Check the Compose plugin, syntax, service references and .env values.";
 const WRITE: &str = "Could not save the project. Check write access and available space.";
 
+#[derive(Clone)]
 pub struct Selection {
     token: String,
     path: PathBuf,
@@ -33,9 +34,17 @@ pub struct Request {
     pub operation: String,
     token: Option<String>,
     yaml: Option<String>,
+    #[serde(default)]
+    profiles: Vec<String>,
 }
 impl Request {
     pub fn valid(&self) -> bool {
+        if self.profiles.len() > 64
+            || self.profiles.iter().any(|p| !super::safe(p))
+            || (self.operation == "open" && !self.profiles.is_empty())
+        {
+            return false;
+        }
         let token = self
             .token
             .as_ref()
@@ -49,7 +58,9 @@ impl Request {
                         .as_ref()
                         .is_some_and(|s| !s.is_empty() && s.len() <= LIMIT && !s.contains('\0'))
             }
-            "edit" | "refresh" | "up" | "stop" | "restart" | "down" => token && self.yaml.is_none(),
+            "build" | "edit" | "refresh" | "up" | "stop" | "restart" | "down" => {
+                token && self.yaml.is_none()
+            }
             _ => false,
         }
     }
@@ -69,14 +80,18 @@ pub(super) fn read(file: &Path) -> Result<String> {
     }
     Ok(yaml)
 }
-pub(super) fn resolve(socket: &str, file: &Path, yaml: String) -> Result<Value> {
-    let json = compose(
-        socket,
-        file.parent().ok_or(STALE)?,
-        &["config", "--format", "json"],
-        yaml,
-    )
-    .map_err(|_| INVALID)?;
+pub(super) fn resolve(
+    socket: &str,
+    file: &Path,
+    yaml: String,
+    profiles: &[String],
+) -> Result<Value> {
+    let mut args = Vec::new();
+    for profile in profiles {
+        args.extend(["--profile", profile.as_str()]);
+    }
+    args.extend(["config", "--format", "json"]);
+    let json = compose(socket, file.parent().ok_or(STALE)?, &args, yaml).map_err(|_| INVALID)?;
     serde_json::from_str(&json).map_err(|_| INVALID.into())
 }
 fn digest(s: &str) -> [u8; 32] {
@@ -189,6 +204,8 @@ fn describe(model: &Value, rows: &[Container], restored: &str) -> Value {
                 let key = m["source"].as_str().unwrap_or("");
                 let source = if m["type"] == "volume" {
                     model["volumes"][key]["name"].as_str().unwrap_or(key)
+                } else if m["type"] == "bind" {
+                    key
                 } else {
                     m["type"].as_str().unwrap_or("mount")
                 };
@@ -197,6 +214,8 @@ fn describe(model: &Value, rows: &[Container], restored: &str) -> Value {
                     source,
                     if m["type"] == "volume" && restored.lines().any(|v| v == source) {
                         " [restored]"
+                    } else if m["type"] == "volume" && model["volumes"][key]["external"] == true {
+                        " [external]"
                     } else {
                         ""
                     },
@@ -216,11 +235,22 @@ fn describe(model: &Value, rows: &[Container], restored: &str) -> Value {
         let networks = if s["network_mode"] == "none" {
             json!(["None (isolated)"])
         } else {
-            json!(keys(&s["networks"]))
+            json!(keys(&s["networks"])
+                .into_iter()
+                .map(|k| {
+                    let n = &model["networks"][k];
+                    if n["external"] == true {
+                        format!("{} [external]", n["name"].as_str().unwrap_or(k))
+                    } else {
+                        k.clone()
+                    }
+                })
+                .collect::<Vec<_>>())
         };
         services.push(json!({
             "name":name, "image":s["image"].as_str().unwrap_or("Build required"),
-            "ports":ports,"mounts":mounts,"networks":networks,
+            "build":s.get("build").map(|b|format!("{} · {}",b["context"].as_str().unwrap_or("?"),b["dockerfile"].as_str().unwrap_or("Dockerfile"))),
+            "profiles":s["profiles"],"ports":ports,"mounts":mounts,"networks":networks,
             "dependencies":keys(&s["depends_on"]),"instances":instances
         }));
     }
@@ -290,7 +320,7 @@ impl Selection {
             if !confirm(question) {
                 return Err(CANCELLED.into());
             }
-            let model = resolve(&d.socket, file, draft.clone())?;
+            let model = resolve(&d.socket, file, draft.clone(), &request.profiles)?;
             if op == "validate" {
                 return Ok(json!({"preview":preview(d,&model)?}));
             }
@@ -305,19 +335,36 @@ impl Selection {
             yaml = draft;
             message = "Saved YAML. Running containers are unchanged.".into();
         }
-        let resolved = resolve(&d.socket, file, yaml);
-        let mut result = json!({"token":self.token,"file":file.file_name().unwrap_or_default().to_string_lossy(),"dotenv":file.with_file_name(".env").is_file()});
+        let available = compose(
+            &d.socket,
+            file.parent().ok_or(STALE)?,
+            &["config", "--profiles"],
+            yaml.clone(),
+        )
+        .unwrap_or_default();
+        let profiles: Vec<_> = available
+            .lines()
+            .map(str::trim)
+            .filter(|p| super::safe(p))
+            .collect();
+        let resolved = resolve(&d.socket, file, yaml, &request.profiles);
+        let mut result = json!({"available":profiles,"selected":request.profiles,"token":self.token,"file":file.file_name().unwrap_or_default().to_string_lossy(),"dotenv":file.with_file_name(".env").is_file()});
         match resolved {
             Ok(model) => {
                 let fingerprint = digest(&model.to_string());
-                if matches!(op, "up" | "down" | "stop" | "restart") {
+                if matches!(op, "build" | "up" | "down" | "stop" | "restart") {
                     if self.model != Some(fingerprint) {
                         return Err("Resolved configuration changed. Refresh the preview.".into());
                     }
-                    message = d.project_action(file, op, Some(&model), confirm)?;
+                    message =
+                        d.project_action(file, op, Some(&model), &request.profiles, confirm)?;
                 }
                 self.model = Some(fingerprint);
                 result["preview"] = preview(d, &model)?;
+                if model["services"] == json!({}) && !profiles.is_empty() {
+                    result["preview"]["blocked"] =
+                        json!("Select a profile to activate its services.");
+                }
             }
             Err(error) => {
                 self.model = None;
@@ -380,7 +427,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("compose.yaml");
         let name = format!("slcompose{}", uuid::Uuid::new_v4().simple());
-        let yaml=format!("name: {name}\n# do not rewrite\nservices:\n  web:\n    image: alpine:3.21\n    network_mode: none\n    command: [sh, -c, 'echo ready && exec sleep 300']\n    environment:\n      TOKEN: \u{24}{{TOKEN}}\n");
+        let yaml=format!("name: {name}\n# do not rewrite\nservices:\n  web:\n    profiles: [dev]\n    volumes: [\"./compose.yaml:/config:ro\"]\n    image: alpine:3.21\n    network_mode: none\n    command: [sh, -c, 'echo ready && exec sleep 300']\n    environment:\n      TOKEN: \u{24}{{TOKEN}}\n");
         fs::write(&path, &yaml).unwrap();
         let dotenv = dir.path().join(".env");
         fs::write(&dotenv, "TOKEN=private-value\n").unwrap();
@@ -390,12 +437,20 @@ mod tests {
             operation: op.into(),
             token: (op != "open").then(|| token.clone()),
             yaml: body,
+            profiles: if op == "open" {
+                vec![]
+            } else {
+                vec!["dev".into()]
+            },
         };
         let result = (|| {
             let preview = selection.handle(&d, request("open", None), |_| true)?;
             if preview["preview"]["name"] != name || preview.to_string().contains("private-value") {
                 return Err(format!("Invalid preview: {:?}", preview["error"]));
             }
+            assert_eq!(preview["available"], json!(["dev"]));
+            assert_eq!(preview["preview"]["services"], json!([]));
+            selection.handle(&d, request("refresh", None), |_| true)?;
             let bad = selection.handle(&d, request("save", Some("services: [".into())), |_| true);
             if bad.is_ok() || read(&path)? != yaml {
                 return Err("Invalid save accepted".into());
@@ -435,8 +490,98 @@ mod tests {
             Ok(())
         })();
         if result.is_err() {
-            let _ = compose(&d.socket, dir.path(), &["down"], yaml);
+            let _ = compose(&d.socket, dir.path(), &["--profile", "dev", "down"], yaml);
         }
         result
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "requires the Docker Compose CLI, no daemon"]
+fn advanced_config_roundtrip() -> Result<()> {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("compose.yaml");
+    fs::write(dir.path().join("Dockerfile"), "FROM scratch").unwrap();
+    let yaml = r#"name: sample
+services:
+  api:
+    profiles: [dev]
+    build:
+      context: .
+      args: {TOKEN: private-value}
+    volumes: ["./Dockerfile:/src:ro", "shared:/data"]
+    networks: [lan]
+networks:
+  lan: {external: true, name: existing-lan}
+volumes:
+  shared: {external: true, name: existing-volume}
+"#;
+    let config = |profiles: &[String]| resolve("unix:///nonexistent", &path, yaml.into(), profiles);
+    assert_eq!(config(&[])?["services"], json!({}));
+    let model = config(&["dev".into()])?;
+    let (_, _, summary) = review(&model)?;
+    assert!(
+        summary.contains("read-only bind")
+            && summary.contains("existing-lan")
+            && summary.contains("existing-volume")
+    );
+    let preview = describe(&model, &[], "");
+    assert!(!preview.to_string().contains("private-value") && !summary.contains("private-value"));
+    assert!(preview.to_string().contains("existing-volume [external]"));
+    super::check_paths(dir.path(), &model, true)?;
+    super::check_paths(dir.path(), &model, false)?;
+    let mut frozen = model.clone();
+    frozen["services"]["api"]
+        .as_object_mut()
+        .unwrap()
+        .remove("profiles");
+    assert_eq!(
+        resolve("unix:///nonexistent", &path, frozen.to_string(), &[])?,
+        frozen
+    );
+    Ok(())
+}
+
+#[test]
+fn reject_paths_outside_project_and_unsafe_options() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path().join("project");
+    fs::create_dir(&dir).unwrap();
+    fs::write(root.path().join("Dockerfile"), "FROM scratch").unwrap();
+    let mut model = json!({"name":"demo","services":{"app":{"build":{"context":".","dockerfile":"../Dockerfile"},"volumes":[{"type":"bind","source":"..","target":"/data"}]}}});
+    assert!(super::check_paths(&dir, &model, true).is_err());
+    assert!(super::check_paths(&dir, &model, false).is_err());
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(root.path(), dir.join("escape")).unwrap();
+        model["services"]["app"]["volumes"][0]["source"] = json!("escape");
+        assert!(super::check_paths(&dir, &model, false).is_err());
+    }
+    model["services"]["app"]["build"]["privileged"] = json!(true);
+    assert!(review(&model).is_err());
+    for profile in ["*", "--help", "dev,prod", ""] {
+        let request:Request=serde_json::from_value(json!({"operation":"refresh","token":uuid::Uuid::new_v4().to_string(),"profiles":[profile]})).unwrap();
+        assert!(!request.valid());
+    }
+}
+
+impl Selection {
+    pub fn backup_model(&self, d: &Docker, token: &str, profiles: &[String]) -> Result<Value> {
+        if self.token != token
+            || self.server != d.server
+            || self.generation != d.connection.generation
+        {
+            return Err(STALE.into());
+        }
+        let yaml = read(&self.path)?;
+        if digest(&yaml) != self.revision {
+            return Err(STALE.into());
+        }
+        let model = resolve(&d.socket, &self.path, yaml, profiles)?;
+        if self.model != Some(digest(&model.to_string())) {
+            return Err(STALE.into());
+        }
+        Ok(model)
     }
 }

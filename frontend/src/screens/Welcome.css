@@ -1,0 +1,45 @@
+.welcome { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) 560px; height: 100%; min-height: 0; overflow: auto; background: var(--color-canvas); }
+.welcome > * { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; }
+.welcome p { margin: 0; }
+.welcome-intro { padding: 40px 120px; }
+.welcome-intro > img { flex: none; }
+.welcome-intro h1 { margin-top: 28px; font: 600 46px/52px var(--font-sans); letter-spacing: -.022em; }
+.welcome-intro > .welcome-lead { max-width: 500px; margin-top: 16px; font-size: 16px; line-height: 26px; color: var(--color-soft); }
+.welcome-intro > .banner { width: 100%; max-width: 500px; margin-top: 24px; overflow-wrap: anywhere; }
+.welcome-actions { display: flex; gap: 12px; margin-top: 36px; }
+.welcome-actions .btn { height: 44px; padding: 0 20px; }
+.welcome-intro > .welcome-note { margin-top: 14px; font-size: 13px; line-height: 18px; color: var(--color-muted); }
+.welcome-intro > .welcome-existing { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 44px; font-size: 14px; line-height: 20px; color: var(--color-soft); }
+.welcome-existing button { height: 20px; padding: 0; gap: 6px; border: 0; border-radius: 4px; background: transparent; font: 500 14px/20px var(--font-sans); color: var(--color-mint); }
+.welcome-existing button:enabled:hover { background: transparent; text-decoration: underline; }
+.welcome-progress { width: 100%; max-width: 500px; height: 6px; margin-top: 36px; overflow: hidden; border-radius: 3px; background: var(--color-line); }
+.welcome-progress > div { height: 100%; border-radius: 3px; background: var(--color-mint); transition: width .3s; }
+.welcome-intro > .welcome-status { margin-top: 14px; font-size: 14px; line-height: 20px; color: var(--color-muted); }
+
+.welcome-steps { padding: 40px 64px; border-left: 1px solid var(--color-line); background: var(--color-surface); }
+.welcome-steps h2 { font: 500 20px/28px var(--font-sans); }
+.welcome-steps ol { width: 100%; margin-top: 28px; }
+.welcome-steps li { display: flex; gap: 18px; }
+.welcome-steps li > div:last-child { flex: 1; min-width: 0; max-width: 380px; padding: 5px 0 24px; }
+.welcome-steps li:last-child > div:last-child { padding-bottom: 0; }
+.welcome-marker { flex: none; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.welcome-marker b { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border: 1px solid var(--color-edge); border-radius: 50%; background: var(--color-raised); font: 500 14px/20px var(--font-sans); color: var(--color-ink); }
+.welcome-steps li:not(:last-child) .welcome-marker::after { content: ""; width: 1px; flex: 1 0 52px; background: var(--color-edge); }
+.welcome-steps h3 { display: flex; align-items: center; justify-content: space-between; gap: 12px; font: 500 15px/22px var(--font-sans); color: var(--color-ink); }
+.welcome-steps small { font: 400 13px/18px var(--font-sans); color: var(--color-mint); }
+.welcome-steps li p { max-width: 360px; margin-top: 4px; font-size: 14px; line-height: 20px; color: var(--color-muted); }
+.welcome-steps [data-state=done] b { border-color: var(--color-mint-line); background: var(--color-mint-dim); color: var(--color-mint); }
+.welcome-steps [data-state=done] .welcome-marker::after { background: var(--color-mint-line) !important; }
+.welcome-steps [data-state=active] b { border-color: var(--color-mint); background: var(--color-mint); color: var(--color-on-mint); }
+.welcome-steps [data-state=waiting] b, .welcome-steps [data-state=waiting] small { color: var(--color-muted); }
+.welcome-steps [data-state=waiting] h3 { color: var(--color-soft); }
+@media (max-width: 1239px) {
+  .welcome { grid-template-columns: minmax(0, 1fr) minmax(0, 400px); }
+  .welcome-intro { padding-inline: 48px; }
+  .welcome-steps { padding-inline: 32px; }
+}
+@media (max-width: 960px) {
+  .welcome { grid-template-columns: minmax(0, 1fr); align-content: start; }
+  .welcome-steps { border: 0; border-top: 1px solid var(--color-line); padding-inline: 48px; }
+}
+@media (prefers-reduced-motion: reduce) { .welcome-progress > div { transition: none; } }

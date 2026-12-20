@@ -35,6 +35,9 @@ export function matches(row: Container, query: string, status: string, server: s
 
 import { collect, type Fleet } from "./domain/runtimes.ts";
 import { engines, type Engine } from "./state/engine.ts";
+import { remoteSession } from "./state/remote.ts";
+
+export const remote = remoteSession(window, live.remoteDocker);
 
 export function runtimeClient(target: Engine) {
   const client = desktopClient(demo ? undefined : bridge, target, dockerDesktop);
@@ -50,11 +53,16 @@ export function setMultiRuntime(enabled:boolean) {
   window.location.reload();
 }
 
-export async function allContainers(): Promise<Fleet> {
+/** `resume` reopens a saved SSH host. Background polling never starts a connection. */
+export async function allContainers(resume = false): Promise<Fleet> {
   if (!desktop) {
     const snapshot = await inventory();
     return { rows: snapshot.rows, failures: [], sources: [{ ...snapshot, label: engineLabel, engine }] };
   }
-  return collect(multiRuntime ? ["native", "local", "rootless", "stacklab", "podman"] : [engine],
-    engines, target => runtimeClient(target).inventory());
+  const local: Engine[] = ["native", "local", "rootless", "stacklab", "podman"];
+  const targets = multiRuntime ? [...local, ...(engine === "remote" || remote.available() ? ["remote" as const] : [])] : [engine];
+  return collect(targets, engines, async target => {
+    if (target === "remote" && resume) await remote.resume();
+    return runtimeClient(target).inventory();
+  });
 }

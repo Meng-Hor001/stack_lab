@@ -1,5 +1,33 @@
 # StackLab changes
 
+## 1.14.0
+
+- Compare CPU, memory, network and disk use for running containers across connected engines on the new Monitoring page.
+- Review up to one hour of history per container and export the selected range as CSV.
+- Set CPU and memory limits to get a notice in StackLab, with optional monitoring in the background.
+
+## 1.13.0
+
+- Reorder collection requests, validate saved checks before a run and optionally continue independent steps after failures.
+- Pin a response and compare status, latency, size, headers and JSON fields or text lines in the same tab.
+
+## 1.12.0
+
+- Connect to Docker Engine on another computer over SSH from Engine Center. Manage its containers, images, volumes and networks, and open logs, metrics, files and terminals.
+- Use your existing SSH keys, aliases and known hosts. StackLab refuses unknown or changed host keys and names the remote host in confirmations.
+- Keep remote ports separate from this computer. Requests, health checks, local HTTPS, Compose, host directories and backups stay limited to local engines.
+
+## 1.11.0
+
+- Save stopped Compose services and local named volumes in a password-encrypted .slproject archive.
+- Verify, export and restore backups into a separate project with stopped services and fresh volumes.
+- Schedule hourly, daily or weekly backups while the app is open and retain 1–30 scheduled copies.
+
+## 1.10.0
+
+- Select Compose profiles, review active services and build local Dockerfiles separately from Start.
+- Preview project bind mounts and connect services to existing external volumes and networks.
+
 ## 1.9.1
 
 - Keep supported installations in the app if an update check fails. Retry from About and use **Download and install** when an update is available.

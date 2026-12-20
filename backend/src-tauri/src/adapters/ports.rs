@@ -37,6 +37,13 @@ impl Identity for Docker {
     fn verify(&self) -> Result<()> {
         Docker::verify(self)
     }
+    fn place(&self) -> String {
+        let label = self.engine.label();
+        match &self.connection.host {
+            Some(host) => format!("{label} ({host})"),
+            None => label.into(),
+        }
+    }
 }
 impl InventoryReader for Docker {
     fn connection(&self) -> Connection {

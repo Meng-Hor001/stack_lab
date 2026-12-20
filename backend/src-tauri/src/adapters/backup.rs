@@ -42,7 +42,7 @@ fn seal(file: &mut File, id: &str) -> Result<()> {
         .and_then(|_| file.sync_all())
         .map_err(|_| IO.into())
 }
-fn read_header(file: &mut File) -> Result<String> {
+pub(super) fn read_header(file: &mut File) -> Result<String> {
     if !file.metadata().map_err(|_| IO)?.is_file() {
         return Err(INVALID.into());
     }
@@ -68,7 +68,7 @@ pub fn valid_name(name: &str) -> bool {
 }
 
 // Stream directly between Docker and a file handle. The archive never crosses IPC.
-fn transfer(socket: &str, file: &File, save: Option<&str>) -> Result<()> {
+pub(super) fn transfer(socket: &str, file: &File, save: Option<&str>) -> Result<()> {
     let mut cmd = docker_cli(socket);
     let stream = Stdio::from(file.try_clone().map_err(|_| IO)?);
     if let Some(image) = save {

@@ -42,6 +42,8 @@ fn main() {
                 win.state::<adapters::streams::Streams>().clear();
                 win.state::<adapters::https::Proxy>().stop();
                 win.state::<adapters::logs::Follow>().clear();
+                #[cfg(target_os = "linux")]
+                adapters::remote::disconnect();
             }
         })
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -57,6 +59,7 @@ fn main() {
             commands::list_containers,
             commands::compose_project,
             commands::compose_workspace,
+            commands::projects::project_archive,
             commands::local_https,
             commands::run_workflow,
             commands::inventory_events,
@@ -77,8 +80,8 @@ fn main() {
             commands::workspace::request_history,
             commands::workspace::export_collection,
             commands::manage_stacklab,
+            commands::remote_docker,
             commands::install_runtime,
-            commands::engine_doctor,
             commands::engine_report,
             commands::resource_inventory,
             commands::resource_action,
@@ -102,7 +105,8 @@ fn main() {
             commands::terminal::terminal_open,
             commands::terminal::terminal_control,
             commands::health,
-            commands::container_stats
+            commands::container_stats,
+            commands::container_usage
         ]))
         .run(tauri::generate_context!())
         .expect("StackLab failed to start");

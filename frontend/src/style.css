@@ -27,7 +27,7 @@
   input[type=number] { appearance: textfield; }
   i[class^=json-] { font-style: normal; }
   * { scrollbar-width: thin; scrollbar-color: var(--color-active) transparent; }
-  dialog { font-size: 14px; box-shadow: 0 24px 80px #0008; }
+  dialog { font-size: 14px; box-shadow: 0 24px 80px rgb(var(--shade) / calc(0.533 * var(--shade-strength))); }
   dialog::backdrop { backdrop-filter: blur(3px); }
   input:not([type=checkbox]):focus-visible, textarea:focus-visible {
     outline: none; border-color: var(--color-mint); box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-mint) 14%, transparent);
@@ -51,12 +51,6 @@
   @apply mt-4 flex items-center gap-1.5 max-[961px]:flex-wrap;
   & button { @apply flex-auto px-2; }
   & button:first-child:enabled { @apply border-mint bg-mint-dim text-ink; }
-}
-
-@layer components {
-  .overview-card { @apply min-w-0 rounded-md border border-line bg-panel px-[15px] py-3; }
-  .overview-card h2 { @apply text-[15px] leading-[22px] font-semibold; }
-  .overview-card p { @apply mx-0 mt-1 mb-0 text-xs leading-[19px] text-muted; }
 }
 
 .sl-select {
@@ -91,7 +85,7 @@
   border: 1px solid var(--color-edge);
   background: var(--color-raised);
   border-radius: 11px;
-  box-shadow: 0 12px 36px #0006, 0 2px 6px #0003;
+  box-shadow: 0 12px 36px rgb(var(--shade) / calc(0.4 * var(--shade-strength))), 0 2px 6px rgb(var(--shade) / calc(0.2 * var(--shade-strength)));
   color: var(--color-ink);
   font: 15px/22px var(--font-sans);
 }
@@ -190,7 +184,7 @@ label:hover > .sl-check:enabled {
 .side-link[aria-current=page] :is(svg, small) { color: inherit; }
 .side-toggle {
   position: absolute; right: -12px; top: 52px; width: 24px; height: 24px; padding: 0; gap: 0; border-radius: 12px;
-  color: var(--color-soft); box-shadow: 0 2px 6px #00000059;
+  color: var(--color-soft); box-shadow: 0 2px 6px rgb(var(--shade) / calc(0.35 * var(--shade-strength)));
 }
 .side-toggle:hover { color: var(--color-ink); }
 .runtime-summary {
@@ -244,8 +238,8 @@ body:has(.window-title) { padding-top: 36px; }
   color: var(--color-soft);
   cursor: default;
 }
-.window-title button:hover { color: white; background: var(--color-edge); }
-.window-title button:last-of-type:hover { background: #c53743; }
+.window-title button:hover { color: var(--color-ink); background: var(--color-edge); }
+.window-title button:last-of-type:hover { color: white; background: #c53743; }
 .window-title button svg { fill: none; stroke: currentColor; }
 .window-title i { position: fixed; }
 [data-edge^=North] { top: 0; height: 4px; }

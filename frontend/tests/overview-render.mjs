@@ -110,14 +110,6 @@ test("Overview renders demo, empty, refreshing, stale and cleared states", async
   const populated = resource([{...group,data:{...group.data,networks:[{name:"qa-net",id:"abc",driver:"bridge",scope:"local",pools:[]}]}}]);
   assert.match(populated, /qa-net/);
   assert.doesNotMatch(populated, /class="page-state"/);
-  const { EmptyRuntime } = await vite.ssrLoadModule("/src/components/EmptyRuntime.tsx");
-  const diagnostics = renderToStaticMarkup(h(EmptyRuntime, {sources:[
-    {engine:"native", label:"StackLab Engine", images:["postgres:18.4"], network_names:[]},
-    {engine:"local", label:"Local Docker", images:[], images_unavailable:true, network_names:null},
-  ]}));
-  for (const text of ["postgres:18.4","0 networks","Network list unavailable","Image list unavailable","docker compose ps -a"]) {
-    assert.ok(diagnostics.includes(text), text);
-  }
   const { Containers } = await vite.ssrLoadModule("/src/screens/Containers.tsx");
   const { rowKey } = await vite.ssrLoadModule("/src/domain/runtimes.ts");
   const list = (id, overrides = {}) => renderToStaticMarkup(h(WorkspaceContext.Provider, {value:{current,data}},
@@ -249,6 +241,13 @@ test("Overview renders demo, empty, refreshing, stale and cleared states", async
   assert.equal(system.match(/<dt>/g).length,10);
   const { EnginePicker } = await vite.ssrLoadModule("/src/screens/EnginePicker.tsx");
   assert.match(renderToStaticMarkup(h(EnginePicker)), /Connect an engine.*StackLab Engine.*Local Docker/s);
+  const { WelcomePage } = await vite.ssrLoadModule("/src/screens/Welcome.tsx");
+  assert.match(renderToStaticMarkup(h(WelcomePage)), /Welcome to StackLab.*Set up StackLab.*Explore demo.*Connect your engine.*What setup does/s);
+  const installing = renderToStaticMarkup(h(WelcomePage,{reached:["check","install"]}));
+  assert.match(installing, /aria-valuenow="50".*Installing required components.*Done.*In progress.*Waiting/s);
+  assert.doesNotMatch(installing, /Explore demo/);
+  assert.match(renderToStaticMarkup(h(WelcomePage,{reached:["check","start"]})), /Done.*Skipped.*In progress/s);
+  assert.match(renderToStaticMarkup(h(WelcomePage,{error:"Password rejected"})), /Setup did not finish.*Password rejected.*Set up StackLab/s);
   assert.doesNotMatch(app, /Preview only/);
 
   const normal = show();

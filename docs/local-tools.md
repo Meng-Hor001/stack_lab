@@ -4,7 +4,7 @@ These changes are in the working tree. See [acceptance results](acceptance.md) f
 
 ## Selecting an engine
 
-On first launch on Linux, choose StackLab Engine, Local Docker, Rootless Docker, Private Docker or Rootless Podman. **Set up StackLab Engine** installs missing supported requirements and starts the engine; the technical checklist stays out of the first-run flow. Package installation is currently automatic only on Arch Linux and still requires administrator authentication. Other Linux distributions open Engine Center for manual setup. On macOS and Windows, choose Docker Desktop. A failed profile stays disconnected. On Linux, **Settings → Engine → Include other local runtimes** opts into an aggregate inventory. Changing this preference reloads the app. Save drafts first. Each action uses the resource's own runtime. Disabling this setting returns to the selected profile.
+On first launch on Linux, choose StackLab Engine, Local Docker, Rootless Docker, Private Docker or Rootless Podman. **Set up StackLab Engine** installs missing supported requirements and starts the engine; the technical checklist stays out of the first-run flow. Package installation is currently automatic only on Arch Linux and still requires administrator authentication. Other Linux distributions open Engine Center for manual setup. On macOS and Windows, choose Docker Desktop. A failed profile stays disconnected. On Linux, **Settings → Engine → Include other runtimes** opts into an aggregate inventory. Changing this preference reloads the app. Save drafts first. Each action uses the resource's own runtime. Disabling this setting returns to the selected profile.
 
 | Runtime | Container and resource actions | Compose file actions | Evidence still needed |
 | --- | --- | --- | --- |
@@ -13,13 +13,28 @@ On first launch on Linux, choose StackLab Engine, Local Docker, Rootless Docker,
 | StackLab Engine on Linux | Podman Docker-compatible API, PID and CPU control subject to host delegation | Docker Compose plugin with membership check | Full ports, events, streaming, cancellation and restart parity |
 | Rootless Podman on Linux | Experimental Docker-compatible API, externally managed | Docker Compose plugin with membership check | Live engine and restart checks |
 | Docker Desktop on macOS and Windows | Linux containers only | Docker Compose CLI required | Native Docker Desktop and OS store tests |
+| Remote Docker over SSH, from Linux | Available, one host at a time | Unavailable | Hosts on separate hardware, slow and interrupted networks |
 | Demo | Simulated | Disabled | Installed-package regression |
 
 ### Existing rootless Podman
 
 Select **Rootless Podman** to use the current user's existing service at `$XDG_RUNTIME_DIR/podman/podman.sock`. The default storage directory is `$XDG_DATA_HOME/containers/storage` when the data directory is absolute, otherwise `$HOME/.local/share/containers/storage`. Custom graph roots are unsupported. On systemd hosts, start the socket with `systemctl --user start podman.socket` if needed. StackLab checks socket and storage ownership and rejects socket redirects. This profile requires curl and the Docker CLI and leaves service management to you. After a socket replacement, refresh and regenerate saved CLI workflows.
 
+### Remote Docker over SSH
+
+Open **Engine Center → Remote Docker** on Linux. StackLab runs `/usr/bin/ssh` with your SSH settings and forwards the remote Docker socket to a private socket that only your user can open. The remote host does not need StackLab or the Docker CLI.
+
+1. Run the `ssh` command shown in Engine Center. Compare the host key fingerprint with one from a trusted source, then accept it. StackLab never accepts a new or changed key.
+2. Load a passphrase-protected key into ssh-agent. StackLab does not ask for SSH passwords or passphrases.
+3. Enter the host or an alias from `~/.ssh/config`, and the Docker socket path. The default is `/var/run/docker.sock`. Rootless Docker normally uses `/run/user/UID/docker.sock`. Your SSH user needs permission to open it, which gives that user full control of the engine.
+
+Saved hosts contain the address, socket path and key name. They stay on this device. StackLab reopens the last host when the app starts or you choose **Reconnect**. It does not retry in the background. **Disconnect** stops this until you connect again or restart the app.
+
+Published ports open on the remote host. The API client, health checks, workflows and local HTTPS do not use them, and a port in use on this computer does not block one on the remote host. CPU, memory and disk on Overview describe this computer. Compose projects, host directories, and container, volume and project backups need a local engine. The server must allow stream-local forwarding. Remote Podman is unsupported because its Docker-compatible API does not keep a stable server identity.
+
 ## Compose
+
+Use **Backups** to save, verify and restore an encrypted project copy. See the [project recovery guide](releases/v1.11.0.md) for scheduling, supported volumes and recovery limits.
 
 Open **Containers → Compose** and select a local runtime. Open a trusted YAML file to resolve the project and its adjacent `.env` file. Compose may read referenced files. Review services, dependencies, images, ports, networks, volume mappings and current container states. Use **Logs** on an instance to read recent output. Refresh before acting if the inventory changed.
 
@@ -29,7 +44,11 @@ Both Linux Podman profiles use the Docker Compose plugin on the selected Docker-
 
 Start uses local images and leaves existing containers intact. Pull missing images first. Down removes project containers, writable layers and the project network. It omits volume removal. StackLab checks membership again before the action and verifies container results after it. A timeout or failed verification requires an inventory refresh before deciding whether to retry. It does not roll back partial changes.
 
-The supported subset includes one trusted YAML file up to 1 MiB, 1–24 services, isolated services with `network_mode: none`, default or project-owned bridge networks, named project volumes, and explicitly published 127.0.0.1 ports. Host mounts, builds, privileged configurations, external networks, custom resource names and unrecognized service options are rejected. Use the same project name and file for all operations. The status filter **Compose projects** shows existing groups without running Compose.
+The supported subset includes one trusted YAML file up to 1 MiB, 1–24 services, isolated services with `network_mode: none`, default or project-owned bridge networks, named project volumes, and explicitly published 127.0.0.1 ports. Select profiles to include optional services. If a project has containers outside the current selection, enable their profiles before managing it.
+
+**Build** runs active local builds with optional args and target. Keep contexts under the project directory and Dockerfiles inside their context. Use a compatible builder, review .dockerignore and avoid secrets in build arguments. Build can replace tags and access the network. StackLab checks paths again after confirmation. Files within the context can still change during a build.
+
+Bind existing project files or directories read-only or writable. Writable mounts expose host files to changes. External networks and volumes can specify existing names. The built-in host, none and bridge networks, privileged configurations, custom names for managed resources and unrecognized options remain blocked. Use the same project name and file for all operations. The status filter **Compose projects** shows existing groups without running Compose.
 
 ## Local HTTPS (experimental)
 

@@ -1,3 +1,4 @@
+pub mod project;
 use super::{execute_input, Docker};
 use crate::domain::{Result, CANCELLED, UNCERTAIN};
 use serde_json::Value;
@@ -5,7 +6,7 @@ use std::{path::Path, process::Command, time::Duration};
 
 pub mod workspace;
 
-const UNSUPPORTED: &str = "Use a local image, project bridge networks, named volumes and loopback ports. Builds, host mounts, profiles, privileged settings and external resources aren't supported.";
+const UNSUPPORTED: &str = "Check the Compose options. Use local builds, project binds, named volumes, bridge or external networks and loopback ports. Privileged settings are blocked.";
 fn safe(s: &str) -> bool {
     (1..=128).contains(&s.len())
         && s.as_bytes()[0].is_ascii_alphanumeric()
@@ -13,7 +14,7 @@ fn safe(s: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b))
 }
 
-fn review(model: &Value) -> Result<(String, Vec<String>, String)> {
+pub(crate) fn review(model: &Value) -> Result<(String, Vec<String>, String)> {
     let project = model["name"]
         .as_str()
         .filter(|s| safe(s))
@@ -26,6 +27,29 @@ fn review(model: &Value) -> Result<(String, Vec<String>, String)> {
     for kind in ["networks", "volumes"] {
         if let Some(resources) = model.get(kind) {
             for (key, spec) in resources.as_object().ok_or(UNSUPPORTED)? {
+                if spec["external"] == true {
+                    let name = spec["name"]
+                        .as_str()
+                        .filter(|n| safe(n))
+                        .ok_or(UNSUPPORTED)?;
+                    if !safe(key)
+                        || spec
+                            .as_object()
+                            .unwrap()
+                            .keys()
+                            .any(|k| !matches!(k.as_str(), "name" | "external" | "ipam"))
+                        || spec
+                            .get("ipam")
+                            .is_some_and(|v| v != &serde_json::json!({}))
+                        || (kind == "networks" && matches!(name, "host" | "none" | "bridge"))
+                    {
+                        return Err(UNSUPPORTED.into());
+                    }
+                    summary.push(format!(
+                        "External {kind}: {key} → {name} (shared, retained)"
+                    ));
+                    continue;
+                }
                 if !safe(key)
                     || (kind == "networks" && spec.get("driver").is_some_and(|d| d != "bridge"))
                     || spec["name"] != format!("{project}_{key}")
@@ -63,6 +87,8 @@ fn review(model: &Value) -> Result<(String, Vec<String>, String)> {
                     !matches!(
                         key.as_str(),
                         "image"
+                            | "build"
+                            | "profiles"
                             | "command"
                             | "entrypoint"
                             | "working_dir"
@@ -89,9 +115,26 @@ fn review(model: &Value) -> Result<(String, Vec<String>, String)> {
         }
         let image = service["image"]
             .as_str()
+            .or_else(|| service.get("build").map(|_| "project image"))
             .filter(|s| s.len() <= 256 && !s.is_empty() && !s.contains(char::is_control))
             .ok_or(UNSUPPORTED)?;
         let mut line = format!("{name} · {image}");
+        if let Some(build) = service.get("build") {
+            if build.as_object().is_none_or(|b| {
+                b.keys()
+                    .any(|k| !matches!(k.as_str(), "context" | "dockerfile" | "args" | "target"))
+            }) {
+                return Err(
+                    "Use a local build context with Dockerfile, optional args and target.".into(),
+                );
+            }
+            let context = build["context"].as_str().ok_or(UNSUPPORTED)?;
+            let dockerfile = build["dockerfile"].as_str().unwrap_or("Dockerfile");
+            line.push_str(&format!(" · build {context} · {dockerfile}"));
+            if let Some(target) = build["target"].as_str() {
+                line.push_str(&format!(" · target {target}"));
+            }
+        }
         if service["network_mode"] == "none" {
             line.push_str(" · no network");
         }
@@ -126,7 +169,24 @@ fn review(model: &Value) -> Result<(String, Vec<String>, String)> {
         }
         for mount in service["volumes"].as_array().into_iter().flatten() {
             let source = mount["source"].as_str().ok_or(UNSUPPORTED)?;
-            if mount["type"] != "volume" || model["volumes"].get(source).is_none() {
+            if mount["type"] == "bind" {
+                if mount.as_object().unwrap().keys().any(|k| {
+                    !matches!(
+                        k.as_str(),
+                        "type" | "source" | "target" | "read_only" | "bind"
+                    )
+                }) || mount.get("bind").is_some_and(|b| {
+                    b.as_object()
+                        .is_none_or(|o| o.keys().any(|k| k != "create_host_path"))
+                }) {
+                    return Err(UNSUPPORTED.into());
+                }
+                line.push_str(if mount["read_only"] == true {
+                    " · read-only bind"
+                } else {
+                    " · WRITABLE bind"
+                });
+            } else if mount["type"] != "volume" || model["volumes"].get(source).is_none() {
                 return Err(UNSUPPORTED.into());
             }
             line.push_str(&format!(
@@ -143,7 +203,55 @@ fn review(model: &Value) -> Result<(String, Vec<String>, String)> {
     Ok((project.to_owned(), services.keys().cloned().collect(), text))
 }
 
+fn check_paths(dir: &Path, model: &Value, building: bool) -> Result<()> {
+    const BAD:&str="Choose existing files or directories inside the Compose project. Dockerfiles must be inside their build context.";
+    let root = dir.canonicalize().map_err(|_| BAD)?;
+    if root.parent().is_none() {
+        return Err(BAD.into());
+    }
+    let inside = |base: &Path, raw: &str| {
+        if raw.contains(char::is_control) {
+            return Err(BAD);
+        }
+        let path = base.join(raw).canonicalize().map_err(|_| BAD)?;
+        if !path.starts_with(base) || !(path.is_dir() || path.is_file()) {
+            return Err(BAD);
+        }
+        Ok(path)
+    };
+    for svc in model["services"].as_object().ok_or(UNSUPPORTED)?.values() {
+        if building {
+            if let Some(b) = svc.get("build") {
+                let context = inside(&root, b["context"].as_str().ok_or(BAD)?)?;
+                if !context.is_dir()
+                    || !inside(&context, b["dockerfile"].as_str().unwrap_or("Dockerfile"))?
+                        .is_file()
+                {
+                    return Err(BAD.into());
+                }
+            }
+        } else {
+            for mount in svc["volumes"].as_array().into_iter().flatten() {
+                if mount["type"] == "bind" {
+                    inside(&root, mount["source"].as_str().ok_or(BAD)?)?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 fn compose(socket: &str, dir: &Path, action: &[&str], input: String) -> Result<String> {
+    compose_with_builder(socket, dir, action, input, false)
+}
+
+fn compose_with_builder(
+    socket: &str,
+    dir: &Path,
+    action: &[&str],
+    input: String,
+    podman_build: bool,
+) -> Result<String> {
     #[cfg(target_os = "linux")]
     let mut cmd = {
         let mut c = Command::new("/usr/bin/docker");
@@ -162,12 +270,25 @@ fn compose(socket: &str, dir: &Path, action: &[&str], input: String) -> Result<S
             cmd.env_remove(k);
         }
     }
+    // Podman's Docker API implements classic builds, not the BuildKit session API.
+    if podman_build {
+        cmd.env("DOCKER_BUILDKIT", "0");
+    }
     cmd.current_dir(dir)
         .args(["compose", "--ansi", "never", "--project-directory"])
         .arg(dir)
         .args(["-f", "-"])
         .args(action);
-    execute_input(cmd, false, Duration::from_secs(90), Some(input))
+    execute_input(
+        cmd,
+        false,
+        Duration::from_secs(if action.first() == Some(&"build") {
+            900
+        } else {
+            90
+        }),
+        Some(input),
+    )
 }
 
 fn matching_ids<'a>(output: &str, expected: impl Iterator<Item = &'a str>) -> bool {
@@ -189,7 +310,7 @@ impl Docker {
         up: bool,
         confirm: impl FnOnce(String) -> bool,
     ) -> Result<String> {
-        self.project_action(file, if up { "up" } else { "down" }, None, confirm)
+        self.project_action(file, if up { "up" } else { "down" }, None, &[], confirm)
     }
 
     fn project_action(
@@ -197,16 +318,30 @@ impl Docker {
         file: &Path,
         operation: &str,
         expected: Option<&Value>,
+        profiles: &[String],
         confirm: impl FnOnce(String) -> bool,
     ) -> Result<String> {
         let dir = file.parent().ok_or("Choose a project file.")?;
-        let load = || workspace::resolve(&self.socket, file, workspace::read(file)?);
+        let load = || workspace::resolve(&self.socket, file, workspace::read(file)?, profiles);
         let model = load()?;
         if expected.is_some_and(|v| v != &model) {
             return Err("Project configuration changed. Refresh the preview.".into());
         }
         let up = operation == "up";
         let (project, services, summary) = review(&model)?;
+        let building = operation == "build";
+        if building
+            && !model["services"]
+                .as_object()
+                .unwrap()
+                .values()
+                .any(|s| s.get("build").is_some())
+        {
+            return Err("No active service has a build context.".into());
+        }
+        if up || building {
+            check_paths(dir, &model, building)?;
+        }
         let members = || {
             let mut rows = self
                 .list()?
@@ -226,7 +361,12 @@ impl Docker {
             Ok::<_, String>(rows)
         };
         let before = members()?;
-        let frozen = model.to_string().replace('$', "$$");
+        // Compose has already selected services. Freeze that selection even if .env changes.
+        let mut active = model.clone();
+        for svc in active["services"].as_object_mut().unwrap().values_mut() {
+            svc.as_object_mut().unwrap().remove("profiles");
+        }
+        let frozen = active.to_string().replace('$', "$$");
         let verify_provider = || -> Result<()> {
             if self.engine.is_podman() {
                 self.verify()?;
@@ -241,11 +381,11 @@ impl Docker {
         verify_provider()?;
         if before.len() > 24 || before.iter().any(|r| !services.contains(&r.2)) {
             return Err(
-                "Unlisted or excess project containers. Check the project name and services."
+                "Unlisted or excess project containers. Enable profiles for existing containers and check the project name."
                     .into(),
             );
         }
-        if !up && before.is_empty() {
+        if !up && !building && before.is_empty() {
             return Err("No matching containers for this action.".into());
         }
         let affected = before
@@ -254,6 +394,7 @@ impl Docker {
             .collect::<Vec<_>>()
             .join("\n");
         let (effect, action): (&str, &[&str]) = match operation {
+            "build"=>("Run trusted Dockerfiles. The builder can read context files, access the network and replace image tags. Existing containers stay unchanged.", &["build"]),
             "up"=>("Start services using local images. Existing containers won't be recreated.", &["up","--detach","--no-build","--no-recreate","--pull","never"]),
             "stop"=>("Stop these services. Containers and volumes are retained.", &["stop"]),
             "restart"=>("Restart project containers without applying configuration changes.", &["restart"]),
@@ -274,15 +415,24 @@ impl Docker {
         }
         verify_provider()?;
         self.verify()?;
+        if up || building {
+            check_paths(dir, &model, building)?;
+        }
         // Submit only the frozen, reviewed project to the same socket.
         if matches!(operation, "up" | "restart") {
             workspace::check_ports(&model, &self.list()?)?;
         }
-        compose(&self.socket, dir, action, frozen).map_err(|error| {
+        compose_with_builder(&self.socket, dir, action, frozen, building && self.engine.is_podman()).map_err(|error| {
             if error.contains("/dev/net/tun") || error.starts_with("Port "){format!("{error} Refresh to check for partial changes.")}
-            else { "Compose did not complete. Check local images, runtime networking and port availability. Refresh before retrying.".into() }
+            else if building {"Build failed. Check Dockerfiles, buildx, builder connectivity and base images.".into()}
+            else { "Compose did not complete. Check local images, external resources, runtime networking and port availability. Refresh before retrying.".into() }
         })?;
         self.verify().map_err(|_| UNCERTAIN)?;
+        if building {
+            return Ok(format!(
+                "Built images for {project}. Existing containers are unchanged."
+            ));
+        }
         let after = members().map_err(|_| UNCERTAIN)?;
         if up {
             if !services
@@ -429,7 +579,7 @@ fn project_bridge_networks() {
     assert!(review(&model).unwrap().2.contains("network db"));
     for bad in [
         json!({"name":"demo_db","driver":"host"}),
-        json!({"name":"shared","external":true}),
+        json!({"name":"host","external":true}),
         json!({"name":"demo_db","driver_opts":{"foo":"bar"}}),
     ] {
         model["networks"]["db"] = bad;

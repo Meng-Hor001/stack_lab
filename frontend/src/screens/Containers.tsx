@@ -6,7 +6,7 @@ import { Icon } from "../components/Icon";
 import "./Containers.css";
 import { Select } from "../components/Select";
 import { EmptyInventory } from "../components/EmptyInventory";
-import { rowKey } from "../domain/runtimes";
+import { isRemote, rowKey } from "../domain/runtimes";
 import type { Page } from "../domain/resources";
 import type { useInventory } from "../state/useInventory";
 import { commandError } from "../ipc/errors";
@@ -420,8 +420,8 @@ export function Containers({ links,page, navigate, state }: Props) {
                 <button onClick={()=>{toggle(false);show("rename")}}>Rename</button>
                 {["running","paused"].includes(row.state) && <button onClick={()=>{toggle(false);show(row.state==="running"?"pause":"resume")}}>{row.state==="running"?"Pause":"Resume"}</button>}
                 <button onClick={()=>reviewContainer(row,"settings")}>Edit and recreate</button>
-                {desktop && row.ports.some(healthPort) && <button onClick={()=>{toggle(false);openWorkflow(row);}}>Run workflow</button>}
-                {desktop && <button disabled={!["created","exited"].includes(row.state)}
+                {desktop && !isRemote(row.runtime) && row.ports.some(healthPort) && <button onClick={()=>{toggle(false);openWorkflow(row);}}>Run workflow</button>}
+                {desktop && !isRemote(row.runtime) && <button disabled={!["created","exited"].includes(row.state)}
                   title="Stop the container before backing it up" onClick={()=>{toggle(false);backup(row);}}>Back up container</button>}
                 <button onClick={()=>reviewContainer(row,"events")}>Event history</button>
               </>}

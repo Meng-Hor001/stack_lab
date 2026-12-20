@@ -7,6 +7,7 @@ pub enum Engine {
     Stacklab,
     Native,
     Podman,
+    Remote,
 }
 
 impl Engine {
@@ -21,12 +22,16 @@ impl Engine {
             Self::Stacklab => "Private Docker",
             Self::Native => "StackLab Engine",
             Self::Podman => "Rootless Podman",
+            Self::Remote => "Remote Docker",
         }
     }
 }
 
 #[derive(serde::Serialize, Clone)]
 pub struct Connection {
+    /// SSH address of a remote runtime. Local runtimes have none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub host: Option<String>,
     pub affinity_unavailable: bool,
     pub generation: String,
     pub socket: String,
@@ -37,6 +42,10 @@ pub trait Identity {
     fn profile(&self) -> Engine;
     fn server(&self) -> &str;
     fn verify(&self) -> Result<()>;
+    /// Names the runtime in confirmations, including the host when it is remote.
+    fn place(&self) -> String {
+        self.profile().label().into()
+    }
 }
 pub trait Provider: Identity + Clone {
     fn connect(target: Engine) -> Result<Self>;

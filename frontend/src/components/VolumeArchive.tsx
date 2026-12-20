@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { volumeBackupBlock, type ResourceRow } from "../domain/resources";
-import type { Runtime } from "../domain/runtimes";
+import { isRemote, type Runtime } from "../domain/runtimes";
 import type { Session } from "../state/session";
 import { runtimeClient } from "../inventory";
 import { commandError } from "../ipc/errors";
@@ -8,7 +8,7 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { Select } from "./Select";
 
 export function VolumeArchive({header,active,busy}:{header:Session;active?:ResourceRow;busy:boolean}) {
-  const sources=header.sources?.filter(s=>s.connection?.generation) ?? [];
+  const sources=header.sources?.filter(s=>s.connection?.generation && !isRemote(s)) ?? [];
   const [mode,show]=useState<"save"|"load">();
   const [row,setRow]=useState<ResourceRow>();
   const [runtime,choose]=useState<Runtime>();

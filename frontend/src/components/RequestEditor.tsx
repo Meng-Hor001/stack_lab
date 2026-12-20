@@ -72,6 +72,7 @@ export function RequestEditor({ refresh, seed, header, rows, selected, initialPo
   const [body, write] = useState(saved?.body ?? "");
   const [identify,setIdentify] = useState(false);
   const [evidence,showLogs] = useState<Evidence>();
+  const [baseline,pin] = useState<Reply>();
   const [prior, remember] = useState<Reply>();
   const [checks,setChecks] = useState(saved?.checks ?? emptyChecks);
   const [result, respond] = useState<Reply>();
@@ -88,7 +89,7 @@ export function RequestEditor({ refresh, seed, header, rows, selected, initialPo
       if (auth || credential) markCleared(true);
       if (reference) { token.current = undefined; bind(""); releaseOAuth(); }
       setAuth(null); setCredential("");
-      remember(undefined);
+      remember(undefined); pin(undefined);
       respond(undefined);
       showLogs(undefined);
       if (before.url !== url) {
@@ -133,7 +134,7 @@ export function RequestEditor({ refresh, seed, header, rows, selected, initialPo
     disableHeaders([]);
     showLogs(undefined);
     respond(undefined);
-    remember(undefined);
+    remember(undefined); pin(undefined);
     let path = "/health";
     if (origin) {
       const prior = new URL(interpolate(url,store.env));
@@ -350,7 +351,7 @@ export function RequestEditor({ refresh, seed, header, rows, selected, initialPo
         </fieldset>
       </section>
     } response={
-      <RequestLogs evidence={result && !pending && !error ? evidence : undefined}><HttpResponse checks={checks} setChecks={setChecks} prior={prior} result={result} pending={pending} error={error} waiting={host}
+      <RequestLogs evidence={result && !pending && !error ? evidence : undefined}><HttpResponse baseline={baseline} pin={pin} checks={checks} setChecks={setChecks} prior={prior} result={result} pending={pending} error={error} waiting={host}
         changed={!!result && sent !== fingerprint} hint={reference ? "Send the request to test the applied credential" : undefined}
         importSchema={reply => importSchema(reply,service?.name)}/></RequestLogs>
     }/>

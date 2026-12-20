@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { previewStore } from "../src/demo/workspaces.ts";
-import { pinnedIds } from "../src/domain/workspaces.ts";
 
 test("preview keeps references separate by workspace and engine", () => {
   const run = previewStore();
@@ -9,8 +8,7 @@ test("preview keeps references separate by workspace and engine", () => {
   const { active: id } = run({ kind: "create", name: " QA " });
   const pin = { kind: "pin", id, scope: "engine-a", container: "a", enabled: true };
   run(pin);
-  assert.equal(pinnedIds(run(pin), "engine-a").size, 1);
-  assert.equal(pinnedIds(run(pin), "engine-b").size, 0);
+  assert.deepEqual(run(pin).pins, [["engine-a", "a"]]);
   assert.deepEqual(run({ kind: "select", id: first }).pins, []);
   assert.throws(() => run(pin));
   assert.equal(run({ kind: "select", id }).pins.length, 1);

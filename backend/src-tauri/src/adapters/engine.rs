@@ -9,6 +9,10 @@ pub(crate) fn supported_socket(path: &Path) -> bool {
 
 impl Engine {
     pub(crate) fn socket(self) -> Result<String> {
+        #[cfg(target_os = "linux")]
+        if self == Self::Remote {
+            return super::remote::socket();
+        }
         #[cfg(not(target_os = "linux"))]
         {
             return if self == Self::Local {
@@ -37,6 +41,7 @@ impl Engine {
     fn endpoint(self, runtime: Option<&str>) -> Result<String> {
         let path = match self {
             Self::Local => "/var/run/docker.sock".to_owned(),
+            Self::Remote => return Err("Remote Docker has no local endpoint.".into()),
             Self::Rootless | Self::Stacklab | Self::Native | Self::Podman => {
                 let dir = runtime
                     .filter(|d| Path::new(d).is_absolute())
@@ -139,17 +144,6 @@ pub fn stop() -> Result<()> {
     execute(cmd, false, Duration::from_secs(70))
         .map_err(|_| "Could not confirm StackLab Engine shutdown. Refresh to check.".to_owned())?;
     Ok(())
-}
-
-pub fn doctor() -> Result<Vec<String>> {
-    #[cfg(target_os = "linux")]
-    {
-        Ok(stacklab_engine::Runtime::current()?.problems())
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        Err("Manage Docker Desktop directly.".into())
-    }
 }
 
 pub fn install(confirm: impl FnOnce(&[&str]) -> bool) -> Result<()> {

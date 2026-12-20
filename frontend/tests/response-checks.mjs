@@ -75,3 +75,46 @@ test("runner stops on failures, cancellation, unsafe paths and cross-origin link
   items[1].request.url="https://other.test/{order_id}";
   assert.throws(()=>planRun(items,undefined,[]),/same origin/);
 });
+
+import { checkProblem } from "../src/domain/responseChecks.ts";
+import { compareResponses } from "../src/domain/responseDiff.ts";
+
+test("runner checks assertions before sending and skips failed dependencies only",async()=>{
+  const items=steps();
+  for(const bad of [{status:"999"},{milliseconds:"-1"},{pointer:"/missing"},{expected:"[]"},
+    {expected:"9007199254740993"},{header:"Authorization: value"}]){
+    items[0].request.checks={...emptyChecks,...bad};
+    assert.ok(checkProblem(items[0].request.checks));
+    assert.throws(()=>planRun(items,undefined,[]));
+  }
+  items[0].request.checks=checks;
+  items.push(...steps());
+  const rows=[];
+  let calls=0;
+  await executeRun(planRun(items,undefined,[]),async()=>{calls++;return response},
+    new AbortController().signal,row=>rows.push(row),true);
+  assert.equal(calls,3);
+  assert.deepEqual(rows.map(row=>row.result),["Failed","Skipped","Passed","Passed"]);
+  assert.doesNotMatch(JSON.stringify(rows),/private-235|~key|content-type/i);
+});
+
+test("response comparison ignores JSON key order and header casing and preserves types",()=>{
+  const a={...reply,headers:[["X-ID","1"],["Set-Cookie","private-a"]],body:'{"a/b":{"~":[0,true]},"gone":null}'};
+  const b={...a,headers:[["x-id","1"],["set-cookie","private-b"]],body:'{"added":false,"a/b":{"~":["0",true]}}'};
+  const diff=compareResponses(a,b);
+  assert.equal(diff.mode,"JSON");
+  assert.deepEqual(diff.changes.map(row=>row.field),["/a~1b/~0/0","/gone","/added"]);
+  assert.equal(diff.headerChanges.length,1);
+  assert.doesNotMatch(JSON.stringify(diff),/private-/);
+  assert.deepEqual(compareResponses(a,{...a,body:'{"gone":null,"a/b":{"~":[0,true]}}'}).changes,[]);
+});
+
+test("diff bounds large changes and does not report partial data as equal",()=>{
+  const diff=(a,b)=>compareResponses({...reply,body:a},{...reply,body:b});
+  assert.equal(diff('{"x":1,"x":2}','{"x":2}').mode,"Text");
+  assert.equal(diff("9007199254740993","9007199254740992").changes.length,1);
+  assert.equal(diff("a\nb","a\nc").changes[0].field,"Line 2");
+  assert.equal(diff("[]",JSON.stringify(Array(101).fill(null))).limited,true);
+  for(const flag of ["binary","truncated"])
+    assert.equal(compareResponses(reply,{...reply,[flag]:true}).mode,"Unavailable");
+});

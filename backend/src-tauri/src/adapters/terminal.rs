@@ -436,10 +436,25 @@ pub struct SshTarget {
     host: String,
     user: String,
     port: Option<u16>,
-    folder: String,
+    pub(super) folder: String,
 }
 
 impl SshTarget {
+    pub(super) fn address(&self) -> String {
+        let user = if self.user.is_empty() {
+            String::new()
+        } else {
+            format!("{}@", self.user)
+        };
+        let host = if self.host.contains(':') {
+            format!("[{}]", self.host)
+        } else {
+            self.host.clone()
+        };
+        let port = self.port.map(|p| format!(":{p}")).unwrap_or_default();
+        format!("{user}{host}{port}")
+    }
+
     pub fn valid(&self) -> bool {
         let name = |s: &str| {
             !s.starts_with('-')
@@ -467,7 +482,7 @@ impl SshTarget {
                         .all(|b| b.is_ascii_alphanumeric() || b" /._-+".contains(&b))))
     }
 
-    fn connection(&self, mut args: Vec<String>) -> Result<Vec<String>> {
+    pub(super) fn connection(&self, mut args: Vec<String>) -> Result<Vec<String>> {
         if !self.valid() {
             return Err("Invalid SSH destination or project path.".into());
         }

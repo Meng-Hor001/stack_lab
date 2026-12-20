@@ -1,5 +1,5 @@
 import { healthPort, type Container, type Port } from "./containers.ts";
-import { rowKey, type Profile } from "./runtimes.ts";
+import { isRemote, rowKey, type Profile } from "./runtimes.ts";
 import { originOf } from "./requests.ts";
 
 export type Target = {engine:Profile; server:string; container:string; port:Port};
@@ -10,7 +10,7 @@ export function targetKey(t:Target) {
 }
 
 export function publishedServices(rows:Container[]) {
-  return rows.filter(row => row.state === "running").flatMap(row =>
+  return rows.filter(row => row.state === "running" && !isRemote(row.runtime)).flatMap(row =>
     row.ports.filter(healthPort).map(port => {
       const target:Target = {engine:row.runtime?.engine ?? "local",server:row.runtime?.server ?? "demo",
         container:row.id,port};

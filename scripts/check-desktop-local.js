@@ -75,9 +75,16 @@ window.addEventListener("load", async () => {
     const status = await find('.response-checks input');
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(status, "200");
     status.dispatchEvent(new Event("input", {bubbles:true}));
-    await find('.response-checks p', 'Pass · Status 200');
+    await find('.response-checks p', 'Pass · Status 200 · expected 200');
     await click('.api-address button', 'Save');
     await submit("Save");
+    await click('.api-response button', 'Compare');
+    await click('.response-diff button', 'Pin this response');
+    await click('.api-address button', 'Send');
+    await click('.api-response button', 'Compare');
+    await find('.response-diff button', 'Unpin');
+    await find('.response-diff th', 'Baseline');
+    await find('.response-diff th', 'Current');
     if (document.querySelector('.api-client[data-library=false]')) await click('[aria-label="Toggle API library"]');
     await click('[aria-label="Run Orders"]');
     await click('.run-picker label', 'GET Health check');
