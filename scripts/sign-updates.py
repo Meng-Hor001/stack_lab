@@ -21,6 +21,7 @@ def sign(directory, version, notes, public_key):
         f"StackLab_{version}_x64-setup.exe": ["windows-x86_64-nsis"],
         f"StackLab_{version}_amd64.AppImage": ["linux-x86_64-appimage"],
         f"StackLab_{version}_amd64.deb": ["linux-x86_64-deb"],
+        f"stacklab-{version}-1-x86_64.pkg.tar.zst": ["linux-x86_64-pacman"],
         f"StackLab-{version}-mac-universal.app.tar.gz": ["darwin-aarch64-app", "darwin-x86_64-app"],
     }
     platforms = {}
@@ -41,6 +42,9 @@ def sign(directory, version, notes, public_key):
             comment = signature.read_text().splitlines()[2]
             if "version:" + version not in comment.split("\t"):
                 raise ValueError("Signature is missing the release version")
+            if filename.endswith(".pkg.tar.zst"):
+                # pacman reads a neighbouring .sig as PGP and would reject a manual install.
+                Path(str(asset) + ".sig").unlink()
             for target in targets:
                 platforms[target] = {
                     "url": f"https://github.com/Meng-Hor001/stack_lab/releases/download/v{version}/{filename}",

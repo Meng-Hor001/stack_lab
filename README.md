@@ -107,12 +107,12 @@ name, service, ID or port. Check the runtime label before acting. **Create conta
 offers images belonging to the chosen destination. If the runtime disappears, StackLab
 cannot verify the action and does not retry it on a different runtime.
 
-Open **About** to check GitHub for a newer stable release. Automatic checks are off by
-default. Enabling them contacts GitHub at startup and exposes your IP address to
-GitHub. No container data, credentials or workspace information is included.
+StackLab checks GitHub for a newer stable release at startup and every six hours. Each
+check exposes your IP address to GitHub. Turn off **Check for updates automatically** in
+**About** to stop it. No container data, credentials or workspace information is included.
 ### Signed updates from v1.9.0
 
-Install the first updater-enabled release manually. Later releases appear in **About → Check for updates**. Choose **Download and install** (**Update** on v1.9.0) to download a compatible package, review the native confirmation and restart. The updater checks a version-bound signature against the public key shipped with the app. If you cancel at confirmation, the downloaded package is discarded. Arch packages use pacman. See [release signing](docs/updater.md) for maintainer setup and platform details.
+Install the first updater-enabled release manually. From v1.14.0, a card in the sidebar shows each new version. Choose **Update now** to download a compatible package, review the native confirmation and restart. The updater checks a version-bound signature against the public key shipped with the app. If you cancel at confirmation, the downloaded package is discarded. On v1.9.0 and v1.9.1, open **About → Check for updates** instead. Arch packages update in the app from v1.14.0, using pacman with administrator approval. See [release signing](docs/updater.md) for maintainer setup and platform details.
 
 ## Changes in 0.1.2
 

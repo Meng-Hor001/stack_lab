@@ -19,19 +19,24 @@ with tempfile.TemporaryDirectory() as tmp:
     subprocess.run([signer["CLI"], "signer", "generate", "--ci", "-w", key],
                    check=True, stdout=subprocess.DEVNULL)
     for filename in [f"StackLab_{version}_x64-setup.exe", f"StackLab_{version}_amd64.AppImage",
-                     f"StackLab_{version}_amd64.deb", f"StackLab-{version}-mac-universal.app.tar.gz"]:
+                     f"StackLab_{version}_amd64.deb", f"StackLab-{version}-mac-universal.app.tar.gz",
+                     f"stacklab-{version}-1-x86_64.pkg.tar.zst"]:
         (out / filename).write_text("synthetic " + filename)
     signer["sign"](out, version, "Synthetic release", (out / "test.key.pub").read_text().strip())
     feed = json.loads((out / "latest.json").read_text())
     assert feed["version"] == version
     targets = feed["platforms"]
-    assert set(targets) == {"linux-x86_64-deb", "linux-x86_64-appimage", "windows-x86_64-nsis",
+    assert set(targets) == {"linux-x86_64-deb", "linux-x86_64-appimage", "linux-x86_64-pacman", "windows-x86_64-nsis",
                             "darwin-x86_64-app", "darwin-aarch64-app"}
     assert targets["darwin-x86_64-app"] == targets["darwin-aarch64-app"]
     for entry in targets.values():
         assert entry["url"].startswith(f"https://github.com/Meng-Hor001/stack_lab/releases/download/v{version}/")
-        assert entry["signature"] == (out / (entry["url"].split("/")[-1]+".sig")).read_text().strip()
-    print("Verified four version-bound signatures and five update targets.")
+        signature = out / (entry["url"].split("/")[-1] + ".sig")
+        if entry is targets["linux-x86_64-pacman"]:
+            assert entry["signature"] and not signature.exists()
+        else:
+            assert entry["signature"] == signature.read_text().strip()
+    print("Verified five version-bound signatures and six update targets.")
     subprocess.run(["cargo", "test", "--locked", "--offline", "--workspace",
                     "adapters::updates::signed_feed", "--", "--ignored", "--exact"],
                    env=dict(os.environ, STACKLAB_UPDATE_FIXTURE=tmp), check=True)

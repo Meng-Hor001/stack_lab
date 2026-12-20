@@ -1,6 +1,6 @@
 # Signed desktop updates
 
-StackLab 1.8.1 and earlier require a manual install of the first signed release. Use **About → Check for updates on startup** to opt in. The app contacts GitHub for a stable release, shows notes and downloads only on request. On a successful signature and version check it asks for confirmation before installing and restarting. Save work first. Cancel discards the download. If a signed update check fails, select **Retry update check** in About. Development builds, installations without a public key and unsupported packages use manual Downloads.
+StackLab 1.8.1 and earlier require a manual install of the first signed release. From v1.14.0 the app contacts GitHub for a stable release at startup and every six hours, and shows a card in the sidebar when one is available. Turn this off with **About → Check for updates automatically**. Versions 1.9.0 and 1.9.1 check at startup only if the user opted in. The app shows notes and downloads only on request. On a successful signature and version check it asks for confirmation before installing and restarting. Save work first. Cancel discards the download. If a signed update check fails, select **Retry update check** in About. Development builds, installations without a public key and unsupported packages use manual Downloads.
 
 | Installation | Update package |
 | --- | --- |
@@ -8,7 +8,7 @@ StackLab 1.8.1 and earlier require a manual install of the first signed release.
 | macOS Intel or Apple silicon | Universal application archive |
 | Linux x64 AppImage | AppImage at the current writable location |
 | Linux x64 Debian | DEB with administrator approval |
-| Arch Linux | Manual package upgrade with pacman |
+| Arch Linux package, v1.14.0 or later | Signed package installed by pacman with administrator approval |
 
 ## One-time setup for maintainers
 
@@ -20,7 +20,7 @@ Alternatively use a private GitHub Codespace with access to this checkout. Run t
 
 ## Release verification
 
-Install minisign and run `python3 scripts/check-updater.py`. It exercises the locked Tauri CLI with a throwaway key, four synthetic packages and five update targets. The release job signs the final installers and macOS application archive using the exact app version. It verifies every signature against the configured public key before writing `latest.json`, checksums and the GitHub tag. Missing keys or mismatched artifacts block publication. This process is separate from Windows Authenticode and Apple notarization.
+Install minisign and run `python3 scripts/check-updater.py`. It exercises the locked Tauri CLI with a throwaway key, five synthetic packages and six update targets. The release job signs the final installers and macOS application archive using the exact app version. It verifies every signature against the configured public key before writing `latest.json`, checksums and the GitHub tag. Missing keys or mismatched artifacts block publication. This process is separate from Windows Authenticode and Apple notarization.
 
 Before publishing, exercise two successive signed builds on disposable machines. Verify that cancellation leaves the initial build and workspace intact, the signed upgrade reopens the workspace, and a mismatched package fails verification. Test Debian privilege cancellation and AppImage write permissions. Do not run an upgrade against a working profile during development.
 

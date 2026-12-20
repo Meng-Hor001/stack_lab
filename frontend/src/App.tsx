@@ -13,6 +13,7 @@ import { useEngineControl } from "./state/useEngineControl";
 import { useRequestHistory } from "./state/useRequestHistory";
 import { useWorkspaces } from "./state/Workspaces";
 import { ResourceView } from "./screens/ResourceView";
+import { useUpdates } from "./state/useUpdates";
 import { About } from "./components/About";
 import { useState, useEffect } from "react";
 import { demo, desktop, engine, remote, resetDemo } from "./inventory";
@@ -57,6 +58,7 @@ export function App() {
   const inventory = useResourceSummary(state.sources);
   const resources = inventory?.data;
   const { metrics, history } = useOverview();
+  const updates = useUpdates(() => !beforeLeave?.current);
   const control = useEngineControl(() => void state.refresh());
   const { entries } = useRequestHistory(current?.id);
   const [reconnecting, setReconnecting] = useState(true);
@@ -108,7 +110,7 @@ export function App() {
     openCenter: () => navigate("Engine Center"), onRefresh: () => void state.refresh() };
   return (
     <NavigationContext.Provider value={{
-      collapsed, toggleSidebar, metrics, engine: control,
+      collapsed, toggleSidebar, metrics, engine: control, updates,
       busy: state.busy, connected: !!state.server, stale: state.stale,
       running: state.rows.filter(r => r.state === "running").length,
       counts: {
@@ -151,7 +153,7 @@ export function App() {
           notify({ title: "Demo data restored", detail: "Sample containers are back to their first state" });
         }}/>
       <Toast notice={toast} dismiss={() => notify(null)}/>
-      <About canUpdate={()=>!beforeLeave?.current} openRuntimes={() => void navigate("Engine Center")}/>
+      <About updates={updates} openRuntimes={() => void navigate("Engine Center")}/>
     </NavigationContext.Provider>
   );
 }

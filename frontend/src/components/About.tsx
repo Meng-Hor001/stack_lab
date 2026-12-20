@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
-import type { SystemDetails, UpdateOffer, UpdateProgress } from "../ipc/client";
-import { aboutSystem, checkUpdate, installUpdate, demo, desktop, openProject } from "../inventory";
+import type { SystemDetails } from "../ipc/client";
+import type { Updates } from "../state/useUpdates";
+import { aboutSystem, demo, desktop, openProject } from "../inventory";
 import { Icon } from "./Icon";
 import { commandError } from "../ipc/errors";
 
 import { version } from "../../package.json";
 export { version };
-const preference = "stacklab.checkUpdates";
 const gib = (n:number) => (n / 2**30).toFixed(1);
 export function SystemGrid({ info }: {info: SystemDetails}) {
   const rows = [
@@ -30,59 +30,8 @@ const sample: SystemDetails = { device:"workstation", os:"Arch Linux", processor
   memory:15998753177, disk:[61955203597,255980071322], graphics:"Radeon 680M", desktop:"GNOME", shell:"bash", uptime:22320 };
 const close = () => document.querySelector<HTMLDialogElement>("#about-stacklab")?.close();
 
-export function About({ openRuntimes, canUpdate }: { openRuntimes?: () => void; canUpdate?:()=>boolean }) {
-  const [automatic, enable] = useState(() => desktop && window.localStorage?.getItem(preference) === "yes");
-  const [message, report] = useState("");
-  const [busy, pending] = useState(false);
-  const [checkFailed, setCheckFailed] = useState(false);
-  const [latest, offer] = useState<UpdateOffer | null>(null);
-  const [notice,notify] = useState(false);
-  const [progress,track] = useState<UpdateProgress>();
-  async function install() {
-    if (!latest?.installable || busy) return;
-    if (canUpdate && !canUpdate()) {
-      report("Save your API drafts and wait for pending work before updating.");
-      return;
-    }
-    pending(true);
-    notify(false);
-    report("Checking the selected release…");
-    track([0,null]);
-    try {
-      await installUpdate(latest.version, ([received,total]) => {
-        track([received,total]);
-        report(total===0 ? "Signature verified. Confirm installation in the system dialog." :
-          "Downloading · " + (received/1048576).toFixed(1) + " MiB" +
-          (total ? " of " + (total/1048576).toFixed(1) + " MiB" : ""));
-      });
-      report("Restarting StackLab…");
-    } catch (error) {
-      const failure = commandError(error);
-      report(failure.code==="cancelled" ? "Update cancelled. Nothing was installed." : failure.message);
-    } finally {
-      track(undefined);
-      pending(false);
-    }
-  }
-  async function check() {
-    pending(true);
-    offer(null);
-    notify(false);
-    setCheckFailed(false);
-    report("Checking for updates…");
-    try {
-      const next = await checkUpdate();
-      offer(next);
-      notify(!!next && !document.querySelector("#about-stacklab[open]"));
-      report(next ? "StackLab v" + next.version + " is available." : "You’re up to date.");
-    } catch (error) {
-      setCheckFailed(true);
-      report(commandError(error).message);
-    } finally {
-      pending(false);
-    }
-  }
-  useEffect(() => { if (automatic) void check(); }, [automatic]);
+export function About({ openRuntimes, updates }: { openRuntimes?: () => void; updates: Updates }) {
+  const { automatic, message, busy, checkFailed, latest, progress, report, check, install } = updates;
   const [info, setInfo] = useState<SystemDetails>(demo ? sample : {});
   useEffect(() => {
     const dialog = document.querySelector<HTMLDialogElement>("#about-stacklab");
@@ -100,22 +49,15 @@ export function About({ openRuntimes, canUpdate }: { openRuntimes?: () => void; 
     if (desktop) void openProject(releases).catch(error => report(commandError(error).message));
     else window.open("https://github.com/Meng-Hor001/stack_lab" + (releases ? "/releases" : ""),"_blank","noopener,noreferrer");
   }
-  return <>
-    {latest && notice && <button className="btn primary fixed right-6 bottom-16 z-20 shadow-lg"
-      onClick={() => { notify(false); showAbout(); }}>StackLab v{latest.version} available</button>}
-    <dialog id="about-stacklab" className="sheet" aria-labelledby="about-title" onCancel={e=>{ if(progress) e.preventDefault(); }} onClose={() => { notify(false); if (desktop) setInfo({}); }}>
+  return <dialog id="about-stacklab" className="sheet" aria-labelledby="about-title" onCancel={e=>{ if(progress) e.preventDefault(); }} onClose={() => { if (desktop) setInfo({}); }}>
       <div className="about-head">
         <div><h1 id="about-title"><img src="/stacklab.svg" width="156" alt="StackLab"/></h1><small>Version {version}, by @Meng-Hor001</small></div>
         <form method="dialog"><button disabled={!!progress} aria-label="Close About" className="icon-btn"><Icon name="close" size={16}/></button></form>
       </div>
       <div className="min-h-0 overflow-auto">{(desktop || demo) && <SystemGrid info={info}/>}</div>
       <div className="about-updates">
-        <label><input className="sl-check" type="checkbox" checked={automatic} disabled={busy || !desktop} onChange={event => {
-          const on = event.target.checked;
-          window.localStorage.setItem(preference, on ? "yes" : "no");
-          enable(on);
-        }}/>Check for updates on startup</label>
-        <button className="link" disabled={busy || !desktop} onClick={check}>{checkFailed ? "Retry update check" : "Check for updates"}</button>
+        <label><input className="sl-check" type="checkbox" checked={automatic} disabled={busy || !desktop} onChange={event => updates.enable(event.target.checked)}/>Check for updates automatically</label>
+        <button className="link" disabled={busy || !desktop} onClick={() => void check()}>{checkFailed ? "Retry update check" : "Check for updates"}</button>
       </div>
       {message && <div className="update-panel">
         <strong role="status">{message}</strong>
@@ -134,8 +76,7 @@ export function About({ openRuntimes, canUpdate }: { openRuntimes?: () => void; 
         {!latest?.installable && !progress && !checkFailed && <button className="btn" onClick={() => visit(true)}>Downloads</button>}
         <button className="btn" onClick={() => visit(false)}>GitHub</button>
       </div>
-    </dialog>
-  </>;
+    </dialog>;
 }
 
 export function showAbout() {

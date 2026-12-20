@@ -5,6 +5,7 @@ import { Icon } from "./Icon";
 import type { HostMetrics } from "../domain/overview";
 import type { Page } from "../domain/resources";
 import type { EngineControl } from "../state/useEngineControl";
+import type { Updates } from "../state/useUpdates";
 import { demo, engine as profile, multiRuntime } from "../inventory";
 
 // Host metrics always describe this computer, never the remote Docker host.
@@ -20,6 +21,7 @@ type Navigation = {
   busy: boolean;
   metrics?: HostMetrics;
   engine?: EngineControl;
+  updates?: Updates;
 };
 export const NavigationContext = createContext<Navigation | null>(null);
 
@@ -83,6 +85,24 @@ function RuntimeSummary({ info }: { info: Navigation }) {
   </div>;
 }
 
+/** Stays visible until the update is installed or put off for this session. */
+export function UpdateCard({ updates }: { updates: Updates }) {
+  const { latest, progress, postponed, busy } = updates;
+  if (!latest || (postponed && !progress)) return null;
+  const total = progress?.[1];
+  const name = "StackLab v" + latest.version;
+  return <>
+    <button className="side-link update-icon" onClick={showAbout} aria-label={name + " is available"} title={name + " is available"}><Icon name="download" size={18}/></button>
+    <section className="update-card" aria-label="StackLab update">
+      <strong role="status">{progress ? "Updating to v" + latest.version : "New version available"}</strong>
+      <span>{!progress ? "v" + version + " → v" + latest.version : total === 0 ? "Confirm in the system dialog" : total ? Math.round(100 * progress[0] / total) + "% downloaded" : "Downloading…"}</span>
+      {progress ? total !== 0 && <progress aria-label="Update download" max={total ?? 1} value={total ? progress[0] : undefined}/> :
+        <div><button className="btn small primary" disabled={busy} onClick={() => { showAbout(); if (latest.installable) void updates.install(); }}>{latest.installable ? "Update now" : "View update"}</button>
+          <button className="btn small" onClick={updates.postpone}>Later</button></div>}
+    </section>
+  </>;
+}
+
 export function Sidebar({ page, navigate }: { page: Page; navigate: (page: Page) => void }) {
   const info = useContext(NavigationContext);
   function item(n: Page) {
@@ -105,6 +125,7 @@ export function Sidebar({ page, navigate }: { page: Page; navigate: (page: Page)
       </div>
       <div className="side-group"><h2>Tools</h2>{item("API client")}</div>
       <div className="side-spacer"/>
+      {info?.updates && <UpdateCard updates={info.updates}/>}
       {info && <RuntimeSummary info={info}/>}
       <div className="side-foot">
         {item("Engine Center")}

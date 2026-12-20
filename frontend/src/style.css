@@ -199,6 +199,15 @@ label:hover > .sl-check:enabled {
 .host-meter { height: 4px; border-radius: 4px; background: var(--color-line); overflow: hidden; }
 .host-meter > div { height: 100%; border-radius: 2px; background: var(--color-blue); transition: width .24s; }
 .host-meter[aria-label*=memory] > div { background: var(--color-mint); }
+.update-card { display: grid; gap: 4px; flex: none; padding: 11px; border: 1px solid var(--color-mint-line); border-radius: 12px; background: var(--color-mint-dim); }
+.update-card strong { font: 500 13px/18px var(--font-sans); color: var(--color-ink); }
+.update-card span { font: 12px/16px var(--font-mono); color: var(--color-soft); }
+.update-card > div { display: flex; gap: 8px; margin-top: 6px; }
+.update-card progress { margin-top: 4px; }
+.update-icon { display: none; color: var(--color-mint); background: var(--color-mint-dim); border-color: var(--color-mint-line); }
+.update-icon svg { color: inherit; }
+.stack-nav[data-collapsed=true] .update-icon { display: flex; }
+.stack-nav[data-collapsed=true] .update-card { display: none; }
 .engine-switch { display: flex; align-items: center; gap: 8px; padding-top: 12px; border-top: 1px solid var(--color-line); }
 .engine-switch > div { flex: 1; min-width: 0; display: grid; gap: 2px; }
 .engine-switch strong { font-size: 12px; line-height: 16px; }
@@ -340,5 +349,7 @@ body:has(.window-title) { padding-top: 36px; }
 #about-stacklab .update-panel { display: grid; gap: 10px; padding: 12px 24px 18px; overflow: auto; flex: none; max-height: 36vh; color: var(--color-soft); font-size: 13px; border-top: var(--rule); }
 .update-panel strong { color: var(--color-mint); font-weight: 500; }
 .update-panel p { max-height: 110px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
-.update-panel progress { width: 100%; accent-color: var(--color-mint); }
+:is(.update-panel, .update-card) progress { appearance: none; width: 100%; height: 6px; border: 0; border-radius: 3px; background: var(--color-line); overflow: hidden; }
+:is(.update-panel, .update-card) progress::-webkit-progress-bar { background: var(--color-line); }
+:is(.update-panel, .update-card) progress::-webkit-progress-value { background: var(--color-mint); }
 .update-panel > div { display: flex; justify-content: flex-end; gap: 8px; }

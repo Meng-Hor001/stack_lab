@@ -2,6 +2,8 @@
 
 ## 1.14.0
 
+- See new versions in the sidebar and choose **Update now** to download, verify and install them without opening GitHub. Automatic checks are now on by default and can be turned off in About.
+- Update the Arch Linux package in the app, with administrator approval.
 - Compare CPU, memory, network and disk use for running containers across connected engines on the new Monitoring page.
 - Review up to one hour of history per container and export the selected range as CSV.
 - Set CPU and memory limits to get a notice in StackLab, with optional monitoring in the background.
