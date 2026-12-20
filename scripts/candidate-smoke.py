@@ -68,9 +68,9 @@ with sqlite3.connect(db) as conn:
 conn.close()
 before=digest(app)
 if kind=='deb':
-    result=subprocess.run(['sudo','apt-get','--assume-no','install',new])
-    assert result.returncode and digest(app)==before
-    print('Declined apt transaction left old binary intact')
+    result=subprocess.run(['pkexec','--disable-internal-agent','/usr/bin/dpkg','-i',new])
+    assert result.returncode in (126,127) and digest(app)==before
+    print('Denied administrator authorization left old binary intact')
 elif kind=='nsis':
     import ctypes
     ui=ctypes.windll.user32
