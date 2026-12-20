@@ -31,12 +31,13 @@ jobs:
         env:
           STACKLAB_CADDY_TEST_LOGS: "1"
         run: cargo test --locked --workspace adapters::https::live_route_trust_conflict_and_cleanup -- --ignored --exact --nocapture
-      - name: Verify HTTP POST, redirect handling and cancellation
+      - name: Verify HTTP, WebSocket, SSE and gRPC transports
         shell: bash
         timeout-minutes: 10
         run: |
           cargo test --locked --workspace adapters::requests::tests::loopback_json_post -- --ignored --exact
           cargo test --locked --workspace adapters::requests::transport_tests -- --ignored
+          cargo test --locked --workspace protocol_loopback -- --ignored
       - run: bash scripts/build-mac.sh
       - uses: actions/upload-artifact@v4
         with:
@@ -104,12 +105,13 @@ jobs:
         run: |
           cargo fmt --all -- --check
           cargo clippy --workspace --locked --all-targets -- -D warnings
-      - name: Verify HTTP POST, redirect handling and cancellation
+      - name: Verify HTTP, WebSocket, SSE and gRPC transports
         shell: bash
         timeout-minutes: 10
         run: |
           cargo test --locked --workspace adapters::requests::tests::loopback_json_post -- --ignored --exact
           cargo test --locked --workspace adapters::requests::transport_tests -- --ignored
+          cargo test --locked --workspace protocol_loopback -- --ignored
       - run: cargo test --locked --workspace
       - name: Verify local HTTPS lifecycle on Linux
         if: runner.os == 'Linux'

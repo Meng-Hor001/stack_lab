@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { entries, compareResources, matchesResource, resourceRows } from "../src/domain/resources.ts";
+import { volumeBackupBlock, entries, compareResources, matchesResource, resourceRows } from "../src/domain/resources.ts";
 
 globalThis.window = { location: { search: "?demo=1" } };
 const demo = await import("../src/inventory.ts");
@@ -34,7 +34,10 @@ test("incomplete scans preserve unknown usage", async () => {
   }
 });
 
-test("desktop uses resource_inventory and propagates failures without demo fallback", async () => {
+test("desktop uses resource_inventory and propagates failures without demo fallback", async t => {
+  const previous = globalThis.window;
+  t.after(() => { globalThis.window = previous; });
+  globalThis.window = {location:{search:""},sessionStorage:{getItem:()=>null}};
   const calls = [];
   const snapshot = {server:"pinned",images:[],networks:[],volumes:[],references:null};
   window.__TAURI__ = {core:{invoke:async cmd => {
@@ -112,4 +115,12 @@ test("bridge attachment candidates exclude members and stopped containers",async
   assert.equal(entries({...data,references:null},"Networks")[0].candidates,undefined);
   for (const changes of [{builtin:true},{scope:"swarm"},{driver:"host"}])
     assert.equal(entries({...data,networks:[{...bridge,...changes}]},"Networks")[0].candidates,undefined);
+});
+
+test("volume backup requires an identified local volume and known stopped attachments",()=>{
+  const row={title:"orders",target:{kind:"delete_volume",created:"today"},details:[],services:[],usage:"free"};
+  assert.equal(volumeBackupBlock(row),undefined);
+  for(const change of [{usage:"unknown"},{driverOptions:true},{target:undefined},{details:[["Anonymous","Yes"]]},
+    {protection:"remote"},...["running","paused","restarting"].map(state=>({services:[{state}]}))])
+    assert.ok(volumeBackupBlock({...row,...change}));
 });

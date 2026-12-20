@@ -21,13 +21,15 @@ Select **Rootless Podman** to use the current user's existing service at `$XDG_R
 
 ## Compose
 
-Open **Containers → Compose**, choose the runtime and **Up** or **Down**, then select a trusted local YAML file. The first native prompt permits configuration resolution. Compose can read referenced files during resolution. The next prompt shows the file, project, services, dependencies, images, ports, resources and existing container IDs. Cancel before applying if the resolved project differs from the one intended.
+Open **Containers → Compose** and select a local runtime. Open a trusted YAML file to resolve the project and its adjacent `.env` file. Compose may read referenced files. Review services, dependencies, images, ports, networks, volume mappings and current container states. Use **Logs** on an instance to read recent output. Refresh before acting if the inventory changed.
+
+**Edit YAML** opens the original source, which can include credentials. Validate the draft before saving. Save checks the file again, preserves comments and formatting in untouched sections, and does not apply changes to running containers. A changed file requires reopening. **Stop** leaves containers in place. **Restart** restarts existing containers. Check the project name and affected container IDs in the confirmation prompt.
 
 Both Linux Podman profiles use the Docker Compose plugin on the selected Docker-compatible socket. StackLab compares the full container IDs from Compose with the runtime inventory before review and again before applying changes. A failed query or mismatch stops the operation. No fallback to another runtime occurs.
 
-Up uses local images and leaves existing containers intact. Pull missing images first. Down removes project containers, writable layers and the project network. It omits volume removal. StackLab checks membership again before the action and verifies container results after it. A timeout or failed verification requires an inventory refresh before deciding whether to retry. It does not roll back partial changes.
+Start uses local images and leaves existing containers intact. Pull missing images first. Down removes project containers, writable layers and the project network. It omits volume removal. StackLab checks membership again before the action and verifies container results after it. A timeout or failed verification requires an inventory refresh before deciding whether to retry. It does not roll back partial changes.
 
-The initial supported subset includes one trusted YAML file up to 1 MiB, 1–24 services, default or project-owned bridge networks, named project volumes, and explicitly published 127.0.0.1 ports. Host mounts, builds, privileged configurations, external networks, custom resource names and unrecognized service options are rejected. Use the same project name and file for both operations. The status filter **Compose projects** shows existing groups without running Compose.
+The supported subset includes one trusted YAML file up to 1 MiB, 1–24 services, isolated services with `network_mode: none`, default or project-owned bridge networks, named project volumes, and explicitly published 127.0.0.1 ports. Host mounts, builds, privileged configurations, external networks, custom resource names and unrecognized service options are rejected. Use the same project name and file for all operations. The status filter **Compose projects** shows existing groups without running Compose.
 
 ## Local HTTPS (experimental)
 

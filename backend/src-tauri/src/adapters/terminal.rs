@@ -467,15 +467,10 @@ impl SshTarget {
                         .all(|b| b.is_ascii_alphanumeric() || b" /._-+".contains(&b))))
     }
 
-    fn arguments(&self) -> Result<Vec<String>> {
+    fn connection(&self, mut args: Vec<String>) -> Result<Vec<String>> {
         if !self.valid() {
             return Err("Invalid SSH destination or project path.".into());
         }
-        let mut args = vec![
-            "-t".into(),
-            "-a".into(),
-            "-oStrictHostKeyChecking=ask".into(),
-        ];
         if let (Some(key), Some(fp)) = (&self.key, &self.fingerprint) {
             super::keychain::identity_path(key, fp)?;
             args.extend([
@@ -491,6 +486,15 @@ impl SshTarget {
             args.extend(["-p".into(), port.to_string()]);
         }
         args.extend(["--".into(), self.host.clone()]);
+        Ok(args)
+    }
+
+    fn arguments(&self) -> Result<Vec<String>> {
+        let mut args = self.connection(vec![
+            "-t".into(),
+            "-a".into(),
+            "-oStrictHostKeyChecking=ask".into(),
+        ])?;
         if !self.folder.is_empty() {
             args.push(format!(
                 r#"cd '{}' && exec "${{SHELL:-/bin/sh}}" -i"#,

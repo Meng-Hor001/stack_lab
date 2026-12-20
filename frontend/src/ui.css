@@ -151,3 +151,4 @@ dialog.sheet::backdrop { background: #060a0fb8; backdrop-filter: none; }
 .fold-fields p { margin: 0; font-size: 12px; color: var(--color-muted); }
 dialog.sheet[data-wide=true] { width: 520px; }
 .sheet-note { margin-top: 14px; font-size: 12px; line-height: 17px; color: var(--color-muted); }
+.app-main > .ssh-workspace { flex: 1 1 0; }

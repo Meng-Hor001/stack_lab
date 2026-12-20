@@ -1,6 +1,6 @@
 import { methods, originOf, type Method, type Reply } from "./requests.ts";
 
-export type Operation = { method: Method; path: string; names: string[]; summary?: string };
+export type Operation = { method: Method; path: string; names: string[]; summary?: string; query?: string[]; headers?: string[]; json?: string };
 export type OperationDraft = { method: Method; url: string };
 const object = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === "object" && !Array.isArray(v);
@@ -20,6 +20,43 @@ function pathItem(root: unknown, item: unknown) {
     }
   }
   return object(item) ? item : undefined;
+}
+
+// Import names only. Examples and defaults can contain secrets or workspace expressions.
+function fields(root:unknown, item:Record<string,unknown>, op:Record<string,unknown>) {
+  const simple = /^[A-Za-z_][A-Za-z0-9_.-]{0,127}$/;
+  const query = new Set<string>();
+  const headers = new Map<string,string>();
+  for (const list of [item.parameters,op.parameters]) {
+    if (!Array.isArray(list)) continue;
+    for (const entry of list.slice(0,200)) {
+      const parameter = pathItem(root,entry);
+      const name = parameter?.name;
+      if (parameter?.in === "query" && typeof name === "string" && simple.test(name) && query.size < 100)
+        query.add(name);
+      if (parameter?.in === "header" && typeof name === "string" && headers.size < 64 &&
+          /^(?:accept-language|if-match|if-none-match|x-[a-z0-9-]{1,126})$/i.test(name) &&
+          !/(?:auth|token|key|secret|cookie|forwarded|method-override)/i.test(name))
+        headers.set(name.toLowerCase(),name);
+    }
+  }
+  const content = pathItem(root,op.requestBody)?.content;
+  const media = object(content) && content["application/json"];
+  const properties = object(media) ? pathItem(root,media.schema)?.properties : undefined;
+  const keys = object(properties) ? Object.keys(properties).filter(key =>
+    simple.test(key) && !Object.hasOwn(Object.prototype,key)).slice(0,100) : [];
+  return {
+    ...(query.size ? {query:[...query]} : {}),
+    ...(headers.size ? {headers:[...headers.values()]} : {}),
+    ...(keys.length ? {json:JSON.stringify(Object.fromEntries(keys.map(key=>[key,null])),null,2)} : {})
+  };
+}
+
+export function operationFields(op:Operation) {
+  const params = (op.query ?? []).map((key):[string,string]=>[key,""]);
+  const headers = (op.headers ?? []).map((key):[string,string]=>[key,""]);
+  return {params,disabledParams:params.map((_,index)=>index),headers,disabledHeaders:headers.map((_,index)=>index),
+    format:op.json ? "json" as const : "none" as const,body:op.json ?? ""};
 }
 
 const placeholder = /\{([A-Za-z_][\w.-]{0,63})\}/g;
@@ -50,7 +87,9 @@ export function previewSchema(reply: Reply) {
       if (!object(op) || Object.hasOwn(op, "$ref") || names.length > 16) continue;
       if (operations.length >= 500) throw Error("Preview supports up to 500 operations.");
       const summary = typeof op.summary === "string" ? op.summary.replace(/[\x00-\x20]+/g, " ").trim().slice(0, 80) : "";
-      operations.push({ method, path, names, ...(summary ? { summary } : {}) });
+      const imported = fields(doc,item,op);
+      if (method === "HEAD" || method === "GET") delete imported.json;
+      operations.push({ method, path, names, ...imported, ...(summary ? { summary } : {}) });
       found = true;
     }
     if (!found || Object.hasOwn(item, "trace")) skipped++;

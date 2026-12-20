@@ -1,7 +1,7 @@
 import { emptyChecks, type Checks } from "./responseChecks.ts";
 import type { Operation } from "./openapi.ts";
 import type { Target } from "./serviceLink.ts";
-import { methods, originOf, prepare, type Draft, type Pair } from "./requests.ts";
+import { methods, originOf, prepare, type Auth, type Draft, type Pair } from "./requests.ts";
 
 export type Named = { id:string; name:string };
 export type Group = Named & { parent:string; description?:string };
@@ -127,10 +127,14 @@ export function reviewTemplate(request:Template) {
   }
 }
 
+export function copyVariables(env:Environment):Variable[] {
+  return env.variables.map(({key,value,secret}) => ({key,value:secret ? "" : value,secret}));
+}
+
 export function serialize(lib:Library) {
   validate(lib);
   lib.requests.forEach(reviewTemplate);
-  const environments = lib.environments.map(e => ({...e,variables:e.variables.map(v => v.secret ? {...v,value:""} : v)}));
+  const environments = lib.environments.map(e => ({...e,variables:copyVariables(e)}));
   const data = JSON.stringify({...lib,environments});
   check(new TextEncoder().encode(data).length <= limit,"The API library exceeds 4 MiB.");
   return data;
@@ -240,4 +244,55 @@ export function repairTemplates(lib:Library, changes:Map<string,string>):Library
   const updated = validate({...lib,requests});
   requests.forEach(reviewTemplate);
   return updated;
+}
+
+export function duplicateRequest(lib:Library, source:Saved):Saved {
+  const siblings = lib.requests.filter(r => r.group === source.group);
+  return {...structuredClone(source),id:crypto.randomUUID(),name:copyName(source,siblings)};
+}
+
+function copyName(source:Named, siblings:Named[]) {
+  const used = new Set(siblings.map(r => r.name.trim().toLowerCase()));
+  for (let n = 1; ; n++) {
+    const suffix = n === 1 ? " (copy)" : " (copy " + n + ")";
+    const name = source.name.slice(0,80 - suffix.length).replace(/[\uD800-\uDBFF]$/, "").trimEnd() + suffix;
+    if (!used.has(name.toLowerCase())) return name;
+  }
+}
+
+export function duplicateGroup(lib:Library, source:Group) {
+  const siblings = lib.groups.filter(g => g.parent === source.parent);
+  const copy = {...source,id:crypto.randomUUID(),name:copyName(source,siblings)};
+  const folders = lib.groups.filter(g => g.parent === source.id);
+  const copies = folders.map(g => ({...g,id:crypto.randomUUID(),parent:copy.id}));
+  const ids = new Map([[source.id,copy.id]]);
+  folders.forEach((g,i) => ids.set(g.id,copies[i].id));
+  const requests = lib.requests.filter(r => ids.has(r.group)).map(r =>
+    ({...structuredClone(r),id:crypto.randomUUID(),group:ids.get(r.group)!}));
+  return {copy,library:{...lib,groups:[...lib.groups,copy,...copies],requests:[...lib.requests,...requests]}};
+}
+
+export function moveRequest(lib:Library, id:string, group:string):Library {
+  const source = lib.requests.find(r => r.id === id);
+  if (!source || source.group === group || !lib.groups.some(g => g.id === group)) return lib;
+  return {...lib,requests:lib.requests.map(r => r.id === id ? {...r,group} : r)};
+}
+
+export function variableIssues(d:Template, auth:Auth|null, env?:Environment) {
+  const variables = new Map(env?.variables.map(v => [v.key,v]));
+  const errors = new Set<string>();
+  function inspect(text:string, allowSecret = false) {
+    for (const [,key] of text.matchAll(/\{\{\s*([\w.-]+)\s*\}\}/g)) {
+      const entry = variables.get(key);
+      if (entry?.secret && !allowSecret) errors.add(key + " is for Auth only");
+      else if (!entry || (entry.secret && !entry.value)) errors.add("Set " + key + " in the active environment");
+    }
+  }
+  inspect(d.url);
+  const rows = [...included(d.params,d.disabledParams),...included(d.headers,d.disabledHeaders)];
+  if (d.format === "form") rows.push(...included(d.form ?? [],d.disabledForm));
+  else if (d.format !== "none") inspect(d.body);
+  for (const [key,value] of rows) { inspect(key); inspect(value); }
+  if (auth) { inspect(auth.name); inspect(auth.secret,true); }
+  return [...errors];
 }

@@ -53,6 +53,6 @@ export function useApiLibrary(workspace?:string) {
     }
   }
   function edit(a?:LibraryAction) { fail(""); open(a); }
-  return {lib,action,edit,save,fail,error,busy,ready,env:lib.environments.find(e => e.id === lib.active)};
+  return {workspace,lib,action,edit,save,fail,error,busy,ready,env:lib.environments.find(e => e.id === lib.active)};
 }
 export type ApiStore = ReturnType<typeof useApiLibrary>;

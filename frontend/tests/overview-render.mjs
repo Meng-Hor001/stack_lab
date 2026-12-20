@@ -71,7 +71,14 @@ test("Overview renders demo, empty, refreshing, stale and cleared states", async
   const keys = renderToStaticMarkup(h(Keychain, {active:true,identities:[]}));
   for (const label of ["Generate key","Import key","Identities","Known hosts"]) assert.ok(keys.includes(label));
   assert.match(profile, /disabled="">Connect SSH/);
-  assert.doesNotMatch(nav + collapsedNav, /SSH/);
+  assert.doesNotMatch(nav + collapsedNav, /SSH|Remote Docker/);
+  assert.doesNotMatch(profile, /Remote Docker|List containers/);
+  const {ContainerArchive}=await vite.ssrLoadModule("/src/components/ContainerArchive.tsx");
+  const runtime={engine:"local",label:"Local Docker",server:"daemon",connection:{generation:"session"}};
+  const archive=renderToStaticMarkup(h(ContainerArchive,{state:{sources:[runtime]},backup:{name:"orders",id:"a".repeat(64),runtime}}));
+  assert.match(archive,/Back up orders/);
+  assert.match(archive,/unencrypted/);
+  assert.match(archive,/Volumes, bind mounts/);
   assert.doesNotMatch(nav, /Kiri/);
   const { ResourceView } = await vite.ssrLoadModule("/src/screens/ResourceView.tsx");
   const { ApiClient } = await vite.ssrLoadModule("/src/screens/ApiClient.tsx");
@@ -135,12 +142,18 @@ test("Overview renders demo, empty, refreshing, stale and cleared states", async
   assert.match(list(""), /type="checkbox" class="sl-check"/);
   assert.match(list(""), /role="combobox" aria-label="Status" aria-expanded="false"[^>]*>.*?All statuses/s);
   assert.doesNotMatch(list(""), /<select(?![^>]*hidden)/);
-  const { ComposeProject } = await vite.ssrLoadModule("/src/components/ComposeProject.tsx");
+  const { ComposeProject, ServicePreview } = await vite.ssrLoadModule("/src/components/ComposeProject.tsx");
   for(const engine of ["native","podman","local"]){
     const renderCompose=generation=>renderToStaticMarkup(h(ComposeProject,{state:{sources:[{engine,connection:{generation}}]}}));
     assert.doesNotMatch(renderCompose("connected"),/disabled=""/);
     assert.match(renderCompose(""),/disabled=""/);
   }
+  const preview=renderToStaticMarkup(h(ServicePreview,{disabled:false,logs:()=>{},preview:{
+    name:"shop",conflict:"Port 8080 is busy",services:[{name:"api",image:"orders:1",ports:["127.0.0.1:8080 → 80/tcp"],
+      mounts:["orders_data [restored] → /srv (rw)"],dependencies:["db"],networks:["backend"],
+      instances:[{id:"id",name:"shop-api-1",state:"running"}]}]}}));
+  for(const text of ["Port 8080 is busy","orders:1","Depends on","db","backend","orders_data [restored]","shop-api-1","Logs"])
+    assert.ok(preview.includes(text),text);
   const { ContainerTable } = await vite.ssrLoadModule("/src/components/ContainerTable.tsx");
   const grouped = renderToStaticMarkup(h(ContainerTable, {
     visible: ["native","local","native"].map((engine, i) => ({

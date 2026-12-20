@@ -355,3 +355,181 @@ pub async fn local_https(
         }
     }).await
 }
+
+#[tauri::command]
+pub async fn container_archive(
+    app: AppHandle,
+    engine: Engine,
+    server: String,
+    generation: String,
+    container: Option<String>,
+    name: String,
+) -> Reply<String> {
+    work(move||{
+        if !crate::adapters::backup::valid_name(&name) ||
+            container.as_deref().is_some_and(|id| !valid_id(id)) {
+            return Err("Invalid container name or ID.".into());
+        }
+        let backup=container.is_some();
+        let picker=app.dialog().file().add_filter("StackLab backup",&["slbackup"]);
+        let file=if backup {
+            picker.set_file_name(format!("{name}.slbackup")).blocking_save_file()
+        }else{picker.blocking_pick_file()}.ok_or(CANCELLED)?.into_path().map_err(|_|"Choose a local file.")?;
+        let message=if let Some(id)=&container {
+            format!("Back up {name} ({}) from {} to {}? This unencrypted archive can contain secrets. Mounted data and host settings are excluded.",&id[..12],engine.label(),file.display())
+        }else{
+            format!("Load {} into {} and create {name} with networking disabled? Only restore trusted backups. Loading an image may affect local image tags. The container will stay stopped.",file.display(),engine.label())
+        };
+        if !confirm(&app,"Container backup and restore",message){return Err(CANCELLED.into());}
+        app.state::<Session>().access(engine,|docker|{
+            if docker.server!=server || docker.connection.generation!=generation{return Err(CONTAINER_GONE.into());}
+            if let Some(id)=container{
+                if !docker.inspect(&[&id])?.iter().any(|row|row.name==name){return Err(CONTAINER_GONE.into());}
+                docker.backup(&id,&file)
+            }else{docker.restore(&name,&file)}
+        })
+    }).await
+}
+
+use crate::adapters::volume::Job;
+use std::sync::{atomic::Ordering, Arc, Mutex};
+static VOLUME_JOB: Mutex<Option<(String, Arc<Job>)>> = Mutex::new(None);
+
+#[tauri::command]
+pub fn volume_control(job: String, cancel: bool) -> Reply<(u8, u64, u64)> {
+    let guard = VOLUME_JOB.lock().map_err(|_| Failure::from(BUSY))?;
+    if let Some((_, entry)) = guard.as_ref().filter(|(key, _)| key == &job) {
+        if cancel {
+            entry.cancelled.store(true, Ordering::Relaxed);
+        }
+        return Ok((
+            entry.stage.load(Ordering::Relaxed),
+            entry.transferred.load(Ordering::Relaxed),
+            entry.total.load(Ordering::Relaxed),
+        ));
+    }
+    Ok((0, 0, 0))
+}
+
+#[tauri::command]
+pub async fn volume_archive(
+    app: AppHandle,
+    engine: Engine,
+    server: String,
+    generation: String,
+    name: String,
+    created: Option<String>,
+    job: String,
+) -> Reply<String> {
+    work(move || {
+        let task = Arc::new(Job::default());
+        {
+            let mut guard = VOLUME_JOB.lock().map_err(|_| BUSY)?;
+            if guard.is_some() {
+                return Err(BUSY.into());
+            }
+            *guard = Some((job, task.clone()));
+        }
+        let result = (|| {
+            let picker = app
+                .dialog()
+                .file()
+                .add_filter("StackLab volume", &["slvolume"]);
+            let path = if created.is_some() {
+                picker
+                    .set_file_name(format!(
+                        "{name}-{}.slvolume",
+                        std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .unwrap_or_default()
+                            .as_secs()
+                    ))
+                    .blocking_save_file()
+            } else {
+                picker.blocking_pick_file()
+            }
+            .ok_or(CANCELLED)?
+            .into_path()
+            .map_err(|_| "Choose a local file.")?;
+            app.state::<Session>().access(engine, |docker| {
+                if docker.server != server || docker.connection.generation != generation {
+                    return Err(CONTAINER_GONE.into());
+                }
+                if let Some(stamp) = created {
+                    if !confirm(
+                        &app,
+                        "Back up volume",
+                        format!(
+                            "Save {name} from {} to {}? This unencrypted file may contain secrets.",
+                            engine.label(),
+                            path.display()
+                        ),
+                    ) {
+                        return Err(CANCELLED.into());
+                    }
+                    docker.save_volume(&name, &stamp, &path, &task)
+                } else {
+                    docker.load_volume(&name, &path, &task, |message| {
+                        confirm(&app, "Restore volume", message)
+                    })
+                }
+            })
+        })();
+        *VOLUME_JOB.lock().map_err(|_| BUSY)? = None;
+        result
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn compose_workspace(
+    app: AppHandle,
+    engine: Engine,
+    server: String,
+    generation: String,
+    request: crate::adapters::compose::workspace::Request,
+) -> Reply<serde_json::Value> {
+    use crate::adapters::compose::workspace::{Projects, Selection};
+    work(move || {
+        let selected = app.state::<Projects>();
+        let mut guard = selected.0.try_lock().map_err(|_| BUSY)?;
+        let file = if request.operation == "open" {
+            let path = app
+                .dialog()
+                .file()
+                .add_filter("Compose YAML", &["yaml", "yml"])
+                .blocking_pick_file()
+                .ok_or(CANCELLED)?
+                .into_path()
+                .map_err(|_| "Select a local YAML file.")?;
+            if !confirm(
+                &app,
+                "Review Compose project",
+                format!(
+                    "Open {}? Compose reads .env and referenced files. Open only trusted projects.",
+                    path.display()
+                ),
+            ) {
+                return Err(CANCELLED.into());
+            }
+            Some(path)
+        } else {
+            None
+        };
+        app.state::<Session>().access(engine, |d| {
+            if d.server != server || d.connection.generation != generation {
+                return Err(CONTAINER_GONE.into());
+            }
+            if let Some(path) = file {
+                *guard = Some(Selection::open(d, path)?);
+            }
+            guard
+                .as_mut()
+                .ok_or("Open a Compose project first.")?
+                .handle(d, request, |message| {
+                    confirm(&app, "Docker Compose", message)
+                })
+        })
+    })
+    .await
+}

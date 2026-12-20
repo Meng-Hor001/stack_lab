@@ -39,3 +39,35 @@ test("reject malformed, incomplete, oversized and unsupported documents", () => 
   assert.throws(() => previewSchema({url,truncated:true,body:'{"openapi":"3.1.1","paths":{}}'}));
   assert.throws(() => preview(Object.fromEntries(Array.from({length:501},(_,i)=>["/"+i,{get:{}}]))));
 });
+
+import {operationFields} from "../src/domain/openapi.ts";
+test("schema fields are inert and local references resolve without importing values",()=>{
+  const doc={openapi:"3.1.0",components:{parameters:{q:{in:"query",name:"limit",example:"private"}},
+    schemas:{Input:{properties:{title:{default:"private"},"{{token}}":{}}}}},
+    paths:{"/orders":{parameters:[{$ref:"#/components/parameters/q"}],post:{
+      parameters:[{in:"query",name:"limit"},{in:"header",name:"Authorization"}],
+      requestBody:{content:{"application/json":{schema:{$ref:"#/components/schemas/Input"}}}}}}}};
+  const fields=operationFields(previewSchema({url,body:JSON.stringify(doc)}).operations[0]);
+  assert.deepEqual(fields.params,[["limit",""]]);
+  assert.deepEqual(fields.disabledParams,[0]);
+  assert.deepEqual(fields.headers,[]);
+  assert.equal(fields.format,"json");
+  assert.deepEqual(JSON.parse(fields.body),{title:null});
+});
+
+import {resolveRequest} from "../src/domain/apiLibrary.ts";
+test("imported headers and query names stay out of requests until enabled",()=>{
+  const parameters=["X-Trace","x-trace","Authorization","X-Api-Key","Cookie","X-Forwarded-Host","X-HTTP-Method-Override"]
+    .map(name=>({name,in:"header"}));
+  parameters.push({name:"page",in:"query"});
+  const doc=preview({"/search":{get:{parameters,requestBody:{content:{"application/json":{schema:{properties:{foo:{}}}}}}}}});
+  const op=doc.operations[0];
+  const template={...operationDraft(doc.origin,op,[]),...operationFields(op),auth:null,id:"test"};
+  assert.equal(template.format,"none");
+  assert.deepEqual(template.headers,[["x-trace",""]]);
+  const draft=resolveRequest(template);
+  assert.deepEqual(draft.headers,[]);
+  assert.deepEqual(draft.params,[]);
+  const enabled=resolveRequest({...template,disabledParams:[],params:[["page","3"]]});
+  assert.deepEqual(enabled.params,[["page","3"]]);
+});

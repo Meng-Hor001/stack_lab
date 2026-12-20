@@ -57,10 +57,15 @@ export function SshProfile({workspace,workspaceId,visible=true}:Props) {
     fail("");
     return true;
   }
+  function hostsPage() {
+    if (dirty) {setSection("hosts");select(0);setEditor(true);fail("Save or discard your changes first.");return;}
+    select(0);setSection("hosts");setEditor(false);edit(blank);confirmDelete(false);fail("");
+  }
   function persist(next:Profile[], current:Profile) {
     try { window.localStorage.setItem(key,JSON.stringify(next)); }
     catch { return fail("Could not save hosts on this device."); }
     setHosts(next);
+    setEditor(false);
     edit(current);
     confirmDelete(false);
     fail("");
@@ -93,10 +98,10 @@ export function SshProfile({workspace,workspaceId,visible=true}:Props) {
         onChange={e=>{edit({...draft,[k]:e.target.value}); confirmDelete(false); fail("");}}/>
     </label>;
   }
-  return <main className="grid min-h-0 min-w-0 grid-cols-[210px_minmax(0,1fr)] overflow-hidden bg-field">
+  return <main className="ssh-workspace grid min-h-0 min-w-0 grid-cols-[210px_minmax(0,1fr)] overflow-hidden bg-field">
     <aside className="flex min-h-0 flex-col gap-1 overflow-auto border-r border-edge bg-panel p-3">
       <p className="mx-2 mb-3 mt-2 text-xs font-semibold uppercase tracking-[0.14em] text-muted">Connections</p>
-      <button className="plain h-10 justify-start gap-3 rounded-lg px-3 aria-pressed:bg-mint-dim aria-pressed:text-mint" aria-pressed={section==="hosts"} onClick={()=>{setSection("hosts");setEditor(false);select(0);}}><Icon name="server" size={18} className="text-soft"/> <span>Hosts</span><small className="ml-auto rounded-md bg-field px-2 py-0.5 text-soft">{hosts?.length??0}</small></button>
+      <button className="plain h-10 justify-start gap-3 rounded-lg px-3 aria-pressed:bg-mint-dim aria-pressed:text-mint" aria-pressed={section==="hosts"} onClick={hostsPage}><Icon name="server" size={18} className="text-soft"/> <span>Hosts</span><small className="ml-auto rounded-md bg-field px-2 py-0.5 text-soft">{hosts?.length??0}</small></button>
       <button className="plain h-10 justify-start gap-3 rounded-lg px-3 aria-pressed:bg-mint-dim aria-pressed:text-mint" aria-pressed={section==="keychain"} onClick={()=>{setSection("keychain");setEditor(false);select(0);}}><Icon name="ssh" size={18} className="text-soft"/> <span>Keychain</span></button>
       <div className="my-2 border-t border-edge"/>
       <button className="primary h-10 justify-start gap-3 rounded-lg px-3" onClick={()=>{if(dirty)return fail("Save or discard your changes first.");edit(blank);setEditor(true);setSection("hosts");select(0);}}><Icon name="plus" size={18}/> <span>New host</span></button>
@@ -108,7 +113,7 @@ export function SshProfile({workspace,workspaceId,visible=true}:Props) {
         <span className="text-sm text-soft">{section==="hosts"?(saved?.name||draft.name||"Hosts"):"Keychain"}</span>
         {saved && section==="hosts" && !editor && <button className="primary ml-3" disabled={!desktop||tabs.length>=4} onClick={()=>submit(true)}>Connect SSH</button>}
         <span className="flex-1"/>
-        <button className="plain" aria-label="Search hosts" onClick={()=>document.querySelector<HTMLInputElement>('input[aria-label="Search hosts"]')?.focus()}><Icon name="search"/></button>
+        <button className="plain" aria-label="Search hosts" onClick={()=>{hostsPage();requestAnimationFrame(()=>document.querySelector<HTMLInputElement>('input[aria-label="Search hosts"]')?.focus());}}><Icon name="search"/></button>
       </div>
       {tabs.length>0 && <div className="shell-tabs">
         {section==="hosts" && editor && <button className="plain" aria-pressed={!active} onClick={()=>select(0)}>{saved?.name||draft.name||"New host"}{dirty?" •":""}</button>}
@@ -122,6 +127,7 @@ export function SshProfile({workspace,workspaceId,visible=true}:Props) {
           }}>×</button>
         </div>)}
       </div>}
+      {!editor && error && <p role="alert" className="text-danger">{error}</p>}
       <Keychain active={section==="keychain" && !active && visible} workspaceId={workspaceId} identities={identities} update={setIdentities}
         used={id=>draft.identity===id || !!hosts?.some(h=>h.identity===id)}
         assign={i=>{edit({...draft,user:i.user,identity:i.id});fail("");select(0);}}/>
@@ -146,7 +152,7 @@ export function SshProfile({workspace,workspaceId,visible=true}:Props) {
         {groups.length>0 && <><h2 className="mb-3 text-sm font-semibold text-soft">Groups</h2><div className="mb-7 grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">{groups.map(group=><button key={group} className="flex h-[76px] items-center justify-start gap-4 rounded-xl border border-edge bg-panel px-4 text-left transition-colors hover:border-mint/40 hover:bg-raised" onClick={()=>search(group)}><span className="flex size-10 items-center justify-center rounded-xl bg-[#123d57] text-sky-300"><Icon name="folderPlus"/></span><span className="flex-col"><b>{group||"Ungrouped"}</b><small className="text-soft">{(hosts??[]).filter(h=>h.group===group).length} hosts</small></span></button>)}</div></>}
         <div className="mb-3 flex items-center justify-between"><h2 className="text-lg font-semibold">Hosts</h2><span className="text-sm text-soft">{filtered.length} hosts</span></div>
         {!filtered.length && <div className="rounded-xl border border-dashed border-edge bg-panel/50 p-8 text-center"><p className="mx-0 mb-4 text-soft">{query?"No matching hosts":"Add a host to build your SSH workspace."}</p><button className="primary" onClick={()=>{edit(blank);setEditor(true);}}>+ New host</button></div>}
-        {groups.map(group=><section key={group} className="mb-6"><h3 className="mb-3 text-sm font-medium text-soft">{group||"Ungrouped"}</h3><div className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">{filtered.filter(p=>p.group===group).map(p=><button key={p.id} onClick={()=>{if(choose(p))setEditor(false);}} className="group flex min-h-[88px] items-center justify-start gap-4 rounded-xl border border-edge bg-panel px-4 py-3 text-left transition-colors hover:border-mint/40 hover:bg-raised"><span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-[#123d57] text-mint"><Icon name="ssh"/></span><span className="min-w-0 flex-col gap-1"><b className="block truncate">{p.name||p.host}</b><small className="block truncate font-mono text-soft">{address(p)}</small><small className="block truncate text-muted">{p.folder||"SSH"}{p.identity?" · "+(identities.find(i=>i.id===p.identity)?.name??"key"):" · OpenSSH"}</small></span><span className="ml-auto text-mint opacity-0 transition-opacity group-hover:opacity-100">Connect →</span></button>)}</div></section>)}
+        {groups.map(group=><section key={group} className="mb-6"><h3 className="mb-3 text-sm font-medium text-soft">{group||"Ungrouped"}</h3><div className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">{filtered.filter(p=>p.group===group).map(p=><button key={p.id} onClick={()=>{if(choose(p))setEditor(false);}} className="group flex min-h-[88px] items-center justify-start gap-4 rounded-xl border border-edge bg-panel px-4 py-3 text-left transition-colors hover:border-mint/40 hover:bg-raised"><span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-[#123d57] text-mint"><Icon name="ssh"/></span><span className="min-w-0 flex-col gap-1"><b className="block truncate">{p.name||p.host}</b><small className="block truncate font-mono text-soft">{address(p)}</small><small className="block truncate text-muted">{p.folder||"SSH"}{p.identity?" · "+(identities.find(i=>i.id===p.identity)?.name??"key"):" · OpenSSH"}</small></span><span className="ml-auto text-mint opacity-0 transition-opacity group-hover:opacity-100">Open →</span></button>)}</div></section>)}
       </div>}
       {!active && section==="hosts" && editor && <div className="overflow-auto">
         <form autoComplete="off" className="mx-auto max-w-[760px] p-6 xl:p-10" onSubmit={e=>{
@@ -177,7 +183,7 @@ export function SshProfile({workspace,workspaceId,visible=true}:Props) {
           {!desktop && <p>Open StackLab desktop to connect.</p>}
           {error && <p role="alert" className="text-danger">{error}</p>}
           <div className="flex flex-wrap items-center justify-end gap-2 border-t border-edge pt-5">
-            <button type="button" className="plain mr-auto" onClick={()=>{if(dirty&&!saved)return fail("Save or discard your changes first.");setEditor(false);fail("");}}>Back to hosts</button>
+            <button type="button" className="plain mr-auto" onClick={hostsPage}>Back to hosts</button>
             {saved && <button type="button" className="plain mr-auto text-danger" onClick={()=>{
               if(!deleting) return confirmDelete(true);
               persist(hosts!.filter(p=>p!==saved),blank);

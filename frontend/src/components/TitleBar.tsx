@@ -31,7 +31,7 @@ export function TitleBar() {
         if (e.button !== 0) return;
         void perform(e.detail === 2 ? "toggle_maximize" : "start_dragging");
       }}>
-      <Icon name="stacks" size={16} className="text-mint"/>StackLab
+      <img src="/stacklab.svg" alt="StackLab" height="22" width="74" draggable={false}/>
       {error && <small role="alert">{error}</small>}
     </div>
     <button aria-label="Minimize" title="Minimize" onClick={() => perform("minimize")}>

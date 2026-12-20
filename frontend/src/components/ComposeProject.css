@@ -1,0 +1,21 @@
+dialog.sheet.compose-dialog { width: min(700px, 94vw); text-align: left; }
+.compose-dialog header { display:flex; align-items:center; justify-content:space-between; padding:20px 24px; border-bottom:1px solid var(--color-line); }
+.compose-dialog h2 { font:500 20px/28px var(--font-sans); overflow-wrap:anywhere; }
+.compose-dialog small { font-size:13px; color:var(--color-muted); }
+.compose-dialog .sheet-body { padding:18px 24px; gap:14px; }
+.compose-dialog .sheet-body > p { margin:0; }
+.compose-dialog label { display:grid; gap:6px; }
+.compose-line { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+.compose-line strong:first-child { margin-right:auto; }
+.compose-line code { color:var(--color-soft); font:12px/18px var(--font-mono); overflow-wrap:anywhere; margin-right:auto; }
+.compose-line svg,.compose-dialog [data-running=true],.compose-status { color:var(--color-mint); }
+.compose-list { background:var(--color-field); border:1px solid var(--color-edge); border-radius:10px; overflow:hidden; }
+.compose-list section { padding:14px 16px; overflow-wrap:anywhere; }
+.compose-list section+section { border-top:1px solid var(--color-edge); }
+.compose-list dl { margin:10px 0; font-size:13px; }
+.compose-list dl div { display:grid; grid-template-columns:110px 1fr; padding:3px 0; }
+.compose-list dt { color:var(--color-muted); }
+.compose-dialog textarea,.compose-logs { padding:14px; border:1px solid var(--color-edge); border-radius:8px; background:var(--color-field); font:13px/20px var(--font-mono); color:var(--color-ink); min-height:32vh; overflow:auto; white-space:pre; }
+.compose-dialog textarea { width:100%; resize:vertical; }
+.compose-status { padding:6px 24px 14px; font-size:13px; }
+.compose-dialog footer strong { margin-right:auto; }

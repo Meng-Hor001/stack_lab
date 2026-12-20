@@ -1,3 +1,4 @@
+import type {ComposeOperation, ComposeResponse} from "../domain/compose";
 import { Channel } from "@tauri-apps/api/core";
 import type { HostMetrics } from "../domain/overview";
 import type { Draft as HttpDraft, Reply as HttpReply } from "../domain/requests";
@@ -48,6 +49,13 @@ export function desktopClient(bridge: ReturnType<typeof desktopBridge>, engine: 
     openProject: (releases: boolean) => call<void>("open_stacklab_project", { releases }),
     checkUpdate: () => call<string | null>("check_update"),
     hostMetrics: () => call<HostMetrics>("host_metrics"),
+    volumeArchive:(server:string,generation:string,name:string,created:string|null,job:string)=>
+      call<string>("volume_archive",{engine,server,generation,name,created,job}),
+    volumeControl:(job:string,cancel:boolean)=>call<[number,number,number]>("volume_control",{job,cancel}),
+    archive:(server:string,generation:string,container:string|null,name:string)=>
+      call<string>("container_archive",{engine,server,generation,container,name}),
+    composeWorkspace:(server:string,generation:string,operation:ComposeOperation,token?:string,yaml?:string)=>
+      call<ComposeResponse>("compose_workspace",{engine,server,generation,request:{operation,...(token?{token}:{}),...(yaml!==undefined?{yaml}:{})}}),
     composeProject: (server:string,generation:string,up:boolean) => call<string>("compose_project",{engine,server,generation,up}),
     localHttps: (action:"status"|"stop"|"start"|"export_ca"|`remove:${string}`,route:{label:string;port:number;link:import("../domain/serviceLink").Link}|null=null)=>call<string[]>("local_https",{action,route}),
     runWorkflow: (id:string,generation:string,document:string) => call<{history:"saved"|"disabled"|"unavailable";passed:boolean;started:boolean;steps:{index:number;expected:number;actual:number;ms:number;passed:boolean}[]}>("run_workflow",{engine,id,generation,document}),
@@ -57,7 +65,12 @@ export function desktopClient(bridge: ReturnType<typeof desktopBridge>, engine: 
     apiCredentials: (workspace:string,action:import("../domain/requests").CredentialAction) => call<import("../domain/requests").Credential[]>("api_credentials",{workspace,action}),
     requestHistory: (workspace:string,action:import("../domain/requests").HistoryAction) => call<{timelines:import("../domain/requests").SavedEvents[];workflows:import("../state/useRequestHistory").WorkflowRun[];enabled:boolean;entries:import("../domain/requests").HistoryEntry[]}>("request_history",{workspace,action}),
     requestLogs: (link: import("../domain/serviceLink").Link, start:number, end:number, margin:number) => call<string[]>("request_logs", {link,start,end,margin}),
-    grpcCall: (address:string,method:string,plaintext:boolean,message:string) => call<string>("grpc_call",{address,method,plaintext,message}),
+    protoMethods: (source:string) => call<string[]>("proto_methods",{source}),
+    grpcCall: (address:string,method:string,plaintext:boolean,message:string,source:string|null=null) =>
+      call<string>("grpc_call",{address,method,plaintext,message,source}),
+    streamOpen:(session:string,address:string,receive:(event:[string,string])=>void) =>
+      call<void>("stream_open",{session,address,output:new Channel<[string,string]>(receive)}),
+    streamControl:(session:string,text:string|null)=>call<void>("stream_control",{session,text}),
     sendRequest: (draft: HttpDraft) => call<HttpReply>("send_request", { draft }),
     cancelRequest: (id: string) => call<boolean>("cancel_request", { id }),
     inventoryEvents: (since:number) => call<[number,boolean]>("inventory_events",{engine,since}),

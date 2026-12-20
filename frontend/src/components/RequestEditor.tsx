@@ -1,7 +1,9 @@
+import { useVariableSuggestions } from "./VariableSuggestions";
+import {renewSession,type Session as OAuthSession} from "../domain/oauthClient";
 import { emptyChecks } from "../domain/responseChecks";
 import { useEffect, useRef, useState } from "react";
 import { simulateHttp, fixtureService } from "../demo/requests";
-import { destination, included, interpolate, resolveRequest, templateOf, type Saved, type Template } from "../domain/apiLibrary";
+import { variableIssues, destination, included, interpolate, resolveRequest, templateOf, type Saved, type Template } from "../domain/apiLibrary";
 import type { OperationDraft } from "../domain/openapi";
 import { activity, type Activity } from "../domain/overview";
 import { fillPath, methods, originOf, pathNames, pathShape, pathValue, statusText, type Auth, type HistoryEntry, type Method, type Pair, type Reply } from "../domain/requests";
@@ -26,7 +28,7 @@ import { StoredAuth } from "./StoredAuth";
 
 const tabs = ["Params", "Headers", "Auth", "Body"] as const;
 /** Starting point for a tab that is not a saved request. `oauth` names an applied credential. */
-export type Seed = OperationDraft & {target?:Target; generation?:string; name?:string; oauth?:string; token?:{secret:string;until:number}};
+export type Seed = OperationDraft & {target?:Target; generation?:string; name?:string; oauth?:string; token?:OAuthSession};
 type Props = {
   refresh: () => Promise<unknown>;
   onResult?: (entry: Activity | null) => void;
@@ -58,6 +60,7 @@ export function RequestEditor({ refresh, seed, header, rows, selected, initialPo
   const [disabledHeaders,disableHeaders] = useState<number[]>(saved?.disabledHeaders ?? []);
   const [credential,setCredential] = useState("");
   const [auth, setAuth] = useState<Auth | null>(() => seed?.oauth ? {kind:"bearer",name:"",secret:seed.token?.secret ?? "demo",origin:originOf(seed.url)} : null);
+  const token = useRef(seed?.token);
   const [reference,bind] = useState(seed?.oauth ?? "");
   const [cleared,markCleared] = useState(false);
   const [values,setValues] = useState<Record<string,string>>({});
@@ -81,8 +84,9 @@ export function RequestEditor({ refresh, seed, header, rows, selected, initialPo
   useEffect(() => {
     const before = previous.current;
     if (before.origin && before.origin !== origin) {
+      if (reference && current.current) { stop(); wait(false); }
       if (auth || credential) markCleared(true);
-      if (reference) { bind(""); releaseOAuth(); }
+      if (reference) { token.current = undefined; bind(""); releaseOAuth(); }
       setAuth(null); setCredential("");
       remember(undefined);
       respond(undefined);
@@ -124,7 +128,7 @@ export function RequestEditor({ refresh, seed, header, rows, selected, initialPo
     rejectTarget(false);
     setTarget(next?.target);
     setGeneration(next?.generation);
-    setAuth(null); setCredential("");
+    clearAuth();
     setHeaders([["",""]]);
     disableHeaders([]);
     showLogs(undefined);
@@ -157,12 +161,21 @@ export function RequestEditor({ refresh, seed, header, rows, selected, initialPo
     respond(undefined);
     wait(true);
     try {
-      if (reference && seed?.token && Date.now() >= seed.token.until) throw Error("OAuth token expired. Request another token.");
       const draft = resolveRequest({id,auth,...template,url:address},store.env);
       if (target && identify) {
         if (draft.headers.some(([k])=>k.toLowerCase()==="x-request-id"))
           throw Error("Remove the existing X-Request-ID header or turn off automatic IDs.");
         draft.headers.push(["X-Request-ID",id]);
+      }
+      if (reference && token.current && Date.now() >= token.current.until) {
+        const previous = token.current;
+        if (draft.auth?.kind !== "bearer") throw Error("Sign in again.");
+        const next = await renewSession(previous,id,sendRequest,
+          () => current.current === id && token.current === previous);
+        if (!next) return;
+        token.current = next;
+        draft.auth = {...draft.auth,secret:next.secret};
+        setAuth(draft.auth);
       }
       const outgoing = {...draft,
         link:target && generation ? {...target,generation} : undefined,
@@ -203,12 +216,15 @@ export function RequestEditor({ refresh, seed, header, rows, selected, initialPo
   const host = origin ? new URL(origin).host : "";
   useEffect(() => { update(method, host, dirty, pending); }, [method, host, dirty, pending]);
   const counts = {Params:included(params,disabledParams).length, Headers:activeHeaders.length, Auth:0, Body:0};
-  const ready = !!url && !stale && !needsReview && !missing.length;
+  const suggestions = useVariableSuggestions(store.env);
+  const issues = variableIssues(template,auth,store.env);
+  const ready = !issues.length && !!url && !stale && !needsReview && !missing.length;
   const fixture = demo && rows.some(row => fixtureService(row) && row.state === "running");
   const several = services.filter(s => s.name === service?.name).length > 1;
   function clearAuth() {
+    if (reference && current.current) { stop(); wait(false); }
     setAuth(null); setCredential("");
-    if (reference) { bind(""); releaseOAuth(); }
+    if (reference) { token.current = undefined; bind(""); releaseOAuth(); }
   }
   function changeOrigin(next:string) {
     askOrigin(false);
@@ -221,7 +237,7 @@ export function RequestEditor({ refresh, seed, header, rows, selected, initialPo
     pick("Auth");
   }
   const reviewOrigin = origin && !pending ? () => askOrigin(true) : undefined;
-  return <div hidden={!active} className="api-editor" onKeyDown={e => {
+  return <div hidden={!active} className="api-editor" {...suggestions.events} onKeyDown={e => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
       e.preventDefault();
       if (!e.repeat && !pending && store.ready && !store.busy) saveRequest(e.shiftKey);
@@ -231,6 +247,7 @@ export function RequestEditor({ refresh, seed, header, rows, selected, initialPo
       void send();
     }
   }}>
+    {suggestions.list}
     <div className="api-address">
       <div className="api-url" data-method={method}>
         <Select aria-label="HTTP method" disabled={pending} value={method}
@@ -253,7 +270,8 @@ export function RequestEditor({ refresh, seed, header, rows, selected, initialPo
       }}>Cancel</button> :
         <button className="btn primary" title="Send request (Ctrl / ⌘ + Enter)" disabled={!ready} onClick={() => void send()}>Send</button>}
     </div>
-    {url.includes("{{") && <div className="api-destination">Destination <code>{origin || "Check the active environment and URL"}</code></div>}
+    {issues.length > 0 && <div className="banner banner-danger variable-errors" role="status">{issues.join(" · ")}</div>}
+    {url.includes("{{") && !issues.length && <div className="api-destination">Destination <code>{origin || "Check the active environment and URL"}</code></div>}
     {stale && <PageBanner title="Linked service changed" action={<button className="btn small" disabled={pending} onClick={() => void refresh()}>Refresh services</button>}>
       {target.container.slice(0,12)} on port {target.port.host} no longer matches. Select a service again. This clears Auth and headers.</PageBanner>}
     {needsReview && <PageBanner title="Review headers" action={<><button className="btn small" onClick={() => pick("Headers")}>View headers</button>

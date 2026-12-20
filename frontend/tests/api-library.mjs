@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { flaggedTemplates, repairTemplates, destination, exportData, importData, resolveRequest, serialize, validate } from "../src/domain/apiLibrary.ts";
+import { variableIssues, duplicateGroup, duplicateRequest, moveRequest, copyVariables, flaggedTemplates, repairTemplates, destination, exportData, importData, resolveRequest, serialize, validate } from "../src/domain/apiLibrary.ts";
 
 const env = {id:"dev",name:"Development",variables:[
   {key:"baseUrl",value:"https://example.test",secret:false},
@@ -163,4 +163,62 @@ test("multiple legacy requests can be repaired together without changing ownersh
   assert.equal(fixed.requests[2].group,"users");
   assert.equal(fixed.requests[2].id,"three");
   assert.equal(flaggedTemplates(old).length,2);
+});
+
+test("one collection can target independent environments without copying secrets", () => {
+  const staging = {id:"stage",name:"Staging",variables:copyVariables(env)};
+  assert.deepEqual(staging.variables[1],{key:"token",value:"",secret:true});
+  staging.variables[0].value = "https://stage.test";
+  const saved = validate(JSON.parse(serialize({...library,environments:[env,staging],active:staging.id})));
+  const draft = {...saved.requests[0],auth:null};
+  assert.equal(resolveRequest(draft,saved.environments.find(e => e.id === saved.active)).url,"https://stage.test/users");
+  assert.equal(resolveRequest(draft,env).url,"https://example.test/users");
+  assert.equal(env.variables[1].value,"private-value");
+  assert.equal(saved.requests[0].url,"{{baseUrl}}/users");
+});
+
+test("duplicate requests have independent fields and unique bounded names", () => {
+  const copy = duplicateRequest(library,request);
+  assert.notEqual(copy.id,request.id);
+  assert.equal(copy.name,"Create (copy)");
+  copy.headers[0][1] = "changed";
+  assert.equal(request.headers[0][1],"{{ user }}");
+  const next = {...library,requests:[request,copy]};
+  assert.equal(duplicateRequest(next,request).name,"Create (copy 2)");
+  assert.ok(duplicateRequest(next,{...request,name:"a".repeat(80)}).name.length <= 80);
+  assert.deepEqual(validate(JSON.parse(serialize(next))).requests[1],copy);
+});
+
+test("moves keep request identity and prevent collisions before persistence", () => {
+  const moved = moveRequest(library,request.id,"other");
+  assert.deepEqual(validate(JSON.parse(serialize(moved))).requests,[{...request,group:"other"}]);
+  assert.equal(moveRequest(library,request.id,"missing"),library);
+  assert.equal(moveRequest(library,request.id,"users"),library);
+  assert.deepEqual(moveRequest(moved,request.id,"users"),library);
+  const conflict = {...library,requests:[request,{...request,id:"second",name:"CREATE",group:"other"}]};
+  assert.throws(() => serialize(moveRequest(conflict,request.id,"other")),/already in use/);
+  assert.equal(request.group,"users");
+});
+
+test("duplicating a collection remaps folders and requests without copying workspace state", () => {
+  const {copy,library:next} = duplicateGroup(library,library.groups[0]);
+  const child = next.groups.find(g => g.parent === copy.id);
+  assert.equal(copy.name,"My API (copy)");
+  assert.equal(child.name,"Users");
+  assert.equal(next.requests[1].group,child.id);
+  assert.notEqual(next.requests[1].id,request.id);
+  assert.equal(next.environments,library.environments);
+  const folder = duplicateGroup(next,child);
+  assert.equal(folder.copy.parent,copy.id);
+  assert.equal(folder.copy.name,"Users (copy)");
+  assert.equal(validate(JSON.parse(serialize(folder.library))).requests.length,3);
+});
+
+test("variable warnings match active fields and Auth restrictions", () => {
+  const auth = {kind:"bearer",origin:"https://example.test",name:"",secret:"{{token}}"};
+  assert.deepEqual(variableIssues(request,auth,env),[]);
+  const draft = {...request,headers:[["a","{{token}}"],["b","{{ignored}}"]],disabledHeaders:[1],
+    format:"form",form:[["id","{{missing}}"]],body:"{{unused}}"};
+  assert.deepEqual(variableIssues(draft,null,env),["token is for Auth only","Set missing in the active environment"]);
+  assert.deepEqual(variableIssues(request,auth,{...env,variables:copyVariables(env)}),["Set token in the active environment"]);
 });

@@ -71,8 +71,7 @@ export function About({ openRuntimes }: { openRuntimes?: () => void }) {
       onClick={() => { notify(null); showAbout(); }}>StackLab v{latest} available</button>}
     <dialog id="about-stacklab" className="sheet" aria-labelledby="about-title" onClose={() => { notify(null); if (desktop) setInfo({}); }}>
       <div className="about-head">
-        <span className="state-tile"><Icon name="stacks" size={30}/></span>
-        <div><h1 id="about-title">StackLab</h1><small>Version {version}, by @Meng-Hor001</small></div>
+        <div><h1 id="about-title"><img src="/stacklab.svg" width="156" alt="StackLab"/></h1><small>Version {version}, by @Meng-Hor001</small></div>
         <form method="dialog"><button aria-label="Close About" className="icon-btn"><Icon name="close" size={16}/></button></form>
       </div>
       <div className="min-h-0 overflow-auto">{(desktop || demo) && <SystemGrid info={info}/>}</div>

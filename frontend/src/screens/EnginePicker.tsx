@@ -87,7 +87,7 @@ export function EnginePicker({ lost, reconnect, dismiss }: { lost?: string; reco
           <div><strong>Connection lost</strong>The last snapshot is kept. Reconnect to refresh and use container actions</div></div>}
       <section className="connect-card" aria-label={engines[selected]}>
         <div>
-          <span className="connect-title"><span className="state-tile"><Icon name="server" size={28}/></span>
+          <span className="connect-title"><span className="state-tile"><img src="/icons/mark.svg" width="32" alt="StackLab"/></span>
             <span className="block!"><h2>{engines[selected]}</h2>
               <small className="detected" role="status" data-tone={lost ? "amber" : state?.reachable ? "mint" : "muted"}>
                 {lost ? "Last connected " + lost : canceled ? "Check canceled" : checking ? "Checking…" : state?.reachable ? "Detected profile" : state?.status ?? "Unavailable"}</small></span></span>

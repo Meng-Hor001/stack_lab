@@ -3,18 +3,18 @@
 StackLab is a desktop application for managing local containers. It uses Rust,
 Tauri and React. The working tree opens Containers on the selected runtime. Multi-runtime inventory is optional on Linux.
 
-See [local tools and limitations](docs/local-tools.md) for Compose, HTTPS, workflows and diagnostics. See the [published 1.0.0 release notes](docs/releases/v1.0.0.md) for installation and platform limitations.
+See [local tools and limitations](docs/local-tools.md) for Compose, HTTPS, workflows and diagnostics. See the [1.8.0 release notes](docs/releases/v1.8.0.md) for installation and platform limitations.
 
 ## Install or remove StackLab
 
-Download your installer and **SHA256SUMS** from [GitHub Releases](https://github.com/Meng-Hor001/stack_lab/releases/latest).
+The examples below use the upcoming build. Substitute the version you download. Download your installer and **SHA256SUMS** from [GitHub Releases](https://github.com/Meng-Hor001/stack_lab/releases/latest).
 Compare the file’s SHA-256 digest against the matching line. Use `sha256sum`
 on Linux, `shasum -a 256` on macOS or `Get-FileHash` in PowerShell.
 
 | Platform | Install | Remove |
 | --- | --- | --- |
-| Arch Linux x86-64 | `sudo pacman -U ./stacklab-1.0.0-1-x86_64.pkg.tar.zst` | `sudo pacman -R stacklab` |
-| Ubuntu x86-64 | `sudo apt install ./StackLab_1.0.0_amd64.deb` | `sudo apt remove stack-lab` |
+| Arch Linux x86-64 | `sudo pacman -U ./stacklab-1.8.0-1-x86_64.pkg.tar.zst` | `sudo pacman -R stacklab` |
+| Ubuntu x86-64 | `sudo apt install ./StackLab_1.8.0_amd64.deb` | `sudo apt remove stack-lab` |
 | Linux AppImage | Grant execute permission and open the file. FUSE 2 may be required. | Delete the AppImage |
 | Windows x64 | Run the unsigned setup executable | Settings → Apps → Installed apps → StackLab → Uninstall |
 | macOS | Drag StackLab from the DMG to Applications. This build is ad hoc signed and may be blocked by Gatekeeper. | Move StackLab from Applications to Trash |
@@ -72,6 +72,22 @@ the uncertainty. Check the container and its logs before retrying.
 - **View logs** follows running containers. Pausing
   closes the live stream and keeps the displayed lines.
   Use **Refresh** to read a new snapshot while paused.
+
+## Backup and restore
+
+1. Stop the container. Open **Containers → More actions → Back up container**. Choose a new `.slbackup` filename. StackLab commits a temporary image and saves it by ID.
+2. Store the archive privately. It includes image layers, the writable filesystem and image configuration, which can contain environment secrets. The archive is unencrypted. Back up mounted data and databases separately.
+3. Select **Containers → Restore**, select a connected runtime, enter an unused container name and choose your archive. Restore only files you trust. The SHA-256 checksum detects corruption and cannot establish authorship.
+4. Review the new stopped container. It starts with networking disabled. Reconfigure networks, mounts, ports, restart policies and resource limits separately. Loading an image can leave an image in the destination runtime if creation fails.
+
+### Local volume recovery (v1.6.0)
+
+1. Make sure the selected runtime has a trusted local `alpine:3.21` image. StackLab runs it without networking and never pulls it automatically.
+2. Shut down every attached workload cleanly and keep it stopped. In **Volumes**, select a local named volume, choose **Back up**, review the attachments and save a new `.slvolume` file. Protect this unencrypted file like the original data.
+3. Select **Volumes → Restore**, choose the destination runtime and enter an unused name. Choose a trusted archive and review the verified summary. Allow temporary disk space for a copy of the archive.
+4. Attach the restored volume to a separate test container at the original mount path. Use the same application or database version, check a known record and verify file ownership before switching over. Keep the source for rollback. If a restore fails, inspect the named partial volume and retry with another fresh name.
+
+See [volume recovery checks and format limits](docs/releases/v1.6.0.md).
 
 ## Container management
 
@@ -172,15 +188,21 @@ In a narrow window, use the panel button in the heading to show or hide the libr
 
 Put a path value in braces, such as `/orders/{order_id}`, to fill it in under **Params**. Send stays off until every path value is set. Values are not saved.
 
-**OAuth 2.0** supports client credentials with client_secret_basic on desktop. Enter the token endpoint and API URL over HTTPS or loopback. A successful response opens an HTTP tab with a session bearer token. Request another token after expiry. PKCE is demo-only.
+**OAuth 2.0** supports client credentials with client_secret_basic on desktop. Enter the token endpoint and API URL over HTTPS or loopback. A successful response opens an HTTP tab with a session bearer token. Request another token after expiry for client credentials.
 
-**gRPC** requires grpcurl on PATH and server reflection. Enter host:port, list services, then invoke package.Service/Method with a JSON object. TLS is the default. Plaintext works only on loopback. Calls have a 25-second deadline. Demo mode simulates both protocols.
+For public clients, choose **Authorization code with PKCE**. Register an unused loopback redirect address without a query. Enter the authorization and token endpoints, client ID, redirect address and API URL. Copy the generated link into your browser. After sign-in, copy the entire redirected address back to StackLab within ten minutes. The browser may show a connection error because StackLab does not start a listener. Keep both URLs private. If the provider issues a refresh token, StackLab renews the grant on the next send after expiry. Close the tab to discard the session.
+
+**gRPC** supports native unary calls from a self-contained `.proto` file up to 256 KiB. Choose the file, select the method, enter a host and port, then enter a JSON request. For server reflection, install grpcurl on PATH and use **List services**. TLS is the default. Plaintext works only on loopback. Calls have a 25-second deadline.
+
+**Streams** is available in the desktop API client. Enter a WSS URL to send text and receive WebSocket messages, or an HTTPS URL to receive server-sent events. Loopback also accepts WS and HTTP. Review the origin and connect. The viewer shows the latest 100 messages. Disconnect or switch protocols to stop. Connections do not reconnect automatically.
 
 - Click **+** beside **Collections** to create a collection. Use the folder button on a collection to add a folder. Click **+** on either row to create a GET request. Name it inline or press F2 to rename it later.
+- Drag a saved request onto another collection or folder. Right-click a row to duplicate it and its saved contents. StackLab remembers collapsed rows per workspace.
 - Click **Save** or press Ctrl+S (⌘S on Mac) to update a request. A new scratch tab asks for a name and location on first save. Use Ctrl+Shift+S (⌘Shift+S on Mac) to save a copy. Open the **…** menu to rename, move or delete a request.
 - Uncheck a parameter, header or form field to keep it in the template without sending it. In **Body**, choose JSON, raw text or a URL-encoded form. **Format** and **Minify** preserve large IDs, duplicate keys and string contents. Send with Ctrl+Enter (⌘Enter on Mac).
 - A dot marks unsaved edits. StackLab asks before closing edited tabs or leaving the client with unsaved changes or requests in progress. Save changes before quitting the app.
 - Click **+** beside **Environments** at the bottom of the library. Add a variable named `baseUrl` with a value such as `http://127.0.0.1:18080`, then use `{{baseUrl}}/health` in the URL bar. Switch environments with the selector in that section. Use the pencil beside **Environments** to edit variables.
+- Type `{{` to see matching variable names. Use the arrow keys and Enter or Tab to insert one. Missing variables disable Send. Create another environment with **Copy variables from** to reuse settings with blank secrets. When the sidebar is hidden, switch environments from the request tab strip.
 - Mark sensitive variables as **Secret**. Use `{{token}}` in the Auth secret field for a variable named `token`. Secret values and Auth settings clear when you leave the client. Saved URLs, parameters, headers, bodies and ordinary variables are plain text. Changing the destination clears Auth. Editing the URL to point to another origin also clears headers. Switching environments keeps headers and asks for review before sending them to a new origin.
 - Choose **… → Export JSON** on a collection and pick a new filename. The import button beside **Collections** reads StackLab collection JSON. Exports include request templates and folders. They exclude environments, responses and Auth settings. Check for private values before sharing. Each workspace library has a 4 MiB limit.
 - Import Postman Collection v2.1 JSON beside **Collections**. Use **… → Export Postman** to share a collection. Nested folders become single folder names joined by ` / `. Scripts, examples, Auth and collection variables do not transfer. Review URLs and headers before sending.
@@ -265,7 +287,7 @@ Operations saved by earlier versions stay available under **Operations**.
 
 Preview reads complete OpenAPI 3.0 and 3.1 JSON responses up to 1,048,576
 characters and 500 operations. It follows up to eight local path item references.
-Only the method and simple path transfer. Use letters, digits, hyphens,
+StackLab imports up to 100 simple query names and 64 selected headers as disabled rows, plus up to 100 top-level JSON request properties as null placeholders. Enable the query fields you need and edit the body before sending. Use letters, digits, hyphens,
 periods, underscores or tildes for path values. Review any required headers,
 query fields, authentication and body manually. Imported requests use the response
 origin and ignore schema servers and examples.

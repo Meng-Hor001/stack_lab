@@ -192,3 +192,9 @@
 .resource-links button svg:first-child { color:var(--color-mint); }
 .resource-links button svg:last-child { margin-left:auto; }
 .resource-links small { display:block; padding-left:29px; color:var(--color-soft); overflow-wrap:anywhere; }
+.container-inspector .action-menu { max-height: calc(100% - 60px); overflow-y: auto; }
+@container (max-width: 620px) {
+  .container-screen .inventory-heading { padding-inline: 10px; gap: 4px; overflow-x: auto; }
+  .inventory-heading small { display: none; }
+  .inventory-heading .btn { padding-inline: 8px; }
+}

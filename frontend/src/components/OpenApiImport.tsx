@@ -45,7 +45,7 @@ export function OpenApiImport({ address, source, reply, busy, fetchSchema, impor
   const noun = count === 1 ? " endpoint" : " endpoints";
   function row(op:Operation, i:number) {
     const cells = <><b data-method={op.method}>{op.method}</b><code>{op.path}</code><span>{op.summary ?? "No summary"}</span>
-      <span>{op.names.length ? op.names.map(name => name + ", required").join("; ") : "None"}</span></>;
+      <span>{[...op.names.map(name=>name+" (path)"),...(op.query ?? []).map(name=>name+" (query)"),...(op.headers ?? []).map(name=>name+" (header)"),...(op.json?["JSON body"]:[])].join(", ") || "None"}</span></>;
     return imported ? <button key={i} className="schema-row" onClick={() => open(imported[i])}>{cells}<Icon name="chevron" size={14}/></button> :
       <div key={i} className="schema-row">{cells}</div>;
   }
@@ -62,7 +62,7 @@ export function OpenApiImport({ address, source, reply, busy, fetchSchema, impor
       {!schema ? <>
         <h2>Review the source URL before fetching</h2>
         <p>Fetching reads the schema from this loopback origin. Importing requires separate approval.</p>
-        <div className="banner banner-amber"><Icon name="info" size={18}/><div><strong>Review required</strong>External origins and unsupported fields are listed before import</div></div>
+        <div className="banner banner-amber"><Icon name="info" size={18}/><div><strong>Review required</strong>Review the source and operations before saving</div></div>
       </> : <>
         <div className="schema-title"><div><h2>{schema.title}</h2><p>{count} {count === 1 ? "operation" : "operations"}, OpenAPI {schema.version}</p></div>
           <button className="btn primary" disabled={!count || !!imported || busy} onClick={async () => {
@@ -75,11 +75,11 @@ export function OpenApiImport({ address, source, reply, busy, fetchSchema, impor
           {schema.operations.map(row)}
         </div>
         <div className="banner banner-amber"><Icon name="info" size={18}/><div><strong>Schema limits</strong>
-          Callbacks are unsupported. External origins require explicit review. Imported descriptions stay as text.
+          Query fields and supported headers start disabled. Replace null values in JSON bodies before sending. Examples, authentication, callbacks and server overrides are skipped.
           {schema.skipped > 0 && " " + schema.skipped + " unsupported " + (schema.skipped === 1 ? "path was" : "paths were") + " skipped."}
           {!loopback(schema.origin) && " Requests will go to " + schema.origin + "."}</div></div>
       </>}
     </div>
-    <footer>Loopback origin only</footer>
+    <footer>{schema?.origin ?? "Loopback fetch only"}</footer>
   </>;
 }

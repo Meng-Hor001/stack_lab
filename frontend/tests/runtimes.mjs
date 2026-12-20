@@ -74,7 +74,11 @@ test("desktop, engine, web, Arch and release notes use the same version", () => 
   assert.equal(JSON.parse(read("package.json")).version, version);
   assert.equal(read("backend/engine/Cargo.toml").match(/^version = "([^"]+)"/m)[1], version);
   assert.ok(read("packaging/arch/PKGBUILD").split(/\r?\n/).includes("pkgver="+version));
-  assert.ok(read("docs/releases/v"+version+".md").length > 100);
+  const notes = read("docs/releases/v"+version+".md");
+  assert.ok(notes.length > 100 && notes.includes("StackLab "+version));
+  assert.ok(read("CHANGELOG.md").split(/\r?\n/).find(line=>line.startsWith("## ")).split(" ")[1] === version);
+  assert.ok(read("README.md").includes("StackLab_"+version+"_amd64.deb"));
+  assert.ok(read("README.md").includes("stacklab-"+version+"-1-x86_64.pkg.tar.zst"));
 });
 
 test("retired runtime preferences trigger setup without a silent connection", () => {

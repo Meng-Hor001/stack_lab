@@ -7,7 +7,7 @@ import { Select } from "./Select";
 import { readPostman, writePostman, readEnvironment, writeEnvironment } from "../domain/postman";
 import { desktop, exportCollection } from "../inventory";
 import { commandError } from "../ipc/errors";
-import { flaggedTemplates, repairTemplates, newCollectionRequest, exportData, importData, limit, type Group, type Library, type Saved, type Template, type Variable } from "../domain/apiLibrary";
+import { duplicateGroup, duplicateRequest, moveRequest, copyVariables, flaggedTemplates, repairTemplates, newCollectionRequest, exportData, importData, limit, type Group, type Library, type Saved, type Template, type Variable } from "../domain/apiLibrary";
 import { statusText, statusTone, type HistoryEntry } from "../domain/requests";
 import type { Notice } from "./Toast";
 import type { ApiStore, LibraryAction } from "../state/useApiLibrary";
@@ -18,7 +18,36 @@ export function ApiLibrary({rows,store,open,selected,methods,history,showHistory
   const {lib,edit,ready,env} = store;
   const [run,setRun] = useState("");
   const [filter,search] = useState("");
-  const [collapsed,collapse] = useState<string[]>([]);
+  const storageKey = "stacklab.api.collapsed." + store.workspace;
+  const [collapsed,collapse] = useState<string[]>(() => {
+    try {
+      const ids = JSON.parse(localStorage.getItem(storageKey) ?? "[]");
+      if (Array.isArray(ids)) return ids.filter(id => typeof id === "string");
+    } catch { /* Preferences are optional. */ }
+    return [];
+  });
+  useEffect(() => {
+    if (!ready) return;
+    try {
+      const ids = new Set(lib.groups.map(g => g.id));
+      localStorage.setItem(storageKey,JSON.stringify(collapsed.filter(id => ids.has(id))));
+    } catch { /* Keep the session usable without storage. */ }
+  },[collapsed,lib.groups,ready,storageKey]);
+  const menu = useRef<HTMLDialogElement>(null);
+  const [context,showMenu] = useState<{g:Group;r?:Saved;x:number;y:number}>();
+  function actions(event:React.MouseEvent,g:Group,r?:Saved) {
+    event.preventDefault();
+    if (store.busy) return;
+    showMenu({g,r,x:event.clientX,y:event.clientY});
+  }
+  useEffect(() => { if (context) menu.current?.showModal(); },[context]);
+  async function copyGroup(g:Group) {
+    const {copy,library} = duplicateGroup(lib,g);
+    if (await store.save(library)) {
+      reveal(copy);
+      requestAnimationFrame(() => document.getElementById("group-"+copy.id)?.focus());
+    }
+  }
   const [renaming,rename] = useState("");
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -27,11 +56,26 @@ export function ApiLibrary({rows,store,open,selected,methods,history,showHistory
       input.current?.select();
     }
   },[renaming]);
-  async function createRequest(g:Group) {
-    const request = newCollectionRequest(lib,g.id);
-    if (!await store.save({...lib,requests:[...lib.requests,request]})) return;
+  const [dragging,drag] = useState<Saved>();
+  const [destination,highlight] = useState("");
+  function resetDrag() {
+    drag(undefined);
+    highlight("");
+  }
+  function reveal(g:Group) {
     search("");
     collapse(old => old.filter(id => id !== g.id && id !== g.parent));
+  }
+  async function drop(g:Group) {
+    resetDrag();
+    if (!dragging || store.busy) return;
+    const next = moveRequest(lib,dragging.id,g.id);
+    if (next !== lib && await store.save(next)) reveal(g);
+  }
+  async function createRequest(g:Group, source?:Saved) {
+    const request = source ? duplicateRequest(lib,source) : newCollectionRequest(lib,g.id);
+    if (!await store.save({...lib,requests:[...lib.requests,request]})) return;
+    reveal(g);
     open(request,g.id);
     rename(request.id);
   }
@@ -51,10 +95,25 @@ export function ApiLibrary({rows,store,open,selected,methods,history,showHistory
     if (!show && !requests.length && !folders.length) return null;
     const expanded = !!query || !collapsed.includes(g.id);
     return <div className="library-group" key={g.id}>
-      <div className="library-row" data-added={added === g.id}>
-        <button className="plain" aria-expanded={expanded} title={g.description || g.name}
+      <div className="library-row" onContextMenu={e => actions(e,g)} data-added={added === g.id} data-drop={destination === g.id}
+        onDragOver={event => {
+          if (!dragging || dragging.group === g.id || store.busy) return;
+          event.preventDefault();
+          event.dataTransfer.dropEffect = "move";
+          highlight(g.id);
+        }}
+        onDragLeave={event => {
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) highlight("");
+        }}
+        onDrop={event => {
+          if (!dragging) return;
+          event.preventDefault();
+          void drop(g);
+        }}>
+        <button className="plain" id={"group-"+g.id} aria-expanded={expanded} title={g.description || g.name}
           onClick={() => collapse(expanded ? [...collapsed,g.id] : collapsed.filter(id => id !== g.id))}>
           <Icon name="chevron" size={12} className={expanded ? "rotate-90" : ""}/>
+          <Icon name={g.parent ? "folder" : "stacks"} size={16} className={g.parent ? "library-folder" : "library-collection"}/>
           <span>{g.name}</span>
         </button>
         {!g.parent && <button className="plain run-collection" title="Run collection" aria-label={"Run "+g.name} disabled={store.busy}
@@ -70,7 +129,7 @@ export function ApiLibrary({rows,store,open,selected,methods,history,showHistory
         {requests.map(r => {
           const method = methods.get(r.id) ?? r.method;
           const verb = <b data-method={method}>{method}</b>;
-          return <div key={r.id} className="library-row library-request" data-selected={selected === r.id}>
+          return <div key={r.id} className="library-row library-request" onContextMenu={e => { if (renaming !== r.id) actions(e,g,r); }} data-selected={selected === r.id}>
             {renaming === r.id ? <div className="library-rename">
               {verb}
               <input ref={input} aria-label="Request name" defaultValue={r.name} maxLength={80} autoComplete="off"
@@ -84,11 +143,20 @@ export function ApiLibrary({rows,store,open,selected,methods,history,showHistory
                   }
                 }}/>
             </div> : <>
-              <button className="plain" title={r.name} aria-current={selected === r.id ? "true" : undefined}
+              <button className="plain" title={r.name + " · Drag to a collection or folder"} draggable={!store.busy}
+                onDragStart={event => {
+                  event.dataTransfer.effectAllowed = "move";
+                  event.dataTransfer.setData("application/x-stacklab-request",r.id);
+                  drag(r);
+                }}
+                onDragEnd={resetDrag}
+                aria-current={selected === r.id ? "true" : undefined}
                 onClick={() => open(r,r.group)} onDoubleClick={() => rename(r.id)}
                 onKeyDown={e => { if (e.key === "F2") { e.preventDefault(); rename(r.id); } }}>
                 {verb}<span>{r.name}</span>
               </button>
+              <button className="plain" aria-label={"Duplicate "+r.name} title="Duplicate saved request"
+                disabled={store.busy} onClick={() => void createRequest(g,r)}><Icon name="copy" size={14}/></button>
               <button className="plain" aria-label={"Manage "+r.name} title="Rename, move or delete"
                 onClick={() => edit({kind:"request",item:r,template:r,group:r.group})}><Icon name="more" size={14}/></button>
             </>}
@@ -100,6 +168,38 @@ export function ApiLibrary({rows,store,open,selected,methods,history,showHistory
   }
   const roots = lib.groups.filter(g => !g.parent).map(g => group(g));
   return <aside className="api-library" aria-label="API library">
+    <dialog className="library-popup library-actions" ref={menu} aria-label="Library actions"
+      style={context && {left:Math.max(4,Math.min(context.x,window.innerWidth-236)),top:Math.max(4,Math.min(context.y,window.innerHeight-208))}}
+      onClose={() => showMenu(undefined)}
+      onClick={e => { if (e.target === menu.current) menu.current.close(); }}
+      onKeyDown={e => {
+        if (!["ArrowDown","ArrowUp"].includes(e.key)) return;
+        e.preventDefault();
+        const buttons = Array.from(e.currentTarget.querySelectorAll("button"));
+        const i = buttons.indexOf(e.target as HTMLButtonElement);
+        buttons[(i + (e.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length]?.focus();
+      }}>
+      {context && (() => {
+        const {g,r} = context;
+        const action = (label:string,run:()=>void) => <button type="button" onClick={() => {
+          menu.current?.close();
+          run();
+        }}>{label}</button>;
+        return r ? <>
+          {action("Open request",() => open(r,g.id))}
+          {action("Rename",() => rename(r.id))}
+          {action("Duplicate request",() => void createRequest(g,r))}
+          {action("Move or delete…",() => edit({kind:"request",item:r,template:r,group:g.id}))}
+        </> : <>
+          {action("New request",() => void createRequest(g))}
+          {!g.parent && action("New folder",() => edit({kind:"folder",parent:g.id}))}
+          {!g.parent && action("Run collection",() => setRun(g.id))}
+          {action(g.parent ? "Duplicate folder" : "Duplicate collection",() => void copyGroup(g))}
+          {action(g.parent ? "Manage folder…" : "Manage collection…",() =>
+            edit({kind:g.parent ? "folder" : "collection",item:g,parent:g.parent}))}
+        </>;
+      })()}
+    </dialog>
     <div className="library-heading"><h2>Collections</h2>
       <button className="icon-btn quiet" title="Import collection" aria-label="Import collection" disabled={!ready} onClick={() => edit({kind:"import"})}><Icon name="importFile" size={16}/></button>
       <button className="icon-btn" title="New collection" aria-label="New collection" disabled={!ready} onClick={() => edit({kind:"collection"})}><Icon name="plus" size={16}/></button>
@@ -300,6 +400,22 @@ export function LibraryDialog({store,action:a,notify}:{store:ApiStore;action:Lib
               <small>URLs, parameters, headers and bodies, including response checks, are saved as plain text. Keep credentials in Auth. Saved requests exclude Auth values.</small>
             </>}
             {a.kind === "environment" && <>
+              {creating && lib.environments.some(e => e.variables.length) &&
+                !variables.some(v => v.key || v.value || v.secret) &&
+                <div className="field">Copy variables from
+                  <Select aria-label="Copy variables from" value="" onChange={event => {
+                    const source = lib.environments.find(e => e.id === event.target.value);
+                    if (source) {
+                      setVars(copyVariables(source));
+                      ref.current?.querySelector<HTMLInputElement>('[aria-label="Value 1"]')?.focus();
+                    }
+                  }}>
+                    <option value="">Start empty</option>
+                    {lib.environments.filter(e => e.variables.length).map(e =>
+                      <option key={e.id} value={e.id}>{e.name}</option>)}
+                  </Select>
+                  <small>Secret values stay blank. Review copied values before saving.</small>
+                </div>}
               <div className="variable-table">
                 <div className="variable-row"><b>Variables</b><b/><b>Secret</b></div>
                 {variables.map((v,i) => <div className="variable-row" key={i}>

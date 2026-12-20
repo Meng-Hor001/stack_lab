@@ -3,6 +3,8 @@ use crate::domain::{Result, CANCELLED, UNCERTAIN};
 use serde_json::Value;
 use std::{path::Path, process::Command, time::Duration};
 
+pub mod workspace;
+
 const UNSUPPORTED: &str = "Use a local image, project bridge networks, named volumes and loopback ports. Builds, host mounts, profiles, privileged settings and external resources aren't supported.";
 fn safe(s: &str) -> bool {
     (1..=128).contains(&s.len())
@@ -50,6 +52,11 @@ fn review(model: &Value) -> Result<(String, Vec<String>, String)> {
         return Err(UNSUPPORTED.into());
     }
     for (name, service) in services {
+        if service.get("network_mode").is_some_and(|mode| {
+            mode != "none" || service.get("networks").is_some() || service.get("ports").is_some()
+        }) {
+            return Err(UNSUPPORTED.into());
+        }
         if !safe(name)
             || service.as_object().is_none_or(|obj| {
                 obj.keys().any(|key| {
@@ -64,6 +71,7 @@ fn review(model: &Value) -> Result<(String, Vec<String>, String)> {
                             | "restart"
                             | "healthcheck"
                             | "networks"
+                            | "network_mode"
                             | "ports"
                             | "volumes"
                             | "user"
@@ -84,6 +92,9 @@ fn review(model: &Value) -> Result<(String, Vec<String>, String)> {
             .filter(|s| s.len() <= 256 && !s.is_empty() && !s.contains(char::is_control))
             .ok_or(UNSUPPORTED)?;
         let mut line = format!("{name} · {image}");
+        if service["network_mode"] == "none" {
+            line.push_str(" · no network");
+        }
         if let Some(deps) = service["depends_on"].as_object() {
             for dep in deps.keys() {
                 if !services.contains_key(dep) {
@@ -118,7 +129,10 @@ fn review(model: &Value) -> Result<(String, Vec<String>, String)> {
             if mount["type"] != "volume" || model["volumes"].get(source).is_none() {
                 return Err(UNSUPPORTED.into());
             }
-            line.push_str(&format!(" · {source}"));
+            line.push_str(&format!(
+                " · {source} → {}",
+                mount["target"].as_str().ok_or(UNSUPPORTED)?
+            ));
         }
         summary.push(line);
     }
@@ -175,27 +189,23 @@ impl Docker {
         up: bool,
         confirm: impl FnOnce(String) -> bool,
     ) -> Result<String> {
+        self.project_action(file, if up { "up" } else { "down" }, None, confirm)
+    }
+
+    fn project_action(
+        &self,
+        file: &Path,
+        operation: &str,
+        expected: Option<&Value>,
+        confirm: impl FnOnce(String) -> bool,
+    ) -> Result<String> {
         let dir = file.parent().ok_or("Choose a project file.")?;
-        let load = || -> Result<Value> {
-            use std::io::Read;
-            let input = std::fs::File::open(file).map_err(|_| "Cannot open project.")?;
-            if !input.metadata().is_ok_and(|m| m.is_file()) {
-                return Err("Choose a regular Compose file.".into());
-            }
-            let mut yaml = String::new();
-            input
-                .take(1048577)
-                .read_to_string(&mut yaml)
-                .map_err(|_| "Expected UTF-8 Compose YAML.")?;
-            if yaml.len() > 1048576 {
-                return Err("Choose a Compose file up to 1 MiB.".into());
-            }
-            let json = compose(&self.socket, dir, &["config", "--format", "json"], yaml).map_err(
-                |_| "Cannot resolve project. Check Docker Compose and the selected YAML.",
-            )?;
-            serde_json::from_str(&json).map_err(|_| "Invalid Compose configuration.".into())
-        };
+        let load = || workspace::resolve(&self.socket, file, workspace::read(file)?);
         let model = load()?;
+        if expected.is_some_and(|v| v != &model) {
+            return Err("Project configuration changed. Refresh the preview.".into());
+        }
+        let up = operation == "up";
         let (project, services, summary) = review(&model)?;
         let members = || {
             let mut rows = self
@@ -236,17 +246,19 @@ impl Docker {
             );
         }
         if !up && before.is_empty() {
-            return Err("No matching containers to take down.".into());
+            return Err("No matching containers for this action.".into());
         }
         let affected = before
             .iter()
             .map(|r| format!("{} ({}, {})", r.1, r.3, r.0.get(..12).unwrap_or_default()))
             .collect::<Vec<_>>()
             .join("\n");
-        let effect = if up {
-            "Start services using local images. Existing containers won't be recreated."
-        } else {
-            "Stop and remove these containers and their project network. Writable container layers will be lost. Named volumes stay."
+        let (effect, action): (&str, &[&str]) = match operation {
+            "up"=>("Start services using local images. Existing containers won't be recreated.", &["up","--detach","--no-build","--no-recreate","--pull","never"]),
+            "stop"=>("Stop these services. Containers and volumes are retained.", &["stop"]),
+            "restart"=>("Restart project containers without applying configuration changes.", &["restart"]),
+            "down"=>("Stop and remove these containers and their project network. Writable container layers will be lost. Named volumes stay.", &["down"]),
+            _=>return Err(UNSUPPORTED.into())
         };
         let message = format!(
             "{effect}\n{} · {project}\n{}\n{summary}\nExisting containers: {}\n{affected}",
@@ -263,19 +275,13 @@ impl Docker {
         verify_provider()?;
         self.verify()?;
         // Submit only the frozen, reviewed project to the same socket.
-        let action: &[&str] = if up {
-            &[
-                "up",
-                "--detach",
-                "--no-build",
-                "--no-recreate",
-                "--pull",
-                "never",
-            ]
-        } else {
-            &["down"]
-        };
-        compose(&self.socket, dir, action, frozen).map_err(|_| UNCERTAIN)?;
+        if matches!(operation, "up" | "restart") {
+            workspace::check_ports(&model, &self.list()?)?;
+        }
+        compose(&self.socket, dir, action, frozen).map_err(|error| {
+            if error.contains("/dev/net/tun") || error.starts_with("Port "){format!("{error} Refresh to check for partial changes.")}
+            else { "Compose did not complete. Check local images, runtime networking and port availability. Refresh before retrying.".into() }
+        })?;
         self.verify().map_err(|_| UNCERTAIN)?;
         let after = members().map_err(|_| UNCERTAIN)?;
         if up {
@@ -287,6 +293,26 @@ impl Docker {
                 return Err(UNCERTAIN.into());
             }
             Ok(format!("Project {project} is running."))
+        } else if matches!(operation, "stop" | "restart") {
+            let stopped = operation == "stop";
+            if after.len() != before.len()
+                || !before.iter().all(|old| {
+                    after.iter().any(|row| {
+                        row.0 == old.0
+                            && if stopped {
+                                matches!(row.3.as_str(), "exited" | "created")
+                            } else {
+                                row.3 == "running" && row.4 != old.4
+                            }
+                    })
+                })
+            {
+                return Err(UNCERTAIN.into());
+            }
+            Ok(format!(
+                "Project {project} {}.",
+                if stopped { "stopped" } else { "restarted" }
+            ))
         } else if after.is_empty() {
             Ok(format!(
                 "Project {project} removed. Named volumes retained."

@@ -1,3 +1,4 @@
+import {ContainerArchive} from "../components/ContainerArchive";
 import { WorkflowDialog } from "../components/WorkflowDialog";
 import { ComposeProject } from "../components/ComposeProject";
 import { ResourceLinks } from "../components/ResourceLinks";
@@ -48,6 +49,7 @@ export function Containers({ links,page, navigate, state }: Props) {
   const [workflow,openWorkflow] = useState<Container>();
   const [settings,setSettings]=useState<Settings>();
   const [events,setEvents]=useState<HistoryEntry[]>([]);
+  const [archive,backup]=useState<Container>();
   const [copyFrom,duplicate] = useState<Container>();
   const dialog = useRef<HTMLDialogElement>(null);
   const [height, resize] = useState(412),
@@ -338,6 +340,7 @@ export function Containers({ links,page, navigate, state }: Props) {
               <div className="spacer"/>
               <button className="icon-btn" aria-label="Refresh containers" title="Refresh containers" disabled={busy}
                 onClick={() => { tell(""); void refresh(); }}><Icon name="refresh" size={18}/></button>
+              {desktop && <ContainerArchive volumes={()=>navigate("Volumes")} state={state} backup={archive} close={()=>backup(undefined)}/>}
               {desktop && <ComposeProject state={state}/>}
               <button disabled={busy || !server} className="btn primary" onClick={() => none && connectedSources(sources) ? setFirst(true) : show("create")}>Create container</button>
             </div>
@@ -418,6 +421,8 @@ export function Containers({ links,page, navigate, state }: Props) {
                 {["running","paused"].includes(row.state) && <button onClick={()=>{toggle(false);show(row.state==="running"?"pause":"resume")}}>{row.state==="running"?"Pause":"Resume"}</button>}
                 <button onClick={()=>reviewContainer(row,"settings")}>Edit and recreate</button>
                 {desktop && row.ports.some(healthPort) && <button onClick={()=>{toggle(false);openWorkflow(row);}}>Run workflow</button>}
+                {desktop && <button disabled={!["created","exited"].includes(row.state)}
+                  title="Stop the container before backing it up" onClick={()=>{toggle(false);backup(row);}}>Back up container</button>}
                 <button onClick={()=>reviewContainer(row,"events")}>Event history</button>
               </>}
               <button disabled={busy || stale} onClick={()=>{toggle(false);show("configure");}}>Resource limits and restart</button>

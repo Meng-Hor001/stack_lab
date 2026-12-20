@@ -8,7 +8,6 @@
 .api-modes button { height: 30px; padding: 0 14px; border: 0; border-radius: 7px; background: transparent; color: var(--color-soft); font: 500 13px/19px var(--font-sans); }
 .api-modes button:hover { color: var(--color-ink); }
 .api-modes button[aria-pressed=true] { background: var(--color-mint-dim); color: var(--color-mint); }
-.api-client .api-toggle { display: none; }
 .api-client footer { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex: none; height: 36px; padding: 0 20px; border-top: var(--rule); background: var(--color-surface); color: var(--color-muted); font-size: 12px; line-height: 18px; white-space: nowrap; overflow: hidden; }
 
 .api-client [data-method] { --verb: var(--color-mint); }
@@ -43,7 +42,7 @@
 .library-row[data-selected=true] { background: var(--color-raised); }
 .library-row[data-added=true] { background: var(--color-mint-dim); }
 .library-request > button:first-child { padding-left: 28px; }
-.library-children .library-children { margin-left: 12px; }
+.library-children { margin-left: 12px; }
 .library-rename { display: flex; align-items: center; flex: 1; min-width: 0; gap: 8px; padding: 0 4px 0 28px; }
 .library-rename input { flex: 1; min-width: 0; height: 28px; padding: 0 6px; border-radius: 6px; font-size: 13px; }
 .library-children .library-add { height: 32px; padding-left: 28px; gap: 8px; font-weight: 500; }
@@ -300,7 +299,6 @@ button.schema-row:hover { background: var(--color-raised); }
   .api-layout { display: none; }
 }
 @container client (max-width: 760px) {
-  .api-client .api-toggle { display: inline-flex; }
   .api-library { position: absolute; inset: 0 auto 0 0; z-index: 4; box-shadow: 12px 0 32px #0006; }
   .schema-row { grid-template-columns: 60px minmax(0, 1fr) minmax(0, 1fr) 14px; }
   .schema-row > :nth-child(3) { display: none; }
@@ -308,7 +306,6 @@ button.schema-row:hover { background: var(--color-raised); }
   .schema-source .btn { align-self: flex-start; }
 }
 .api-client[data-library=false] .api-library { display: none; }
-.api-client[data-library=false] .api-toggle { display: inline-flex; }
 
 .response-checks { display: grid; gap: 12px; padding: 16px; overflow: auto; }
 .response-checks .field { min-width: 0; }
@@ -323,3 +320,24 @@ button.schema-row:hover { background: var(--color-raised); }
 .live-protocol button { justify-self: start; margin-right: 8px; }
 .live-protocol pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .live-protocol [role=alert] { color: var(--color-danger); }
+.stream-events { list-style: none; margin: 0; padding: 0; }
+.stream-events li { border-top: 1px solid var(--color-edge); padding: 12px 0; overflow-wrap: anywhere; }
+.stream-events small { color: var(--color-soft); }
+.stream-events pre { margin: 6px 0; font-family: var(--font-mono); }
+
+.compact-environment { flex: 0 0 min(36%, 180px); min-width: 0; }
+.compact-environment > * { width: 100%; }
+.library-row > button[aria-expanded] { gap: 6px; }
+.library-row > button[aria-expanded] svg { flex: none; }
+.library-collection { color: var(--color-mint); }
+.library-request button[draggable=true] { cursor: grab; user-select: none; -webkit-user-drag: element; }
+.library-request button[draggable=true]:active { cursor: grabbing; }
+.library-row[data-drop=true] { background: var(--color-mint-dim); outline: 1px solid var(--color-mint); }
+.library-row[data-drop=true] > button:first-child { color: var(--color-mint); }
+.library-popup { position: fixed; z-index: 100; margin: 0; padding: 4px; width: 228px; max-height: 196px; overflow: auto; border: var(--rule); border-radius: 9px; background: var(--color-surface); color: var(--color-ink); box-shadow: 0 8px 28px #0004; }
+.library-popup button { display: block; width: 100%; padding: 8px 10px; text-align: left; background: transparent; color: inherit; border: 0; border-radius: 5px; font-size: 13px; line-height: 18px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.library-popup button:is(:hover,:focus-visible) { background: var(--color-raised); }
+.library-actions::backdrop { background: transparent; }
+.variable-options { width: 250px; font-family: monospace; }
+.variable-options button[aria-selected=true] { color: var(--color-mint); background: var(--color-mint-dim); }
+.variable-errors { flex: none; max-height: 76px; overflow: auto; overflow-wrap: anywhere; }

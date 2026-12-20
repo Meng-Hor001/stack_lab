@@ -50,6 +50,8 @@ struct Volume {
     driver: String,
     scope: String,
     anonymous: Option<bool>,
+    #[serde(default)]
+    driver_options: bool,
     usage_bytes: Option<u64>,
     created: Option<String>,
 }
@@ -88,7 +90,7 @@ struct Mount {
 
 const IMAGE: &str = r#"{"id":{{json .Id}},"tags":{{json .RepoTags}},"size":{{.Size}},"os":{{json .Os}},"architecture":{{json .Architecture}}}"#;
 const NETWORK: &str = r#"{"id":{{json .Id}},"name":{{json .Name}},"driver":{{json .Driver}},"scope":{{json .Scope}},"internal":{{.Internal}},"pools":{{json .IPAM.Config}}}"#;
-const VOLUME: &str = r#"{"created":{{json .CreatedAt}},"name":{{json .Name}},"driver":{{json .Driver}},"scope":{{json .Scope}},"anonymous":{{$anon := false}}{{range $k, $v := .Labels}}{{if eq $k "com.docker.volume.anonymous"}}{{$anon = true}}{{end}}{{end}}{{if $anon}}true{{else}}null{{end}}}"#;
+const VOLUME: &str = r#"{"driver_options":{{if .Options}}true{{else}}false{{end}},"created":{{json .CreatedAt}},"name":{{json .Name}},"driver":{{json .Driver}},"scope":{{json .Scope}},"anonymous":{{$anon := false}}{{range $k, $v := .Labels}}{{if eq $k "com.docker.volume.anonymous"}}{{$anon = true}}{{end}}{{end}}{{if $anon}}true{{else}}null{{end}}}"#;
 const REF: &str = r#"{"id":{{json .Id}},"name":{{json .Name}},"state":{{json .State.Status}},"image_id":{{json .Image}},"networks":{{json .NetworkSettings.Networks}},"mounts":{{json .Mounts}}}"#;
 
 fn inspect<T: serde::de::DeserializeOwned>(
@@ -153,6 +155,22 @@ fn resolve_podman_endpoints(networks: &[Network], rows: &mut [Reference]) {
 }
 
 impl Docker {
+    pub(super) fn check_volume_idle(&self, name: &str) -> Result<()> {
+        let refs = self
+            .references()
+            .map_err(|_| "Cannot verify attachments. Refresh inventory.")?;
+        for row in refs {
+            if row
+                .mounts
+                .iter()
+                .any(|m| m.kind == "volume" && m.name.as_deref() == Some(name))
+                && !matches!(row.state.as_str(), "created" | "exited")
+            {
+                return Err("Stop all attached containers before copying this volume.".into());
+            }
+        }
+        Ok(())
+    }
     fn references(&self) -> Result<Vec<Reference>> {
         let list = || run(&self.socket, &["ps", "-aq", "--no-trunc"]);
         let before = list()?;

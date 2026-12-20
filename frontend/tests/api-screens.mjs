@@ -61,7 +61,7 @@ test("OAuth and gRPC demos return references and explicit failures", () => {
   assert.throws(() => simulateRpc(rpcAddress, "{}"), /orderId/);
 });
 
-test("gRPC and OAuth stay disabled outside the demo", async t => {
+test("desktop exposes native protocol clients and disables simulated clients", async t => {
   const vite = await createServer({
     root:fileURLToPath(new URL("../",import.meta.url)), configFile:false, esbuild:{jsx:"automatic"},
     server:{middlewareMode:true,ws:false,hmr:false,watch:null}, optimizeDeps:{noDiscovery:true},
@@ -72,6 +72,11 @@ test("gRPC and OAuth stay disabled outside the demo", async t => {
   const { GrpcClient } = await vite.ssrLoadModule("/src/components/GrpcClient.tsx");
   const { OAuthPage } = await vite.ssrLoadModule("/src/components/OAuthPage.tsx");
   const { HttpResponse } = await vite.ssrLoadModule("/src/components/HttpResponse.tsx");
+  const {LiveGrpc,ClientGrant}=await vite.ssrLoadModule("/src/components/LiveProtocols.tsx");
+  const {StreamClient}=await vite.ssrLoadModule("/src/components/StreamClient.tsx");
+  assert.match(renderToStaticMarkup(h(LiveGrpc)),/accept="\.proto"/);
+  assert.match(renderToStaticMarkup(h(ClientGrant)),/Authorization code with PKCE/);
+  assert.match(renderToStaticMarkup(h(StreamClient)),/Stream URL.*Connect/s);
   const rpc = renderToStaticMarkup(h(GrpcClient,{stacked:false}));
   assert.match(rpc, /gRPC calls are not available yet/);
   assert.match(rpc, /disabled="">Invoke/);

@@ -188,7 +188,24 @@ impl Draft {
         let origin = url.origin().ascii_serialization();
         let mut approval = None;
         let mut sensitive = Vec::new();
-        if let Some(auth) = self.auth {
+        // Public OAuth clients send credentials in the form body, without HTTP Basic.
+        let oauth_form = self.method == "POST"
+            && headers.iter().any(|(name, value)| {
+                name.eq_ignore_ascii_case("content-type")
+                    && value
+                        .split(';')
+                        .next()
+                        .unwrap_or("")
+                        .trim()
+                        .eq_ignore_ascii_case("application/x-www-form-urlencoded")
+            })
+            && body.as_ref().is_some_and(|text| {
+                url::form_urlencoded::parse(text.as_bytes()).any(|(key, value)| {
+                    key == "grant_type"
+                        && matches!(value.as_ref(), "authorization_code" | "refresh_token")
+                })
+            });
+        if self.auth.is_some() || oauth_form {
             let local = match url.host() {
                 Some(Host::Ipv4(ip)) => ip.is_loopback(),
                 Some(Host::Ipv6(ip)) => ip.is_loopback(),
@@ -198,6 +215,9 @@ impl Draft {
             if url.scheme() != "https" && !local {
                 return Err("Authentication requires HTTPS or loopback.".into());
             }
+            approval = Some(origin.clone());
+        }
+        if let Some(auth) = self.auth {
             if auth.origin != origin {
                 return Err("Origin changed. Review authentication again.".into());
             }
@@ -235,7 +255,6 @@ impl Draft {
                 sensitive.push(encoded.to_owned());
             }
             headers.push((key, value));
-            approval = Some(origin);
         }
         if headers
             .iter()
@@ -273,6 +292,29 @@ mod tests {
             auth: None,
         }
     }
+    #[test]
+    fn public_oauth_grants_require_origin_review() {
+        for grant in ["authorization_code", "refresh_token"] {
+            for scheme in ["http", "https"] {
+                let mut request = draft();
+                request.format = "raw".into();
+                request.headers.push((
+                    "Content-Type".into(),
+                    "application/x-www-form-urlencoded".into(),
+                ));
+                request.body = format!("client_id=test&grant_type={grant}");
+                request.url = format!("{scheme}://issuer.example/token");
+                if scheme == "http" {
+                    assert!(request.validate().is_err());
+                    continue;
+                }
+                let checked = request.validate().unwrap();
+                assert_eq!(checked.approval.as_deref(), Some("https://issuer.example"));
+                assert_eq!(checked.headers.len(), 1);
+            }
+        }
+    }
+
     #[test]
     fn preserves_query_order_and_validates_json() {
         let req = draft().validate().unwrap();

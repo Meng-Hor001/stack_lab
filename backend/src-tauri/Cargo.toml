@@ -1,6 +1,6 @@
 [package]
 name = "stacklab"
-version = "1.2.0"
+version = "1.8.0"
 edition = "2021"
 publish = false
 
@@ -8,6 +8,15 @@ publish = false
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+sha2 = "0.10"
+tokio = { version = "1", features = ["macros", "sync", "time", "net"] }
+futures-util = { version = "0.3", features = ["sink"] }
+tokio-tungstenite = { version = "0.28", features = ["rustls-tls-native-roots"] }
+reqwest = { version = "0.12", default-features = false, features = ["stream", "rustls-tls-native-roots"] }
+tonic = { version = "0.14", default-features = false, features = ["channel", "codegen", "tls-native-roots", "tls-ring"] }
+prost = "0.14"
+prost-reflect = { version = "0.16", features = ["serde"] }
+protox-parse = "0.9"
 url = "2"
 base64 = "0.23"
 httparse = "1"
@@ -18,7 +27,12 @@ uuid = { version = "1", features = ["v4"] }
 tauri-plugin-dialog = "2"
 portable-pty = "0.9.0"
 keyring = { version = "3.6.3", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
+tar = "0.4.46"
+tempfile = "3.27.0"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"
 stacklab-engine = { path = "../engine" }
+
+[dev-dependencies]
+h2 = "0.4"

@@ -266,22 +266,80 @@ pub async fn grpc_call(
     method: String,
     plaintext: bool,
     message: String,
+    source: Option<String>,
 ) -> Reply<String> {
+    crate::adapters::grpc::validate(&address, &method, plaintext)?;
+    let action = if method.is_empty() {
+        "List services"
+    } else {
+        &method
+    };
+    let prompt = format!("{action} on {address}?");
     super::work(move || {
-        crate::adapters::grpc::validate(&address, &method, plaintext)?;
-        let action = if method.is_empty() {
-            "List services"
+        if super::confirm(&app, "Review gRPC destination", prompt) {
+            Ok(())
         } else {
-            &method
-        };
-        if !super::confirm(
-            &app,
-            "Review gRPC destination",
-            format!("{action} on {address}?"),
-        ) {
-            return Err(crate::domain::CANCELLED.into());
+            Err(crate::domain::CANCELLED.into())
         }
-        crate::adapters::grpc::call(address, method, plaintext, message)
     })
-    .await
+    .await?;
+    if let Some(source) = source {
+        return crate::adapters::proto::invoke(address, method, plaintext, message, source)
+            .await
+            .map_err(Into::into);
+    }
+    super::work(move || crate::adapters::grpc::call(address, method, plaintext, message)).await
+}
+
+#[tauri::command]
+pub async fn proto_methods(source: String) -> Reply<Vec<String>> {
+    super::work(move || crate::adapters::proto::methods(&source)).await
+}
+
+use crate::adapters::streams::Streams;
+#[tauri::command]
+pub async fn stream_open(
+    app: AppHandle,
+    session: String,
+    address: String,
+    output: tauri::ipc::Channel<(String, String)>,
+) -> Reply<()> {
+    let url = crate::adapters::streams::destination(&address)?;
+    let streams = app.state::<Streams>();
+    let input = streams.start(&session)?;
+    let destination = url.origin().ascii_serialization();
+    let dialog = app.clone();
+    let result = async {
+        super::work(move || {
+            if super::confirm(
+                &dialog,
+                "Review stream destination",
+                format!("Connect to {destination}?"),
+            ) {
+                Ok(())
+            } else {
+                Err(crate::domain::CANCELLED.into())
+            }
+        })
+        .await?;
+        if input.is_closed() {
+            return Ok(());
+        }
+        crate::adapters::streams::run(url, input, |name, data| {
+            output
+                .send((name.to_owned(), data))
+                .map_err(|_| "Stream viewer closed.".to_owned())
+        })
+        .await
+        .map_err(super::Failure::from)
+    }
+    .await;
+    streams.control(&session, None)?;
+    result
+}
+#[tauri::command]
+pub fn stream_control(app: AppHandle, session: String, text: Option<String>) -> Reply<()> {
+    app.state::<Streams>()
+        .control(&session, text)
+        .map_err(Into::into)
 }

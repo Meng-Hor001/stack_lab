@@ -1,5 +1,36 @@
 # StackLab changes
 
+## 1.8.0
+
+- Drag saved HTTP requests between collections and folders. Right-click to duplicate requests, folders or entire collections. Collapsed rows are remembered per workspace.
+- Copy environment settings with secret values cleared. Switch environments from the tab strip when the sidebar is hidden.
+- Type `{{` to complete variable names. The editor flags missing variables and secret references outside Auth before sending.
+
+## 1.7.0
+
+- Preview local Compose projects, check port mappings and dependencies, inspect service logs, and start, stop, restart or take down a project. Validate and save YAML without reformatting unrelated sections.
+- Use the supplied geometric StackLab logo in the desktop window, About dialog, browser tab and installer icons.
+
+## 1.6.0
+
+- Save a stopped workload’s local named volume as a separate, checksummed archive. Review and restore the files into a new volume from the Volumes screen.
+
+## 1.5.0
+
+- Back up a stopped local container and restore it under a new name with networking disabled.
+
+## 1.4.0
+
+- Add a desktop WebSocket and server-sent events client.
+- Import a self-contained protobuf file and invoke unary gRPC methods without server reflection.
+- Fix desktop command validation blocking the existing grpcurl integration.
+
+## 1.3.0
+
+- Add desktop OAuth authorization code with PKCE and renew expired tokens when the provider supplies a refresh token.
+- Preview and import OpenAPI query fields, selected headers and JSON request templates.
+- Look for the Docker Desktop CLI under Program Files on Windows before searching PATH.
+
 ## 1.2.0
 
 - Add desktop OAuth client credentials and reflection-based gRPC via grpcurl.

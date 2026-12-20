@@ -47,6 +47,11 @@ window.addEventListener("load", async () => {
     await find('.api-client [aria-label="New request"]');
     await wait("demo health request", () => document.querySelector('.api-editor:not([hidden]) [aria-label="Request URL"]')?.value.endsWith("/health"));
     await click('.api-address button', 'Send');
+    if (window.previewResponse) {
+      await wait("Orders health response", () => document.querySelector(".api-response .api-status b")?.textContent.startsWith("200"));
+      await report(true);
+      return;
+    }
     await click('.api-response button', 'Checks');
     const status = await find('.response-checks input');
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(status, "200");

@@ -1,7 +1,8 @@
+import {StreamClient} from "../components/StreamClient";
 import { ClientGrant, LiveGrpc } from "../components/LiveProtocols";
 import { useEffect, useRef, useState } from "react";
 import "./ApiClient.css";
-import { ApiLibrary, LibraryDialog } from "../components/ApiLibrary";
+import { ApiLibrary, EnvironmentPicker, LibraryDialog } from "../components/ApiLibrary";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { GrpcClient } from "../components/GrpcClient";
 import { Icon } from "../components/Icon";
@@ -12,7 +13,7 @@ import { SavedOperations } from "../components/SavedOperations";
 import type { Notice } from "../components/Toast";
 import { secureOrigin, simulateHttp } from "../demo/requests";
 import type { Saved } from "../domain/apiLibrary";
-import type { previewSchema } from "../domain/openapi";
+import { operationFields, type previewSchema } from "../domain/openapi";
 import type { Activity } from "../domain/overview";
 import { statusText, statusTone, type Draft, type Method, type Reply } from "../domain/requests";
 import type { Page } from "../domain/resources";
@@ -39,7 +40,7 @@ export function ApiClient(props: Props) {
   return <Bench key={current?.id ?? "loading"} {...props} />;
 }
 
-type View = "HTTP" | "gRPC" | "OAuth" | "OpenAPI";
+type View = "Streams" | "HTTP" | "gRPC" | "OAuth" | "OpenAPI";
 type RequestTab = { seed?:Seed; id: number; dirty?:boolean; pending?:boolean; savedId?:string; group?:string; method: Method; host: string };
 const blank = (id: number): RequestTab => ({ id, method:"GET", host:"" });
 
@@ -125,7 +126,7 @@ function Bench(props: Props) {
       let label = base;
       for (let n = 2; used.has(label.toLowerCase()); n++) label = base.slice(0,72) + " (" + n + ")";
       used.add(label.toLowerCase());
-      return {id:crypto.randomUUID(),name:label,group,target,method:op.method,url:schema.origin + op.path,params:[],headers:[],format:"none",body:""};
+      return {id:crypto.randomUUID(),name:label,group,target,method:op.method,url:schema.origin + op.path,...operationFields(op)};
     });
     if (!await store.save({...store.lib,groups:[...store.lib.groups,{id:group,name,parent:""}],requests:[...store.lib.requests,...added]})) return;
     props.notify?.({title:added.length + (added.length === 1 ? " endpoint" : " endpoints") + " imported",detail:"Select one to open it in the API client"});
@@ -139,10 +140,10 @@ function Bench(props: Props) {
   }
   const toolbar = <header className="page-head">
     <h1>API client</h1>
-    <div className="api-modes" role="group" aria-label="Protocol">{(["HTTP","gRPC"] as const).map(mode =>
+    <div className="api-modes" role="group" aria-label="Protocol">{(desktop ? ["HTTP","gRPC","Streams"] as const : ["HTTP","gRPC"] as const).map(mode =>
       <button key={mode} aria-pressed={view === mode} onClick={() => show(mode)}>{mode}</button>)}</div>
     <div className="spacer"/>
-    <button className="icon-btn api-toggle" aria-label="Toggle API library" title="Collections and environments" aria-pressed={library} onClick={() => showLibrary(!library)}><Icon name="sidebar" size={16}/></button>
+    {view !== "Streams" && <>{view === "HTTP" && <button className="icon-btn api-toggle" aria-label="Toggle API library" title="Collections and environments" aria-pressed={library} onClick={() => showLibrary(!library)}><Icon name="sidebar" size={16}/></button>}
     {view === "HTTP" && <SavedOperations store={store} open={(draft,{target})=>add(undefined,undefined,{...draft,target,
       generation:target && services.find(s=>s.key===targetKey(target))?.generation})}/>}
     <button className="btn" onClick={() => show("OAuth")}>OAuth 2.0{applied?.to === view ? " applied" : ""}</button>
@@ -150,10 +151,10 @@ function Bench(props: Props) {
     <button className="icon-btn api-layout" aria-label={stacked ? "Split side by side" : "Stack vertically"}
       title={stacked ? "Split side by side" : "Stack vertically"} onClick={() => stack(!stacked)}>
       <Icon name="split" size={16} className={stacked ? "rotate-90" : ""}/>
-    </button>
+    </button></>}
   </header>;
   return <main className="api-client screen" data-library={library}>
-      {(view === "HTTP" || view === "gRPC") && toolbar}
+      {(view === "HTTP" || view === "gRPC" || view === "Streams") && toolbar}
       {view === "OpenAPI" && <OpenApiImport address={service ? service.origin + "/openapi.json" : ""} source={source.service ? source.service + ", " + props.header.server : props.header.server || "Local schema"}
         reply={source.reply} busy={store.busy || !store.ready} fetchSchema={fetchSchema} importSchema={importSchema} close={() => show("HTTP")}
         open={id => { const request = store.lib.requests.find(r => r.id === id); if (request) add(request,request.group); show("HTTP"); }}/>}
@@ -166,6 +167,7 @@ function Bench(props: Props) {
         if (to === "HTTP") add(undefined,undefined,{method:"GET",url:secureOrigin + "/orders/1",name:"Get order",oauth:token.reference});
         show(to);
       }}/>}
+      {desktop && view==="Streams" && <StreamClient/>}
       {rpcOpened && <div className="api-view" hidden={view !== "gRPC"}>{desktop ? <LiveGrpc/> : <GrpcClient stacked={stacked} reference={applied?.to === "gRPC" ? applied.reference : undefined}
         openAuth={() => show("OAuth")} clearAuth={() => bind(undefined)}/>}</div>}
       <div className="api-view" hidden={view !== "HTTP"}>
@@ -175,6 +177,7 @@ function Bench(props: Props) {
           selected={requests.find(r => r.id === active)?.savedId} history={history} showHistory={() => dialog.current?.showModal()} added={added}/>
         <div className="api-workarea">
       <div className="api-strip">
+        {!library && <div className="compact-environment"><EnvironmentPicker store={store}/></div>}
         <div ref={strip} className="api-tabs">
           {requests.map(r => {
             const label = saved(r)?.name ?? r.seed?.name ?? (r.host || "New request");
@@ -192,7 +195,11 @@ function Bench(props: Props) {
       </div>
       {requests.map(request => <RequestEditor {...props} key={request.id} selected={request.id === 1 ? props.selected : ""}
         seed={request.seed} store={store} saved={saved(request)} group={request.group}
-        importSchema={(reply,service) => { review({reply,service}); show("OpenAPI"); }} releaseOAuth={() => bind(old => old?.to === "HTTP" ? undefined : old)}
+        importSchema={(reply,service) => { review({reply,service}); show("OpenAPI"); }} releaseOAuth={() => {
+          bind(old => old?.to === "HTTP" ? undefined : old);
+          setRequests(old => old.map(r => r.id === request.id && r.seed ?
+            {...r,seed:{...r.seed,oauth:undefined,token:undefined}} : r));
+        }}
         link={savedId => setRequests(old => old.map(r => r.id === request.id ? {...r,savedId} : r))}
         active={active === request.id} stacked={stacked} record={entry=>apply({kind:"append",entry})}
         update={(method,host,dirty,pending) => setRequests(old => old.map(r => r.id === request.id ? {...r,method,host,dirty,pending} : r))} />)}

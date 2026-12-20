@@ -1,0 +1,43 @@
+// Isolated debug profile. Only the generated fixture and its fresh copy are used.
+sessionStorage.setItem("stacklab.engine","native");
+window.addEventListener("load",async()=>{
+  const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+  let step="startup";
+  async function find(selector,text){
+    step=text || selector;
+    for(let i=0;i<430;i++){
+      const item=[...document.querySelectorAll(selector)].find(el=>!el.disabled && el.getClientRects().length && (!text||el.textContent.trim()===text));
+      if(item)return item;
+      await sleep(75);
+    }
+    throw Error(step);
+  }
+  async function click(selector,text){(await find(selector,text)).click();await sleep(150);}
+  const report=passed=>fetch("/RESULT_TOKEN",{method:"POST",body:JSON.stringify({passed,step})});
+  try{
+    await find('.side-link[aria-label="Volumes"]');
+    step="local-only navigation";
+    if(document.querySelector('.side-link[aria-label="SSH Terminal"],.side-link[aria-label="Remote Docker"]'))throw Error(step);
+    await click('.side-link[aria-label="Volumes"]');
+    await click('.row-open b','FIXTURE_NAME');
+    await click('.page-head button','Back up');
+    await find('dialog[open] h2','Back up FIXTURE_NAME');
+    await find('dialog[open] button','Save backup…');
+    await click('dialog[open] button','Cancel');
+    await click('.page-head button','Back up');
+    await click('dialog[open] button','Save backup…');
+    await click('dialog[open] button','Done');
+    await click('.page-head button','Restore');
+    const input=await find('dialog[open] input');
+    const confirm=document.querySelector('dialog[open] .sheet-actions .primary');
+    step="empty name blocked";
+    if(!confirm.disabled)throw Error(step);
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(input,"FIXTURE_NAME-copy");
+    input.dispatchEvent(new Event("input",{bubbles:true}));
+    await click('dialog[open] button','Choose archive…');
+    await click('dialog[open] button','Done');
+    await find('.row-open b','FIXTURE_NAME-copy');
+    step="restore closed";
+    await report(!document.querySelector("dialog[open]"));
+  }catch{step+=" "+document.querySelector("dialog[open] h2")?.textContent+" rows="+document.querySelectorAll(".row-open").length+" "+[...document.querySelectorAll("[role=alert],.page-state,.banner")].map(el=>el.textContent).join(" ").slice(0,220);await report(false);}
+});

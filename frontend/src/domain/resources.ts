@@ -9,7 +9,7 @@ export type Resources = {
     id: string; name: string; driver: string; scope: string; internal: boolean; builtin: boolean;
     pools: { subnet: string | null; gateway: string | null; range: string | null }[] | null;
   }[];
-  volumes: { name: string; driver: string; scope: string; anonymous: boolean | null; usage_bytes: number | null; created?: string | null }[];
+  volumes: { name: string; driver: string; scope: string; anonymous: boolean | null; driver_options?: boolean; usage_bytes: number | null; created?: string | null }[];
   references: {
     id: string; name: string; state: string; image_id: string;
     networks: Record<string, Endpoint>; mounts: Mount[];
@@ -31,6 +31,7 @@ type Entry = {
   candidates?: {id:string;name:string}[];
   target?: DeleteResource;
   protection?: string;
+  driverOptions?:boolean;
   key: string;
   title: string;
   bytes?: number | null;
@@ -94,6 +95,7 @@ export function entries(data: Resources, page: ResourcePage): Entry[] {
       target: v.created ? {kind:"delete_volume", name:v.name, created:v.created} : undefined,
       protection: v.scope !== "local" || v.driver !== "local" ? "Only local volumes can be deleted." :
         !v.created ? "Volume creation time unavailable. Deletion is disabled." : undefined,
+      driverOptions:v.driver_options,
       key: "volume/" + v.name, title: v.name, bytes: v.usage_bytes,
       cells: [v.name, "Volume / " + v.driver, size(v.usage_bytes), count(services.length)],
       details: [["Scope", v.scope], ["Anonymous", v.anonymous == null ? "Unknown" : v.anonymous ? "Yes" : "No"]],
@@ -153,4 +155,14 @@ export function deletionBlock(row: ResourceRow) {
   if (row.usage === "unknown") return "Refresh to verify container references before deleting.";
   if (row.usage === "linked") return "Still in use. Stopped containers also retain references.";
   return row.target ? "" : "This resource cannot be deleted.";
+}
+
+export function volumeBackupBlock(row:ResourceRow) {
+  if (row.target?.kind !== "delete_volume" || row.driverOptions || row.protection ||
+      row.details.some(([key,value])=>key==="Anonymous" && value==="Yes") ||
+      !/^[a-zA-Z0-9][a-zA-Z0-9_.-]{1,127}$/.test(row.title) || /^[a-f0-9]{64}$/i.test(row.title))
+    return "Select an ordinary local named volume with a known creation time.";
+  if(row.usage==="unknown") return "Refresh to verify all attachments.";
+  if(row.services.some(s=>!["created","exited"].includes(s.state)))
+    return "Stop every attached container before backup.";
 }

@@ -30,6 +30,7 @@ fn valid(command: &str, payload: &Value) -> bool {
         "configure_container" => &["engine", "edit"],
         "local_https" => &["action", "route"],
         "run_workflow" => &["engine", "id", "generation", "document"],
+        "compose_workspace" => &["engine", "server", "generation", "request"],
         "compose_project" => &["engine", "server", "generation", "up"],
         "create_container" => &["engine", "draft"],
         "change_container" => &["engine", "id", "name", "action"],
@@ -46,12 +47,19 @@ fn valid(command: &str, payload: &Value) -> bool {
         "local_terminal_open" => &["cols", "rows", "output"],
         "terminal_open" => &["engine", "id", "spec", "output"],
         "terminal_control" => &["session", "action"],
+        "volume_archive" => &["engine", "server", "generation", "name", "created", "job"],
+        "volume_control" => &["job", "cancel"],
+        "container_archive" => &["engine", "server", "generation", "container", "name"],
         "container_tool" => &["engine", "id", "server", "operation", "path"],
         "health" => &["engine", "id", "url"],
         "api_library" => &["workspace", "revision", "document"],
         "export_collection" => &["document"],
         "workspace" => &["action"],
         "request_logs" => &["link", "start", "end", "margin"],
+        "grpc_call" => &["address", "method", "message", "plaintext", "source"],
+        "proto_methods" => &["source"],
+        "stream_open" => &["session", "address", "output"],
+        "stream_control" => &["session", "text"],
         "send_request" => &["draft"],
         "cancel_request" => &["id"],
         _ => return false,
@@ -95,6 +103,16 @@ fn valid(command: &str, payload: &Value) -> bool {
                 .as_str()
                 .is_some_and(|s| !s.is_empty() && s.len() <= 128)
                 && args["document"].as_str().is_some_and(|s| s.len() <= 16384)
+        }
+        "compose_workspace" => {
+            ["server", "generation"].iter().all(|key| {
+                args[*key]
+                    .as_str()
+                    .is_some_and(|s| !s.is_empty() && s.len() <= 1024)
+            }) && serde_json::from_value::<crate::adapters::compose::workspace::Request>(
+                args["request"].clone(),
+            )
+            .is_ok_and(|r| r.valid())
         }
         "compose_project" => {
             args["up"].is_boolean()
@@ -245,6 +263,37 @@ fn valid(command: &str, payload: &Value) -> bool {
                 )
                 .is_ok()
         }
+        "volume_control" | "volume_archive" => {
+            args["job"]
+                .as_str()
+                .is_some_and(|s| s.len() == 36 && uuid::Uuid::parse_str(s).is_ok())
+                && if command == "volume_control" {
+                    args["cancel"].is_boolean()
+                } else {
+                    ["server", "generation"].iter().all(|k| {
+                        args[*k]
+                            .as_str()
+                            .is_some_and(|s| !s.is_empty() && s.len() <= 1024)
+                    }) && args["name"]
+                        .as_str()
+                        .is_some_and(crate::adapters::backup::valid_name)
+                        && (args["created"].is_null()
+                            || args["created"]
+                                .as_str()
+                                .is_some_and(|s| !s.is_empty() && s.len() <= 128))
+                }
+        }
+        "container_archive" => {
+            ["server", "generation"].iter().all(|key| {
+                args[*key]
+                    .as_str()
+                    .is_some_and(|s| !s.is_empty() && s.len() <= 1024)
+            }) && (args["container"].is_null()
+                || args["container"].as_str().is_some_and(domain::valid_id))
+                && args["name"]
+                    .as_str()
+                    .is_some_and(crate::adapters::backup::valid_name)
+        }
         "container_tool" => {
             args["server"]
                 .as_str()
@@ -271,6 +320,37 @@ fn valid(command: &str, payload: &Value) -> bool {
                 && args["start"].is_u64()
                 && args["end"].is_u64()
                 && matches!(args["margin"].as_u64(), Some(1 | 5 | 30))
+        }
+        "grpc_call" => {
+            let (Some(address), Some(method), Some(plain)) = (
+                args["address"].as_str(),
+                args["method"].as_str(),
+                args["plaintext"].as_bool(),
+            ) else {
+                return false;
+            };
+            crate::adapters::grpc::validate(address, method, plain).is_ok()
+                && args["message"].as_str().is_some_and(|s| s.len() <= 1048576)
+                && (args["source"].is_null()
+                    || args["source"].as_str().is_some_and(|s| s.len() <= 262144))
+        }
+        "proto_methods" => args["source"].as_str().is_some_and(|s| s.len() <= 262144),
+        "stream_open" | "stream_control" => {
+            args["session"]
+                .as_str()
+                .is_some_and(|s| uuid::Uuid::parse_str(s).is_ok())
+                && if command == "stream_open" {
+                    args["address"]
+                        .as_str()
+                        .is_some_and(|s| crate::adapters::streams::destination(s).is_ok())
+                        && args["output"].as_str().is_some_and(|s| {
+                            s.strip_prefix("__CHANNEL__:")
+                                .is_some_and(|n| n.parse::<u32>().is_ok())
+                        })
+                } else {
+                    args["text"].is_null()
+                        || args["text"].as_str().is_some_and(|s| s.len() <= 65536)
+                }
         }
         "send_request" => valid_request(&args["draft"]),
         _ => true,
@@ -334,6 +414,10 @@ fn released(command: &str) -> bool {
             | "host_metrics"
             | "about_system"
             | "open_stacklab_project"
+            | "grpc_call"
+            | "proto_methods"
+            | "stream_open"
+            | "stream_control"
             | "send_request"
             | "cancel_request"
             | "resource_inventory"
@@ -350,16 +434,19 @@ fn released(command: &str) -> bool {
             | "local_https"
             | "run_workflow"
             | "compose_project"
+            | "compose_workspace"
             | "create_container"
             | "change_container"
             | "ssh_import"
             | "ssh_keys"
             | "ssh_identities"
             | "ssh_key_open"
-            | "ssh_terminal_open"
             | "local_terminal_open"
             | "terminal_open"
             | "terminal_control"
+            | "container_archive"
+            | "volume_archive"
+            | "volume_control"
             | "container_tool"
             | "request_logs"
             | "recent_logs"
@@ -412,8 +499,63 @@ mod tests {
         }
     }
     #[test]
+    fn archive_permissions() {
+        let permissions = include_str!("../permissions/desktop.toml");
+        for command in ["volume_archive", "volume_control", "container_archive"] {
+            assert!(released(command) && permissions.contains(&format!("\"{command}\"")));
+        }
+        assert!(!permissions.contains("\"ssh_terminal_open\""));
+    }
+
+    #[test]
+    fn archive_boundary() {
+        let job = uuid::Uuid::new_v4().to_string();
+        let mut volume = json!({"engine":"local","server":"daemon","generation":"generation","created":null,"name":"orders-copy","job":job});
+        assert!(released("volume_archive") && valid("volume_archive", &volume));
+        volume["created"] = json!("today");
+        assert!(valid("volume_archive", &volume));
+        volume["path"] = json!("/tmp/file");
+        assert!(!valid("volume_archive", &volume));
+        assert!(
+            released("volume_control")
+                && valid("volume_control", &json!({"job":job,"cancel":true}))
+        );
+        let mut archive = json!({"engine":"local","server":"daemon","generation":"generation","container":null,"name":"orders-copy"});
+        assert!(released("container_archive") && valid("container_archive", &archive));
+        archive["container"] = json!("a".repeat(64));
+        assert!(valid("container_archive", &archive));
+        archive["path"] = json!("/tmp/file");
+        assert!(!valid("container_archive", &archive));
+        assert!(!released("remote_docker"));
+    }
+    #[test]
+    fn protocol_commands_accept_only_typed_inputs() {
+        let mut rpc = json!({"address":"localhost:1234","method":"example.Service/Get","plaintext":true,"message":"{}","source":null});
+        assert!(valid("grpc_call", &rpc));
+        rpc["source"] = json!("syntax = \"proto3\";");
+        assert!(valid("grpc_call", &rpc));
+        rpc["address"] = json!("remote.example:80");
+        assert!(!valid("grpc_call", &rpc));
+        let mut stream = json!({"session":uuid::Uuid::new_v4().to_string(),"address":"wss://example.test","output":"__CHANNEL__:123"});
+        assert!(valid("stream_open", &stream));
+        stream["output"] = json!("invalid");
+        assert!(!valid("stream_open", &stream));
+        assert!(valid(
+            "stream_control",
+            &json!({"session":stream["session"],"text":null})
+        ));
+    }
+    #[test]
     fn reject_extra_or_malformed_arguments() {
-        for command in ["send_request", "cancel_request", "resource_inventory"] {
+        for command in [
+            "send_request",
+            "cancel_request",
+            "resource_inventory",
+            "grpc_call",
+            "proto_methods",
+            "stream_open",
+            "stream_control",
+        ] {
             assert!(released(command));
             assert!(!valid(command, &json!({"unexpected":true})));
         }
@@ -540,10 +682,10 @@ fn terminals_require_an_exact_target_and_known_shell() {
 }
 
 #[test]
-fn ssh_terminal_requires_a_structured_target() {
+fn ssh_terminal_is_deferred_even_for_structured_targets() {
     let mut args = serde_json::json!({"cols":80,"rows":24,"output":"__CHANNEL__:9",
         "target":{"host":"dev","port":null,"user":"","folder":"/srv/project"}});
-    assert!(released("ssh_terminal_open"));
+    assert!(!released("ssh_terminal_open"));
     assert!(valid("ssh_terminal_open", &args));
     assert!(!valid("local_terminal_open", &args));
     args["target"]["command"] = "sh".into();

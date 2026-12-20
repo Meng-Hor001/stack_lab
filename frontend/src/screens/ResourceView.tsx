@@ -1,3 +1,4 @@
+import {VolumeArchive} from "../components/VolumeArchive";
 import { useEffect, useMemo, useState } from "react";
 import type { ResourceSnapshot } from "../state/useOverview";
 import { useResourceActions } from "../components/ResourceActions";
@@ -35,12 +36,11 @@ function Browser({ initialKey,page, inventory, header, inspectContainer }: Props
   const [usage, filter] = useState<ResourceRow["usage"] | "all">("all");
   const [selected, select] = useState(initialKey ?? "");
   const [sort, order] = useState<{ field: ResourceSort; direction: number }>();
-  const [detail, expand] = useState(true);
   const groups = inventory?.groups;
   const rows = useMemo(() => resourceRows(groups ?? [], page), [groups,page]);
   const refreshing = header.busy || !!inventory?.refreshing || (!!header.sources?.length && !inventory);
   const actions = useResourceActions(page, header.sources ?? [], refreshing, header.onRefresh,
-    row => { select(row.key); expand(true); });
+    row => select(row.key));
   const busy = refreshing || !!actions.pending;
   const failed = inventory?.failed ?? [];
   const incomplete = groups?.some(g => g.data.references === null);
@@ -57,7 +57,7 @@ function Browser({ initialKey,page, inventory, header, inspectContainer }: Props
   const applied = usage === "unknown" && !incomplete ? "all" : usage;
   const visible = applied === "all" ? matching : matching.filter(row => row.usage === applied);
   if (sort) visible.sort((a,b) => compareResources(a,b,sort.field,sort.direction));
-  const active = visible.find(r => r.key === selected) ?? visible[0];
+  const active = visible.find(r => r.key === selected);
   const icon = image ? "stacks" : network ? "network" : "volume";
   const place = header.sources?.length === 1 ? header.sources[0].label : (header.sources?.length ?? 0) + " runtimes";
   const maxBytes = rows.reduce((max, r) => Math.max(max, r.bytes ?? 0), 0);
@@ -75,12 +75,13 @@ function Browser({ initialKey,page, inventory, header, inspectContainer }: Props
     <ProgressLine active={refreshing}/>
     {actions.feedback ?? (refreshing && <span className="refresh-pill" role="status"><Icon name="refresh" size={14}/>Refreshing {page.toLowerCase()}…</span>)}
     {actions.dialog}
-    <div className="resource-split" data-detail={detail && !bare && !!active}>
+    <div className="resource-split" data-detail={!bare && !!active}>
       <section className="res-inventory" aria-label={page + " inventory"}>
         <div className="page-head">
           <h1>{page}</h1>
           {inventory && <small>{builtin ? "0 custom networks" : bare ? "0 on " + place : rows.length}</small>}
           <div className="spacer"/>
+          {desktop && page==="Volumes" && <VolumeArchive header={header} active={active} busy={busy}/>}
           <button className="icon-btn" aria-label="Refresh inventory" title="Refresh inventory" disabled={busy} onClick={header.onRefresh}><Icon name="refresh" size={18}/></button>
           {(desktop || demo) && <button className="btn primary" disabled={busy || !header.sources?.length}
             onClick={() => actions.create(runtimeFilter)}>{actions.createLabel}</button>}
@@ -124,8 +125,8 @@ function Browser({ initialKey,page, inventory, header, inspectContainer }: Props
                 </button>;
               })}<span/>
             </div>
-            {visible.map(row => <div className="inventory-row res-grid" data-selected={detail && active === row} key={row.key}>
-              <button className="row-open" aria-pressed={detail && active === row} onClick={() => { select(row.key); expand(true); }}>
+            {visible.map(row => <div className="inventory-row res-grid" data-selected={active === row} key={row.key}>
+              <button className="row-open" aria-pressed={active === row} onClick={() => select(row.key)}>
                 <span className="row-name"><span className="glyph"><Icon name={icon} size={18}/></span>
                   <span><b title={row.title}>{row.cells[0]}</b><small title={row.runtime}>{row.runtime}</small></span></span>
                 <code title={row.cells[1]}>{row.cells[1].replace("Volume / ", "")}</code>
@@ -146,7 +147,7 @@ function Browser({ initialKey,page, inventory, header, inspectContainer }: Props
           visible.length + " of " + rows.length + " " + (image ? "image entries" : network ? "networks" : "volumes and mounts")}</small>
           {bare && <small>{place}</small>}</div>
       </section>
-      {detail && !bare && active && <Inspector inspectContainer={inspectContainer} actions={actions} page={page} row={active} key={active.key} back={() => expand(false)}/>}
+      {!bare && active && <Inspector inspectContainer={inspectContainer} actions={actions} page={page} row={active} key={active.key} back={() => select("")}/>}
     </div>
   </main>;
 }

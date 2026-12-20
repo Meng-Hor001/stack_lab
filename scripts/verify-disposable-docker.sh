@@ -17,6 +17,9 @@ fi
 
 STACKLAB_TEST_ENGINE=local cargo test --locked --workspace adapters::inventory::actions::tests::temporary_resources -- --ignored --exact
 docker --host "$socket" pull alpine:3.21
+docker --host "$socket" pull postgres:18.4
+STACKLAB_TEST_ENGINE=local cargo test --locked --workspace adapters::volume::tests::live_ -- --ignored --test-threads=1
+STACKLAB_TEST_ENGINE=local cargo test --locked --workspace adapters::backup::live_backup_round_trip -- --ignored --exact
 # Pick a CPU allowed on the disposable runner instead of assuming CPU 0.
 if grep -qw cpuset /sys/fs/cgroup/cgroup.controllers; then
   STACKLAB_TEST_CPU=$(awk '/^Cpus_allowed_list:/ {split($2, ids, /[,-]/); print ids[1]}' /proc/self/status)

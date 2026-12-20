@@ -64,34 +64,50 @@ pub fn send(req: Request, cancel: &AtomicBool) -> Result<Response> {
     if cancel.load(Ordering::Acquire) {
         return Err(CANCELLED.into());
     }
-    let mut child = Command::new(if cfg!(windows) {
-        "curl.exe"
-    } else {
-        "/usr/bin/curl"
-    })
-    .env_clear()
-    .args([
-        "-q",
-        "--silent",
-        "--globoff",
-        "--http1.1",
-        "--proto",
-        "=http,https",
-        "--noproxy",
-        "*",
-        "--connect-timeout",
-        "5",
-        "--max-time",
-        "30",
-        "--include",
-        "--config",
-        "-",
-    ])
-    .stdin(Stdio::piped())
-    .stdout(Stdio::piped())
-    .stderr(Stdio::null())
-    .spawn()
-    .map_err(|_| "Cannot start curl.")?;
+    #[cfg(windows)]
+    let mut curl = {
+        use std::os::windows::process::CommandExt;
+        let root = std::env::var_os("SystemRoot")
+            .map(std::path::PathBuf::from)
+            .filter(|path| path.is_absolute())
+            .ok_or("Windows system directory unavailable.")?;
+        // Winsock needs SystemRoot even when curl runs without user settings.
+        let mut command = Command::new(root.join("System32").join("curl.exe"));
+        command
+            .env_clear()
+            .env("SystemRoot", root)
+            .creation_flags(0x08000000);
+        command
+    };
+    #[cfg(not(windows))]
+    let mut curl = {
+        let mut command = Command::new("/usr/bin/curl");
+        command.env_clear();
+        command
+    };
+    let mut child = curl
+        .args([
+            "-q",
+            "--silent",
+            "--globoff",
+            "--http1.1",
+            "--proto",
+            "=http,https",
+            "--noproxy",
+            "*",
+            "--connect-timeout",
+            "5",
+            "--max-time",
+            "30",
+            "--include",
+            "--config",
+            "-",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|_| "Cannot start curl.")?;
     let mut stdin = child.stdin.take().ok_or("HTTP input unavailable.")?;
     let stdout = child.stdout.take().ok_or("HTTP output unavailable.")?;
     let writer = thread::spawn(move || stdin.write_all(input.as_bytes()));

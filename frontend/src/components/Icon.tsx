@@ -16,6 +16,7 @@ const paths = {
   chevron:"m9 6 6 6-6 6",
   more:"M5 12h.5M12 12h.5M19 12h.5",
   save:"M4 3h13l4 4v14H4zM8 3v6h8V3M8 21v-8h9v8",
+  folder: "M3 6a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",
   folderPlus:"M3 6a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v10H3zM12 10v6M9 13h6",
   importFile:"M12 16V3m-5 8 5 5 5-5M4 16v5h16v-5",
   collapseSide:"M3 4h18v16H3zM9 4v16m8-11-3 3 3 3",

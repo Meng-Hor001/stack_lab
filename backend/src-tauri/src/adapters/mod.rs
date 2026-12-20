@@ -1,5 +1,6 @@
 pub mod api;
-mod compose;
+pub mod backup;
+pub mod compose;
 mod controls;
 mod create;
 pub mod engine;
@@ -9,8 +10,10 @@ pub mod https;
 pub mod keychain;
 pub mod logs;
 mod ports;
+pub mod proto;
 pub mod requests;
 pub mod sqlite;
+pub mod streams;
 pub mod terminal;
 pub mod tools;
 pub mod updates;
@@ -34,21 +37,55 @@ pub struct Docker {
 }
 #[cfg(any(test, windows))]
 mod http;
+// Desktop launchers may not inherit the interactive shell's PATH.
+#[cfg(any(test, not(target_os = "linux")))]
+fn docker_program(
+    root: Option<std::ffi::OsString>,
+    candidates: &[&str],
+    fallback: &str,
+) -> std::path::PathBuf {
+    root.map(std::path::PathBuf::from)
+        .filter(|dir| dir.is_absolute())
+        .and_then(|dir| {
+            candidates
+                .iter()
+                .map(|file| dir.join(file))
+                .find(|p| p.is_file())
+        })
+        .unwrap_or_else(|| fallback.into())
+}
+
+#[test]
+fn desktop_cli_lookup() {
+    let exe = std::env::current_exe().unwrap();
+    let dir = exe.parent().unwrap().as_os_str().to_owned();
+    let file = exe.file_name().unwrap().to_str().unwrap();
+    assert_eq!(docker_program(Some(dir), &["missing", file], "docker"), exe);
+    assert_eq!(
+        docker_program(None, &[], "docker.exe"),
+        std::path::Path::new("docker.exe")
+    );
+}
+
 #[cfg(not(target_os = "linux"))]
 fn desktop_cli(socket: &str) -> Command {
     #[cfg(windows)]
-    let mut cmd = Command::new("docker.exe");
-    #[cfg(not(windows))]
-    let mut cmd = Command::new(
-        [
-            "/Applications/Docker.app/Contents/Resources/bin/docker",
-            "/usr/local/bin/docker",
-            "/opt/homebrew/bin/docker",
-        ]
-        .into_iter()
-        .find(|p| std::path::Path::new(p).is_file())
-        .unwrap_or("docker"),
+    let docker = docker_program(
+        std::env::var_os("ProgramFiles"),
+        &["Docker/Docker/resources/bin/docker.exe"],
+        "docker.exe",
     );
+    #[cfg(not(windows))]
+    let docker = docker_program(
+        Some("/".into()),
+        &[
+            "Applications/Docker.app/Contents/Resources/bin/docker",
+            "usr/local/bin/docker",
+            "opt/homebrew/bin/docker",
+        ],
+        "docker",
+    );
+    let mut cmd = Command::new(docker);
     for key in [
         "DOCKER_HOST",
         "DOCKER_CONTEXT",
@@ -64,19 +101,23 @@ fn desktop_cli(socket: &str) -> Command {
 fn run(socket: &str, args: &[&str]) -> Result<String> {
     run_input(socket, args, None)
 }
+fn docker_cli(socket: &str) -> Command {
+    #[cfg(not(target_os = "linux"))]
+    {
+        desktop_cli(socket)
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let mut cmd = Command::new("/usr/bin/docker");
+        cmd.env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .args(["--host", socket]);
+        cmd
+    }
+}
 fn run_input(socket: &str, args: &[&str], input: Option<String>) -> Result<String> {
-    #[cfg(not(target_os = "linux"))]
-    let mut command = desktop_cli(socket);
-    #[cfg(not(target_os = "linux"))]
+    let mut command = docker_cli(socket);
     command.args(args);
-    #[cfg(target_os = "linux")]
-    let mut command = Command::new("/usr/bin/docker");
-    #[cfg(target_os = "linux")]
-    command
-        .env_clear()
-        .env("PATH", "/usr/bin:/bin")
-        .args(["--host", socket])
-        .args(args);
     let timeout = if args.starts_with(&["image", "pull"]) {
         300
     } else {
@@ -208,6 +249,12 @@ fn execute_bytes(
             return Err("Docker output exceeded 4 MiB.".into());
         }
         if !status.success() {
+            if String::from_utf8_lossy(&other).contains("Failed to open() /dev/net/tun") {
+                return Err(
+                    "Rootless networking cannot open /dev/net/tun. Check the host TUN device."
+                        .into(),
+                );
+            }
             if let Some(reason) = port_conflict(&String::from_utf8_lossy(&other)) {
                 return Err(reason);
             }
@@ -863,3 +910,4 @@ fn live_limits() -> Result<()> {
     std::fs::remove_dir(dir).map_err(|_| "Cannot remove temporary directory.")?;
     result
 }
+pub mod volume;

@@ -44,6 +44,7 @@ run_case() {
   rm "$fixture.log"
 }
 start_service
+run_case adapters::volume::tests::live_recovery
 run_case adapters::inventory::actions::tests::temporary_resources
 run_case adapters::inventory::actions::live_management
 terminal=$(podman run -d --name "stacklab-term-test-$$" docker.io/library/alpine:3.21 sleep 240)

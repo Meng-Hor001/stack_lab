@@ -24,11 +24,14 @@ fn main() {
         ))
         .manage(application::Session::<adapters::Docker>::default())
         .manage(Terminals::default())
+        .manage(adapters::compose::workspace::Projects::default())
+        .manage(adapters::streams::Streams::default())
         .manage(adapters::https::Proxy::default())
         .manage(adapters::logs::Follow::default())
         .on_page_load(|view, payload| {
             if matches!(payload.event(), tauri::webview::PageLoadEvent::Started) {
                 view.state::<Terminals>().clear();
+                view.state::<adapters::streams::Streams>().clear();
                 view.state::<adapters::https::Proxy>().stop();
                 view.state::<adapters::logs::Follow>().clear();
             }
@@ -36,6 +39,7 @@ fn main() {
         .on_window_event(|win, event| {
             if matches!(event, tauri::WindowEvent::Destroyed) {
                 win.state::<Terminals>().clear();
+                win.state::<adapters::streams::Streams>().clear();
                 win.state::<adapters::https::Proxy>().stop();
                 win.state::<adapters::logs::Follow>().clear();
             }
@@ -51,6 +55,7 @@ fn main() {
         .invoke_handler(boundary::guard(tauri::generate_handler![
             commands::list_containers,
             commands::compose_project,
+            commands::compose_workspace,
             commands::local_https,
             commands::run_workflow,
             commands::inventory_events,
@@ -60,6 +65,9 @@ fn main() {
             commands::open_stacklab_project,
             commands::requests::send_request,
             commands::requests::grpc_call,
+            commands::requests::proto_methods,
+            commands::requests::stream_open,
+            commands::requests::stream_control,
             commands::requests::api_credentials,
             commands::requests::cancel_request,
             commands::workspace::workspace,
@@ -80,6 +88,9 @@ fn main() {
             commands::read_logs,
             commands::requests::request_logs,
             commands::container_tool,
+            commands::container_archive,
+            commands::volume_archive,
+            commands::volume_control,
             commands::terminal::ssh_import,
             commands::terminal::ssh_keys,
             commands::terminal::ssh_identities,

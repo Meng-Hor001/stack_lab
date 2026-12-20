@@ -20,8 +20,16 @@ test("desktop shows resource creation, protected deletion and attached container
   const data = await demoInventory().resourceInventory();
   const runtime = "Local Docker";
   const header = {busy:false,sources:[{engine:"local",server:data.server,label:runtime}]};
-  const show = (page, overrides={}) => renderToStaticMarkup(h(ResourceView,{page,header,
-    inventory:{groups:[{runtime,data:{...data,...overrides}}],failed:[]}}));
+  const { resourceRows } = await vite.ssrLoadModule("/src/domain/resources.ts");
+  const show = (page, overrides={}, open=true) => {
+    const groups=[{runtime,data:{...data,...overrides}}];
+    return renderToStaticMarkup(h(ResourceView,{page,header,inventory:{groups,failed:[]},
+      initialKey:open ? resourceRows(groups,page)[0]?.key : ""}));
+  };
+  for (const page of ["Images","Volumes","Networks"]) {
+    assert.doesNotMatch(show(page,{},false),/res-inspector|data-detail="true"|data-selected="true"/,page);
+    assert.match(show(page),/res-inspector/,page);
+  }
   const images = show("Images");
   for (const text of ["Pull image","Add tag","Run container","Stop","Restart","View logs","Actions for","Delete image","Open container stacklab-qa-api"]) {
     assert.ok(images.includes(text), text);
