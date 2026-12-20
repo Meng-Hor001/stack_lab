@@ -1,3 +1,5 @@
+import { CollectionRunner } from "./CollectionRunner";
+import type { Container } from "../inventory";
 import { readBruno, writeBruno } from "../domain/bruno";
 import { useMemo, useEffect, useRef, useState } from "react";
 import { Icon } from "./Icon";
@@ -10,10 +12,11 @@ import { statusText, statusTone, type HistoryEntry } from "../domain/requests";
 import type { Notice } from "./Toast";
 import type { ApiStore, LibraryAction } from "../state/useApiLibrary";
 
-type Props = {store:ApiStore; open:(request?:Saved,group?:string)=>void; selected?:string; methods:Map<string,Template["method"]>;
+type Props = {rows:Container[]; store:ApiStore; open:(request?:Saved,group?:string)=>void; selected?:string; methods:Map<string,Template["method"]>;
   history:HistoryEntry[]; showHistory:()=>void; added?:string};
-export function ApiLibrary({store,open,selected,methods,history,showHistory,added}:Props) {
+export function ApiLibrary({rows,store,open,selected,methods,history,showHistory,added}:Props) {
   const {lib,edit,ready,env} = store;
+  const [run,setRun] = useState("");
   const [filter,search] = useState("");
   const [collapsed,collapse] = useState<string[]>([]);
   const [renaming,rename] = useState("");
@@ -54,6 +57,8 @@ export function ApiLibrary({store,open,selected,methods,history,showHistory,adde
           <Icon name="chevron" size={12} className={expanded ? "rotate-90" : ""}/>
           <span>{g.name}</span>
         </button>
+        {!g.parent && <button className="plain run-collection" title="Run collection" aria-label={"Run "+g.name} disabled={store.busy}
+          onClick={()=>setRun(g.id)}>▶</button>}
         {!g.parent && <button className="plain" title="New folder" aria-label={"New folder in "+g.name}
           onClick={() => edit({kind:"folder",parent:g.id})}><Icon name="folderPlus" size={14}/></button>}
         <button className="plain" title="New request" aria-label={"New request in "+g.name} disabled={store.busy} onClick={() => void createRequest(g)}><Icon name="plus" size={14}/></button>
@@ -99,6 +104,7 @@ export function ApiLibrary({store,open,selected,methods,history,showHistory,adde
       <button className="icon-btn quiet" title="Import collection" aria-label="Import collection" disabled={!ready} onClick={() => edit({kind:"import"})}><Icon name="importFile" size={16}/></button>
       <button className="icon-btn" title="New collection" aria-label="New collection" disabled={!ready} onClick={() => edit({kind:"collection"})}><Icon name="plus" size={16}/></button>
     </div>
+    {run && <CollectionRunner store={store} rows={rows} root={run} close={()=>setRun("")}/>}
     <div className="library-tree">
       <TemplateReview store={store}/>
       {lib.groups.length > 0 && <label className="search-field"><Icon name="search" size={16}/>
@@ -210,7 +216,9 @@ export function LibraryDialog({store,action:a,notify}:{store:ApiStore;action:Lib
         if (!deleting) {
           const target = group || crypto.randomUUID();
           if (!group) next.groups = [...lib.groups,{id:target,name:collection.trim(),parent:""}];
-          next.requests.push({...a.template,...named,group:target});
+          const request = {...a.template,...named,group:target};
+          if (item) next.requests = lib.requests.map(r => r.id === id ? request : r);
+          else next.requests.push(request);
         }
       } else if (deleting) {
         next.groups = lib.groups.filter(g => g.id !== id && g.parent !== id);
@@ -289,7 +297,7 @@ export function LibraryDialog({store,action:a,notify}:{store:ApiStore;action:Lib
                 <summary>Review saved fields, {a.template.method}, {a.template.params.length} parameters, {a.template.headers.length} headers<Icon name="chevron" size={14}/></summary>
                 <pre className="api-previous" tabIndex={0}>{JSON.stringify(a.template,null,2)}</pre>
               </details>
-              <small>URLs, parameters, headers and bodies are saved as plain text. Keep credentials in Auth. Saved requests exclude Auth values.</small>
+              <small>URLs, parameters, headers and bodies, including response checks, are saved as plain text. Keep credentials in Auth. Saved requests exclude Auth values.</small>
             </>}
             {a.kind === "environment" && <>
               <div className="variable-table">

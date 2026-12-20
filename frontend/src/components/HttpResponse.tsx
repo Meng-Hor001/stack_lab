@@ -1,3 +1,4 @@
+import { emptyChecks, evaluateChecks, type Checks } from "../domain/responseChecks";
 import { jsonSyntax } from "./JsonSyntax";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { findOffsets, statusText, statusTone, type Reply } from "../domain/requests";
@@ -36,7 +37,8 @@ function remark(reply: Reply) {
   return [text?.slice(0,160) ?? statusText(reply.status), "The server returned this HTTP response."];
 }
 
-export function HttpResponse({ prior, result, pending, error, waiting, changed, hint, importSchema }: {
+export function HttpResponse({ checks = emptyChecks, setChecks, prior, result, pending, error, waiting, changed, hint, importSchema }: {
+  checks?:Checks; setChecks?:(next:Checks)=>void;
   prior?:Reply; result?:Reply; pending:boolean; error:string;
   /** Host shown while the request is running. */
   waiting?:string;
@@ -44,6 +46,7 @@ export function HttpResponse({ prior, result, pending, error, waiting, changed, 
   changed?:boolean; hint?:string; importSchema?:(reply:Reply)=>void;
 }) {
   const [tab, select] = useState("Body");
+  const outcomes = useMemo(() => result && !changed ? evaluateChecks(result,checks) : [], [result,changed,checks]);
   const [pretty, format] = useState(true);
   const [copied, report] = useState("");
   const json = useMemo(() => {
@@ -93,10 +96,12 @@ export function HttpResponse({ prior, result, pending, error, waiting, changed, 
         <p className="api-hint" role="status">{waiting ? "Waiting for " + waiting : "Sending request…"}</p></> :
       result ? <>
         <div className="text-tabs api-tabset">
-          {["Body","Headers"].map(t => <button key={t} aria-pressed={t === tab} onClick={() => { select(t); jump(0); }}>
-            {t}{t === "Headers" ? <small>{result.headers.length}</small> : json && <small>JSON</small>}
+          {["Body","Headers","Checks"].map(t => <button key={t} aria-pressed={t === tab} onClick={() => { select(t); jump(0); }}>
+            {t}{t === "Headers" ? <small>{result.headers.length}</small> : t === "Checks" ? outcomes.length > 0 &&
+              <small data-tone={outcomes.every(o => o.passed) ? "mint" : "danger"}>{outcomes.filter(o => o.passed).length}/{outcomes.length}</small>
+              : json && <small>JSON</small>}
           </button>)}
-          <div className="api-tools">
+          <div className="api-tools" hidden={tab === "Checks"}>
             {schema && importSchema && <button className="btn ghost small" onClick={() => importSchema(result)}>Import</button>}
             {tab === "Body" && json && <button className="btn ghost small" onClick={() => format(!pretty)}>{pretty ? "Raw" : "Pretty"}</button>}
             {!binary && text && <button className="icon-btn" aria-label="Find in response" title="Find in response"
@@ -106,6 +111,18 @@ export function HttpResponse({ prior, result, pending, error, waiting, changed, 
             <span className="sr-only" role="status">{copied}</span>
           </div>
         </div>
+        {tab === "Checks" ? <div className="response-checks">
+          <p>Checks run on each response in this tab. Leave unused fields blank. Save the request to keep checks. Expected values are stored in plain text.</p>
+          {(["status","milliseconds","header","pointer","expected"] as const).map((key,i) =>
+            <label className="field" key={key}>{["Expected status","Maximum time (ms)","Required header","JSON pointer","Expected JSON scalar"][i]}
+              <input autoComplete="off" maxLength={512} spellCheck={false} value={checks[key]}
+                placeholder={["200","500","Content-Type","/orders/0/status",'"ready"'][i]}
+                onChange={e => setChecks?.({...checks,[key]:e.target.value})}/>
+            </label>)}
+          <div role="status">{changed ? "Send the edited request to run checks." : outcomes.map(o =>
+            <p key={o.label} data-tone={o.passed ? "mint" : "danger"}>{o.passed ? "Pass" : "Fail"} · {o.label}</p>)}</div>
+          <button className="btn small" onClick={() => setChecks?.(emptyChecks)}>Clear checks</button>
+        </div> : <>
         {finding && !binary && <div className="api-find">
           <input autoFocus type="search" aria-label="Search response" placeholder="Find in response" maxLength={128}
             value={query} onChange={e => { search(e.target.value); jump(0); }}
@@ -122,6 +139,7 @@ export function HttpResponse({ prior, result, pending, error, waiting, changed, 
         {note && <div className="api-notes"><div className="banner banner-amber" role="status"><Icon name="info" size={18}/>
           <div><strong>{note[0]}</strong>{note[1]}</div></div></div>}
         <pre tabIndex={0} title={result.url}>{text && count ? <>{text.slice(0,offset)}<mark ref={highlight}>{text.slice(offset,offset+query.length)}</mark>{text.slice(offset+query.length)}</> : binary ? "Binary response, preview unavailable" : tab === "Body" && pretty && json ? jsonLines(json) : text || "(empty response)"}</pre>
+        </>}
       </> : <p className="api-hint">{hint ?? "Send a request to see the response"}</p>}
   </section>;
 }

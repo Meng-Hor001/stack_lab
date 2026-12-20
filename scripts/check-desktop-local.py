@@ -87,7 +87,7 @@ def main():
                 server.shutdown()
     if result.get("passed") is not True:
         raise SystemExit("Dialog check failed at " + str(result.get("step", "startup")))
-    print("PASS: simulated Tauri container dialogs, focus, cancellation, conflicts, refresh and recreation.")
+    print("PASS: simulated Tauri API checks, collection execution, container dialogs, focus, cancellation, conflicts, refresh and recreation.")
 
 
 if __name__ == "__main__":

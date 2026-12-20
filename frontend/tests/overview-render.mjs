@@ -51,10 +51,8 @@ test("Overview renders demo, empty, refreshing, stale and cleared states", async
     h(Sidebar, {page:"API client"})));
   assert.match(collapsedNav, /data-collapsed="true"/);
   assert.match(collapsedNav, /aria-label="Expand sidebar"/);
-  for (const menu of [nav,collapsedNav]) {
-    assert.match(menu, /<button class="side-link" disabled="" aria-label="API client" title="API client is locked"[^>]*>[^]*?class="side-lock"/);
-    assert.doesNotMatch(menu, /aria-label="API client"[^>]*aria-current/);
-  }
+  assert.match(nav, /<button class="side-link" aria-label="API client" title="API client">/);
+  assert.match(collapsedNav, /aria-label="API client" title="API client" aria-current="page"/);
   const { SshProfile } = await vite.ssrLoadModule("/src/screens/SshProfile.tsx");
   window.localStorage = {getItem:key => key === "stacklab.ssh.v1.dev" ? JSON.stringify([
     {id:"db",name:"Test host",group:"QA",host:"qa-server.example.org",user:"dev",port:"",folder:"/srv/my project"}

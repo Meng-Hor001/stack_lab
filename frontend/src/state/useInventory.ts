@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { desktop, runtimeClient, allContainers, type Action } from "../inventory";
-import { rowKey, type Fleet } from "../domain/runtimes";
+import { acknowledgeEvents, runtimeKey, rowKey, type Fleet } from "../domain/runtimes";
 import { commandError } from "../ipc/errors";
 import type { Page } from "../domain/resources";
 
@@ -79,7 +79,7 @@ export function useInventory(page: Page) {
       const {sources,connected}=live.current;
       try {
         const changes=await Promise.allSettled(sources.map(async source=>{
-          const key=source.engine+"/"+source.server;
+          const key=runtimeKey(source);
           const [cursor,changed]=await runtimeClient(source.engine).inventoryEvents(
             cursors.get(key) ?? Math.floor(Date.now()/1000)-6);
           return {key,cursor,changed};
@@ -88,16 +88,17 @@ export function useInventory(page: Page) {
         let update=!connected || Date.now()>=nextScan;
         for (const result of changes) {
           if (result.status==="fulfilled") {
-            cursors.set(result.value.key,result.value.cursor);
             update ||= result.value.changed;
           } else if (commandError(result.reason).code!=="busy") {
             nextScan=Math.min(nextScan,Date.now()+8000);
           }
         }
-        if (update) {
-          nextScan=Date.now()+30000;
-          await live.current.refresh(live.current.id,true);
-        }
+        // Retry an interrupted read on the next tick, even if the event window has expired.
+        if (update) nextScan=0;
+        const snapshot = update ? await live.current.refresh(live.current.id,true) : null;
+        if (!active) return;
+        if (snapshot) nextScan=Date.now() + (snapshot.failures.length ? 8000 : 30000);
+        acknowledgeEvents(cursors,changes,snapshot);
       } finally {pending=false;}
     }
     function wake(){nextScan=0; void check();}

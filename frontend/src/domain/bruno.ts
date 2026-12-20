@@ -21,7 +21,7 @@ function pairs(value:unknown,query=false) {
   const rows:Pair[] = [], disabled:number[] = [];
   for (const raw of list(value)) {
     const entry=record(raw);
-    if (query && entry.type!=="query") throw Error("Convert Bruno path parameters to URL templates before importing.");
+    if (query && entry.type!==undefined && entry.type!=="query") throw Error("Convert Bruno path parameters to URL templates before importing.");
     if (entry.secret || entry.sensitive) throw Error("Remove secret fields before importing.");
     if (entry.enabled===false) disabled.push(rows.length);
     rows.push([text(entry.name),text(entry.value)]);
@@ -84,8 +84,8 @@ export function readBruno(raw:string) {
 export function writeBruno(lib:Library,id:string) {
   const root=lib.groups.find(g=>g.id===id && !g.parent);
   if (!root) throw Error("Select a collection.");
-  function fields(rows:Pair[],disabled?:number[],query=false) {
-    return rows.map(([name,value],i)=>({uid:uid(),name,value,enabled:!disabled?.includes(i),...(query?{type:"query"}:{})}));
+  function fields(rows:Pair[],disabled?:number[]) {
+    return rows.map(([name,value],i)=>({uid:uid(),name,value,enabled:!disabled?.includes(i)}));
   }
   function requests(group:string) {
     return lib.requests.filter(r=>r.group===group).map((r,i)=>{
@@ -93,7 +93,7 @@ export function writeBruno(lib:Library,id:string) {
       if (!r.url) throw Error("Add a URL to each request before exporting.");
       const mode=({none:"none",raw:"text",json:"json",form:"formUrlEncoded"} as const)[r.format];
       const body=mode==="none"?{mode}:{mode,[mode]:mode==="formUrlEncoded"?fields(r.form??[],r.disabledForm):r.body};
-      const params=fields(r.params,r.disabledParams,true);
+      const params=fields(r.params,r.disabledParams);
       if (params.length && r.url.includes("?")) throw Error("Move URL query values into Params before exporting to Bruno.");
       const query=params.filter(p=>p.enabled).map(p=>encodeURIComponent(p.name)+"="+encodeURIComponent(p.value)).join("&");
       return {uid:uid(),type:"http-request",name:r.name,seq:i+1,request:{

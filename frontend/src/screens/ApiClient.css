@@ -309,3 +309,17 @@ button.schema-row:hover { background: var(--color-raised); }
 }
 .api-client[data-library=false] .api-library { display: none; }
 .api-client[data-library=false] .api-toggle { display: inline-flex; }
+
+.response-checks { display: grid; gap: 12px; padding: 16px; overflow: auto; }
+.response-checks .field { min-width: 0; }
+.response-checks button { justify-self: start; }
+.response-checks [data-tone], .api-tabset small[data-tone] { color: var(--tone); }
+.run-picker { display: grid; gap: 10px; min-width: 0; border: none; padding: 0; overflow-wrap: anywhere; }
+.run-picker .mono { color: var(--color-soft); font-size: 12px; }
+.api-client .sheet [data-tone] { color: var(--tone); }
+.library-row > button.run-collection { display: inline-flex; color: var(--color-mint); }
+.live-protocol { flex: 1; min-height: 0; overflow: auto; padding: 24px; }
+.live-protocol form, .live-protocol fieldset { display: grid; gap: 16px; min-width: 0; max-width: 700px; padding: 0; border: 0; }
+.live-protocol button { justify-self: start; margin-right: 8px; }
+.live-protocol pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.live-protocol [role=alert] { color: var(--color-danger); }

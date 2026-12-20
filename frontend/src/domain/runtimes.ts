@@ -44,3 +44,20 @@ export async function collect(
   if (!fleet.sources.length) throw Error(problems.join("\n"));
   return fleet;
 }
+
+export function runtimeKey(source: Pick<Runtime,"engine"|"server">) {
+  return source.engine + "/" + source.server;
+}
+
+// Acknowledge an event only when the refreshed inventory includes its runtime.
+// Undefined means the read was interrupted. Null means no read was needed.
+export function acknowledgeEvents(cursors: Map<string,number>,
+  changes: PromiseSettledResult<{key:string;cursor:number}>[], snapshot: Fleet | null | undefined) {
+  if (snapshot === undefined) return;
+  const refreshed = snapshot && new Set(snapshot.sources.map(runtimeKey));
+  for (const result of changes) {
+    if (result.status === "fulfilled" && (!refreshed || refreshed.has(result.value.key))) {
+      cursors.set(result.value.key,result.value.cursor);
+    }
+  }
+}

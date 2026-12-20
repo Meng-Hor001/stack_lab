@@ -1,0 +1,87 @@
+import { destination, resolveRequest, reviewTemplate, type Environment, type Saved } from "./apiLibrary.ts";
+import { evaluateChecks, emptyChecks, readPointer } from "./responseChecks.ts";
+import { fillPath, originOf, pathNames, pathValue, type Draft, type Reply } from "./requests.ts";
+import { publishedServices, targetKey } from "./serviceLink.ts";
+
+export type Step = { request:Saved; values:Record<string,string> };
+export type Outcome = {
+  step:number; method:Draft["method"]; status?:number; ms?:number;
+  checks:ReturnType<typeof evaluateChecks>; result:"Passed"|"Failed"|"Cancelled"|"Invalid path"|"Request error";
+};
+type Services = ReturnType<typeof publishedServices>;
+
+function build(step:Step, env:Environment|undefined, services:Services, prior?:{origin:string;reply?:Reply}) {
+  const r = step.request;
+  reviewTemplate(r);
+  const values = Object.create(null) as Record<string,string>;
+  const names = pathNames(r.url);
+  const chained = names.some(name => Object.hasOwn(step.values,name) && step.values[name].startsWith("@/"));
+  for (const name of names) {
+    let value = Object.hasOwn(step.values,name) ? step.values[name] : "";
+    if (value?.startsWith("@/")) {
+      if (!prior) throw Error("Choose an earlier request for chained values.");
+      if (prior.reply) {
+        const data = readPointer(prior.reply,value.slice(1));
+        if (typeof data !== "string" && !(typeof data === "number" && Number.isSafeInteger(data))) throw Error();
+        value = String(data);
+      } else value = "preview";
+    }
+    if (!value || !pathValue(value)) throw Error("Enter a safe value for " + name + ".");
+    values[name] = value;
+  }
+  const url = fillPath(r.url,values);
+  const draft = resolveRequest({...r,url,id:crypto.randomUUID(),auth:null},env);
+  const origin = originOf(draft.url);
+  reviewTemplate(draft);
+  if (names.length && origin !== destination(fillPath(r.url,
+    Object.fromEntries(names.map(n=>[n,"fixed"]))),env))
+    throw Error("Path values cannot set the destination.");
+  if (chained && prior?.origin !== origin) throw Error("Chaining requires the same origin.");
+  if (r.target) {
+    const service = services.find(s => s.key === targetKey(r.target!) && s.origin === origin);
+    if (!service || (!service.generation && r.target.server !== "demo")) throw Error("Refresh the linked service.");
+    if (service.generation) draft.link = {...r.target,generation:service.generation};
+  }
+  return draft;
+}
+
+export function planRun(steps:Step[], env:Environment|undefined, services:Services) {
+  if (!steps.length || steps.length > 50) throw Error("Select 1–50 requests.");
+  let previous:string|undefined;
+  return steps.map(step => {
+    const priorOrigin = previous;
+    const draft = build(step,env,services,priorOrigin ? {origin:priorOrigin} : undefined);
+    const origin = originOf(draft.url);
+    previous = origin;
+    return {step,origin,draft,resolve:(reply?:Reply) => {
+      const next = build(step,env,services,reply && priorOrigin ? {origin:priorOrigin,reply} : undefined);
+      if (originOf(next.url) !== origin) throw Error("Destination changed.");
+      return next;
+    }};
+  });
+}
+
+export async function executeRun(plan:ReturnType<typeof planRun>, send:(d:Draft)=>Promise<Reply>,
+  signal:AbortSignal, progress:(o:Outcome)=>void) {
+  let prior:Reply|undefined;
+  for (const [i,item] of plan.entries()) {
+    if (signal.aborted) return;
+    const row:Outcome = {step:i+1,method:item.draft.method,checks:[],result:"Invalid path"};
+    try {
+      const draft = item.resolve(prior);
+      row.result = "Request error";
+      prior = await send(draft);
+      if (signal.aborted) row.result = "Cancelled";
+      else {
+        row.status = prior.status;
+        row.ms = prior.ms;
+        const checks = item.step.request.checks ?? emptyChecks;
+        row.checks = evaluateChecks(prior,checks);
+        if (!checks.status) row.checks.unshift({label:"HTTP 2xx",passed:prior.status >= 200 && prior.status < 300});
+        row.result = row.checks.every(c => c.passed) ? "Passed" : "Failed";
+      }
+    } catch { if (signal.aborted) row.result = "Cancelled"; }
+    progress(row);
+    if (row.result !== "Passed") return;
+  }
+}

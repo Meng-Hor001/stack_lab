@@ -182,10 +182,6 @@ label:hover > .sl-check:enabled {
   font: 500 14px/20px var(--font-sans);
 }
 .side-link svg { color: var(--color-muted); }
-.side-link:disabled { cursor: not-allowed; opacity: 1; color: var(--color-muted); }
-.side-link .side-lock { color: var(--color-soft); }
-.stack-nav[data-collapsed=true] .side-link:disabled { position: relative; }
-.stack-nav[data-collapsed=true] .side-lock { position: absolute; bottom: 1px; right: 3px; background: var(--color-surface); border-radius: 3px; }
 .side-link:enabled:hover { background: var(--color-raised); }
 .side-link:enabled:hover svg { color: inherit; }
 .side-label { flex: 1; min-width: 0; }

@@ -258,3 +258,30 @@ fn orders_service() -> crate::domain::Result<()> {
     }
     Ok(())
 }
+
+#[tauri::command]
+pub async fn grpc_call(
+    app: AppHandle,
+    address: String,
+    method: String,
+    plaintext: bool,
+    message: String,
+) -> Reply<String> {
+    super::work(move || {
+        crate::adapters::grpc::validate(&address, &method, plaintext)?;
+        let action = if method.is_empty() {
+            "List services"
+        } else {
+            &method
+        };
+        if !super::confirm(
+            &app,
+            "Review gRPC destination",
+            format!("{action} on {address}?"),
+        ) {
+            return Err(crate::domain::CANCELLED.into());
+        }
+        crate::adapters::grpc::call(address, method, plaintext, message)
+    })
+    .await
+}

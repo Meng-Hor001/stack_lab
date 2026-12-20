@@ -3,6 +3,7 @@ mod compose;
 mod controls;
 mod create;
 pub mod engine;
+pub mod grpc;
 pub mod host;
 pub mod https;
 pub mod keychain;

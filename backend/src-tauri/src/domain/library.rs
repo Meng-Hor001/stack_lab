@@ -69,6 +69,29 @@ pub fn validate_storage(document: &str) -> Result<()> {
         }
     }
     for req in data["requests"].as_array().into_iter().flatten() {
+        if let Some(checks) = req.get("checks") {
+            let fields = checks.as_object().ok_or(INVALID)?;
+            if fields.len() != 5
+                || ["status", "milliseconds", "header", "pointer", "expected"]
+                    .iter()
+                    .any(|key| {
+                        checks[key]
+                            .as_str()
+                            .is_none_or(|s| s.encode_utf16().count() > 512)
+                    })
+            {
+                return Err(INVALID.into());
+            }
+            if checks["expected"] != ""
+                && checks["pointer"]
+                    .as_str()
+                    .ok_or(INVALID)?
+                    .split('/')
+                    .any(sensitive)
+            {
+                return Err(SECRET.into());
+            }
+        }
         let url = req["url"].as_str().ok_or(INVALID)?;
         let authority = url
             .trim()
@@ -124,4 +147,16 @@ fn library_rejects_plaintext_credentials_without_echoing_them() {
         r#"{"requests":[{"url":"{{base}}/orders/1","body":"{\"password\":\"{{pass}}\"}"}]}"#,
     )
     .unwrap();
+}
+
+#[test]
+fn persisted_checks_accept_plain_scalars_and_reject_credential_paths() {
+    let mut data = serde_json::json!({"requests":[{"url":"https://example.test",
+        "checks":{"status":"200","milliseconds":"500","header":"Content-Type",
+                  "pointer":"/items/0/name","expected":"\"ready\""}}]});
+    validate_storage(&data.to_string()).unwrap();
+    data["requests"][0]["checks"]["pointer"] = "/user/access_token".into();
+    assert!(validate_storage(&data.to_string()).is_err());
+    data["requests"][0]["checks"]["pointer"] = 42.into();
+    assert!(validate_storage(&data.to_string()).is_err());
 }

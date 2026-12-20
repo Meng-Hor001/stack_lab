@@ -3,7 +3,7 @@
 StackLab is a desktop application for managing local containers. It uses Rust,
 Tauri and React. The working tree opens Containers on the selected runtime. Multi-runtime inventory is optional on Linux.
 
-See [local tools and limitations](docs/local-tools.md) for Compose, HTTPS, workflows and diagnostics. See the [1.0.0 release notes](docs/releases/v1.0.0.md) for installation and platform limitations.
+See [local tools and limitations](docs/local-tools.md) for Compose, HTTPS, workflows and diagnostics. See the [published 1.0.0 release notes](docs/releases/v1.0.0.md) for installation and platform limitations.
 
 ## Install or remove StackLab
 
@@ -25,7 +25,7 @@ containers. Removing the desktop app leaves workspace data and independent engin
 
 ## Navigation
 
-**API client** is locked in the Docker build. The lock remains visible when the sidebar is collapsed.
+Open **Tools → API client** for standalone HTTP requests, collections and environments. After sending, use **Response → Checks** to verify status, maximum duration, required headers and JSON values. Save the request to retain the checks.
 
 Open **Containers** for the full list. Compose projects are grouped in it; choose **Compose** in the status menu to show only those.
 Press Ctrl+K to find containers. Use the refresh icon on the inventory page for a new snapshot.
@@ -152,7 +152,7 @@ forced removal from these pages.
 When multiple runtimes are connected, filter **Containers** by runtime. In a running container’s details, select a published local TCP port to test that container in the request dock.
 
 <details>
-<summary>Standalone API client reference (locked in this build)</summary>
+<summary>Standalone API client reference</summary>
 
 ### API client
 
@@ -172,7 +172,9 @@ In a narrow window, use the panel button in the heading to show or hide the libr
 
 Put a path value in braces, such as `/orders/{order_id}`, to fill it in under **Params**. Send stays off until every path value is set. Values are not saved.
 
-**gRPC** and **OAuth 2.0** are previews. They run in the demo with simulated servers; the desktop app does not send gRPC calls or request tokens yet.
+**OAuth 2.0** supports client credentials with client_secret_basic on desktop. Enter the token endpoint and API URL over HTTPS or loopback. A successful response opens an HTTP tab with a session bearer token. Request another token after expiry. PKCE is demo-only.
+
+**gRPC** requires grpcurl on PATH and server reflection. Enter host:port, list services, then invoke package.Service/Method with a JSON object. TLS is the default. Plaintext works only on loopback. Calls have a 25-second deadline. Demo mode simulates both protocols.
 
 - Click **+** beside **Collections** to create a collection. Use the folder button on a collection to add a folder. Click **+** on either row to create a GET request. Name it inline or press F2 to rename it later.
 - Click **Save** or press Ctrl+S (⌘S on Mac) to update a request. A new scratch tab asks for a name and location on first save. Use Ctrl+Shift+S (⌘Shift+S on Mac) to save a copy. Open the **…** menu to rename, move or delete a request.
@@ -225,6 +227,16 @@ including unsaved requests. It records the origin, method, start time, status,
 elapsed time and optional container ID. It excludes URL paths, query values,
 headers, logs and bodies. Turn off recording to stop new entries or use
 **Clear** to remove existing entries. A workspace backup may contain history.
+
+### Collection testing
+
+1. Send a request and open **Response → Checks**. Set any combination of status, maximum milliseconds, required header and JSON scalar. For example, use pointer `/orders/0/status` and expected value `"ready"`. Leave the pointer blank to check the root scalar. Save the request to retain checks. Expected values are plain text. Keep secrets out of them.
+2. Open **▶** beside a collection. Select up to 50 saved requests in the order to execute them. Review the environment, destinations and methods. Session authentication and unsaved edits are excluded.
+3. For a path placeholder such as `{order_id}`, enter a literal or use `@/id` to read the preceding response's JSON field. Chaining requires the same origin, complete JSON and a safe single path segment. Run order and path inputs are temporary.
+4. Choose **Run selected** or **Run including writes**. A missing status expectation defaults to 2xx. A failed check or transport error stops the run. Stop cannot undo writes.
+5. Use **Export JSON report** before changing the selection or closing the dialog. Reports contain step numbers, methods, outcomes and timings. They omit request names, URLs, headers, payloads and captured values.
+
+StackLab JSON preserves saved checks. Bruno and Postman exports omit them.
 
 ### Authentication
 

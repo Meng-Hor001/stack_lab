@@ -21,7 +21,7 @@ export const { windowAction, isMaximized, resizeWindow } = desktopClient(bridge,
 const live = desktopClient(demo ? undefined : bridge, engine, dockerDesktop);
 const preview = demo ? demoInventory() : undefined;
 export const { inventory, resourceInventory, create, change, configure } = preview ?? live;
-export const { localHttps, sshImport, sshKeys, sshIdentities, apiLibrary, exportCollection, aboutSystem, openProject, checkUpdate, hostMetrics, apiCredentials, requestHistory, requestLogs, sendRequest, cancelRequest, recentLogs, health, containerStats, installRuntime, workspace } = live;
+export const { localHttps, sshImport, sshKeys, sshIdentities, apiLibrary, exportCollection, aboutSystem, openProject, checkUpdate, hostMetrics, apiCredentials, requestHistory, requestLogs, grpcCall, sendRequest, cancelRequest, recentLogs, health, containerStats, installRuntime, workspace } = live;
 export const { inspectEngine, manageStacklab } = demo ? demoEngine() : live;
 
 export function resetDemo() {

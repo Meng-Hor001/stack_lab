@@ -1,5 +1,14 @@
 # StackLab changes
 
+## 1.2.0
+
+- Add desktop OAuth client credentials and reflection-based gRPC via grpcurl.
+
+- Retry interrupted Docker inventory reads and recover partial runtime inventories sooner.
+- Enable the standalone API client, workspace collections and environments. Protect unsaved requests when navigating away.
+- Save status, time, header and JSON assertions with requests. Run collections sequentially with same-origin JSON chaining and export reports.
+- Fix Bruno v1 query parameter interchange. Extend desktop CI to cover loopback requests, cancellation and redirects on Windows and macOS.
+
 ## 1.0.0
 
 - Inventory defaults to the chosen engine. Linux users can opt into scanning multiple local runtimes.

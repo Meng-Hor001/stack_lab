@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { collect, rowKey } from "../src/domain/runtimes.ts";
+import { acknowledgeEvents, collect, rowKey } from "../src/domain/runtimes.ts";
 import { engines, engineSession } from "../src/state/engine.ts";
 import { desktopClient } from "../src/ipc/client.ts";
 
@@ -112,4 +112,15 @@ test("default collection cannot fall back from a missing selected runtime",async
   const api=await import("../src/inventory.ts?pinned");
   await assert.rejects(api.allContainers(),/offline/);
   assert.deepEqual(calls,["rootless"]);
+});
+
+test("interrupted and partial inventory reads preserve unprocessed Docker events", async () => {
+  const cursors = new Map([["local/a",1],["native/b",2]]);
+  const events = await Promise.allSettled([{key:"local/a",cursor:3},{key:"native/b",cursor:4}]);
+  acknowledgeEvents(cursors,events,undefined);
+  assert.deepEqual([...cursors.values()],[1,2]);
+  acknowledgeEvents(cursors,events,{sources:[{engine:"local",server:"a"}],failures:["native"]});
+  assert.deepEqual([...cursors.values()],[3,2]);
+  acknowledgeEvents(cursors,events,null);
+  assert.deepEqual([...cursors.values()],[3,4]);
 });

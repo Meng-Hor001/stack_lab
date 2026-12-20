@@ -1,3 +1,4 @@
+import { ClientGrant, LiveGrpc } from "../components/LiveProtocols";
 import { useEffect, useRef, useState } from "react";
 import "./ApiClient.css";
 import { ApiLibrary, LibraryDialog } from "../components/ApiLibrary";
@@ -151,23 +152,26 @@ function Bench(props: Props) {
       <Icon name="split" size={16} className={stacked ? "rotate-90" : ""}/>
     </button>
   </header>;
-  return <div className="contents">
-    <main className="api-client" data-library={library}>
+  return <main className="api-client screen" data-library={library}>
       {(view === "HTTP" || view === "gRPC") && toolbar}
       {view === "OpenAPI" && <OpenApiImport address={service ? service.origin + "/openapi.json" : ""} source={source.service ? source.service + ", " + props.header.server : props.header.server || "Local schema"}
         reply={source.reply} busy={store.busy || !store.ready} fetchSchema={fetchSchema} importSchema={importSchema} close={() => show("HTTP")}
         open={id => { const request = store.lib.requests.find(r => r.id === id); if (request) add(request,request.group); show("HTTP"); }}/>}
-      {view === "OAuth" && <OAuthPage state={oauth} update={setOAuth} back={show} apply={(to,token) => {
+      {view === "OAuth" && desktop && <ClientGrant back={()=>show("HTTP")} apply={(url,token)=>{
+        add(undefined,undefined,{method:"GET",url,oauth:"Session token",token});
+        show("HTTP");
+      }}/>}
+      {view === "OAuth" && !desktop && <OAuthPage state={oauth} update={setOAuth} back={show} apply={(to,token) => {
         bind({to,reference:token.reference});
         if (to === "HTTP") add(undefined,undefined,{method:"GET",url:secureOrigin + "/orders/1",name:"Get order",oauth:token.reference});
         show(to);
       }}/>}
-      {rpcOpened && <div className="api-view" hidden={view !== "gRPC"}><GrpcClient stacked={stacked} reference={applied?.to === "gRPC" ? applied.reference : undefined}
-        openAuth={() => show("OAuth")} clearAuth={() => bind(undefined)}/></div>}
+      {rpcOpened && <div className="api-view" hidden={view !== "gRPC"}>{desktop ? <LiveGrpc/> : <GrpcClient stacked={stacked} reference={applied?.to === "gRPC" ? applied.reference : undefined}
+        openAuth={() => show("OAuth")} clearAuth={() => bind(undefined)}/>}</div>}
       <div className="api-view" hidden={view !== "HTTP"}>
       {store.error && !store.action && <div className="banner banner-danger" role="alert"><Icon name="info" size={16}/>{store.error}</div>}
       <div ref={bench} className="api-workbench">
-        <ApiLibrary store={store} open={add} methods={new Map(requests.map(t => [t.savedId ?? "",t.method]))}
+        <ApiLibrary rows={props.rows} store={store} open={add} methods={new Map(requests.map(t => [t.savedId ?? "",t.method]))}
           selected={requests.find(r => r.id === active)?.savedId} history={history} showHistory={() => dialog.current?.showModal()} added={added}/>
         <div className="api-workarea">
       <div className="api-strip">
@@ -238,6 +242,5 @@ function Bench(props: Props) {
       <ConfirmDialog open={clearing} danger title="Clear request history?" confirm="Clear history"
         description="Delete all recorded requests in this workspace. Saved requests and open tabs will stay intact."
         onClose={() => askClear(false)} onConfirm={() => { askClear(false); apply({kind:"clear"}); props.onResult?.(null); }}/>
-    </main>
-  </div>;
+  </main>;
 }

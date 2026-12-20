@@ -411,7 +411,12 @@ mod transport_tests {
         let mut stream = receive(&listener);
         cancel.store(true, Ordering::Release);
         assert_eq!(client.join().unwrap().err().as_deref(), Some(CANCELLED));
-        assert_eq!(stream.read(&mut [0]).unwrap(), 0);
+        // Windows may report a reset instead of EOF when curl is terminated.
+        match stream.read(&mut [0]) {
+            Ok(0) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::ConnectionReset => {}
+            other => panic!("expected the cancelled socket to close, got {other:?}"),
+        }
         assert_no_connection(&listener);
     }
 }

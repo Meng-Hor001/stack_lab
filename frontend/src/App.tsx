@@ -2,6 +2,7 @@ import { NavigationContext, Sidebar } from "./components/Sidebar";
 import { PageBanner } from "./components/Banner";
 import { ConfirmDialog } from "./components/ConfirmDialog";
 import { Toast, type Notice } from "./components/Toast";
+import { lazy, Suspense } from "react";
 import { Overview } from "./screens/Overview";
 import { Settings } from "./screens/Settings";
 import { EnginePicker } from "./screens/EnginePicker";
@@ -21,12 +22,14 @@ import { Containers } from "./screens/Containers";
 import { EngineCenter } from "./screens/EngineCenter";
 
 
+const ApiClient = lazy(async () => ({default:(await import("./screens/ApiClient")).ApiClient}));
+
 export function App() {
   const [page, setPage] = useState<Page>(() =>
     desktop && engine === "native" && window.sessionStorage.getItem("stacklab.setup") === "native"
       ? "Engine Center" : "Containers"
   );
-  const { current } = useWorkspaces();
+  const { current, beforeLeave } = useWorkspaces();
   const [sidebarPreference, setSidebarPreference] = useState<boolean | undefined>(() => {
     try {
       const mode = window.localStorage?.getItem("stacklab.sidebar");
@@ -58,7 +61,7 @@ export function App() {
   const [toast, notify] = useState<Notice | null>(null);
   useEffect(() => { if (!state.stale) setReconnecting(true); }, [state.stale]);
   async function navigate(next: Page) {
-    if (next === "API client") return false;
+    if (page === "API client" && next !== page && beforeLeave?.current && !await beforeLeave.current()) return false;
     if (desktop && page === "Engine Center" && next !== page && !["Containers","Overview"].includes(next)) void state.refresh();
     if (desktop && page === "Containers" && next === page && !state.busy) void state.refresh();
     state.toggle(false);
@@ -113,6 +116,8 @@ export function App() {
         {demo && <PageBanner tone="mint" title="Demo data. Changes are isolated from Live" action={<button className="btn small" aria-label="Reset demo" disabled={state.busy} onClick={() => askReset(true)}>Reset demo</button>}/>}
         {state.stale && page !== "Engine Center" && <PageBanner title={"Stale snapshot from " + state.time + ". Container actions are disabled"} action={<button className="btn small" disabled={state.busy} onClick={() => void state.refresh()}>
           {state.busy ? "Reconnecting…" : "Reconnect"}</button>}/>}
+        {page === "API client" && <Suspense fallback={<p role="status">Opening API client…</p>}><ApiClient header={header} rows={state.stale ? [] : state.rows}
+          selected="" refresh={() => state.refresh()} navigate={navigate} notify={notify}/></Suspense>}
         {page === "Overview" && <Overview rows={state.rows} snapshotServer={state.snapshotServer} time={state.time} error={state.error}
           header={header} navigate={navigate} inventory={inventory} metrics={metrics} history={history} latest={entries[0]}
           inspect={id => { void navigate("Containers"); state.filter(""); state.search(""); state.select(id); }}

@@ -120,6 +120,8 @@ pub async fn export_collection(app: tauri::AppHandle, document: String) -> Reply
             "environment.postman_environment.json"
         } else if json["checks"].is_array() && json["container"].is_string() {
             "stacklab-workflow.json"
+        } else if json["format"] == "stacklab-run-v1" {
+            "stacklab-run.json"
         } else if json["format"] == "stacklab-diagnostics-v1" {
             "stacklab-diagnostics.json"
         } else if json["version"] == "1" && json["items"].is_array() {

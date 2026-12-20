@@ -1,3 +1,4 @@
+import { emptyChecks, type Checks } from "./responseChecks.ts";
 import type { Operation } from "./openapi.ts";
 import type { Target } from "./serviceLink.ts";
 import { methods, originOf, prepare, type Draft, type Pair } from "./requests.ts";
@@ -6,6 +7,7 @@ export type Named = { id:string; name:string };
 export type Group = Named & { parent:string; description?:string };
 export type Switches = { disabledParams?:number[]; disabledHeaders?:number[] };
 export type Template = Omit<Draft,"id"|"link"|"auth"|"format"> & Switches & {
+  checks?:Checks;
   target?:Target;
   format:Draft["format"] | "form"; form?:Pair[]; disabledForm?:number[];
 };
@@ -59,6 +61,12 @@ export function validate(lib:Library) {
     named(r,"request/"+r.group);
     check(methods.includes(r.method) && typeof r.url === "string" && typeof r.body === "string" &&
       ["json","none","raw","form"].includes(r.format) && !("auth" in r));
+    if (r.checks !== undefined) {
+      const c = r.checks;
+      check(c && Object.keys(c).length === Object.keys(emptyChecks).length &&
+        (Object.keys(emptyChecks) as (keyof Checks)[]).every(k => typeof c[k] === "string" && c[k].length <= 512),
+        "Invalid saved response checks.");
+    }
     if (r.target !== undefined) {
       const t = r.target;
       check(t && ["local","native","stacklab","rootless","podman"].includes(t.engine) &&
@@ -100,6 +108,9 @@ export function reviewTemplate(request:Template) {
       "Remove credential values before saving or exporting. Use Auth for secrets.");
   }
   check(!/^[a-z]+:\/\/[^/?#]*@/i.test(request.url.trim()),"Remove credentials from the URL.");
+  if (request.checks?.expected) {
+    for (const key of request.checks.pointer.split("/")) field(key, request.checks.expected);
+  }
   const query = request.url.split("#")[0].split("?").slice(1).join("?");
   new URLSearchParams(query).forEach((value,key)=>field(key,value));
   for (const [key,value] of [...request.params,...request.headers,...(request.form ?? [])]) field(key,value);
@@ -141,8 +152,8 @@ export function importData(data:string): Pick<Library,"groups"|"requests"> {
   const ids = new Map(groups.map(g => [g.id,crypto.randomUUID()]));
   return {
     groups:groups.map(g => ({name:g.name,id:ids.get(g.id)!,parent:ids.get(g.parent) ?? "",...(g.description ? {description:g.description} : {})})),
-    requests:requests.map(({name,group,url,method,params,headers,format,body,disabledParams,disabledHeaders,form,disabledForm}) =>
-      ({id:crypto.randomUUID(),name,group:ids.get(group)!,url,method,params,headers,format,body,disabledParams,disabledHeaders,form,disabledForm})),
+    requests:requests.map(({checks,name,group,url,method,params,headers,format,body,disabledParams,disabledHeaders,form,disabledForm}) =>
+      ({checks,id:crypto.randomUUID(),name,group:ids.get(group)!,url,method,params,headers,format,body,disabledParams,disabledHeaders,form,disabledForm})),
   };
 }
 
@@ -175,7 +186,7 @@ export function templateOf(d:Template):Template {
   const params = clean(d.params,d.disabledParams);
   const headers = clean(d.headers,d.disabledHeaders);
   const form = d.format === "form" ? clean(d.form ?? [],d.disabledForm) : undefined;
-  return {target:d.target,method:d.method,url:d.url,format:d.format,body:d.format === "none" || form ? "" : d.body,
+  return {checks:d.checks && Object.values(d.checks).some(Boolean) ? d.checks : undefined,target:d.target,method:d.method,url:d.url,format:d.format,body:d.format === "none" || form ? "" : d.body,
     form:form?.rows,disabledForm:form?.disabled,
     params:params.rows,headers:headers.rows,disabledParams:params.disabled,disabledHeaders:headers.disabled};
 }

@@ -1,3 +1,4 @@
+import { emptyChecks } from "../domain/responseChecks";
 import { useEffect, useRef, useState } from "react";
 import { simulateHttp, fixtureService } from "../demo/requests";
 import { destination, included, interpolate, resolveRequest, templateOf, type Saved, type Template } from "../domain/apiLibrary";
@@ -25,7 +26,7 @@ import { StoredAuth } from "./StoredAuth";
 
 const tabs = ["Params", "Headers", "Auth", "Body"] as const;
 /** Starting point for a tab that is not a saved request. `oauth` names an applied credential. */
-export type Seed = OperationDraft & {target?:Target; generation?:string; name?:string; oauth?:string};
+export type Seed = OperationDraft & {target?:Target; generation?:string; name?:string; oauth?:string; token?:{secret:string;until:number}};
 type Props = {
   refresh: () => Promise<unknown>;
   onResult?: (entry: Activity | null) => void;
@@ -56,7 +57,7 @@ export function RequestEditor({ refresh, seed, header, rows, selected, initialPo
   const [disabledParams,disableParams] = useState<number[]>(saved?.disabledParams ?? []);
   const [disabledHeaders,disableHeaders] = useState<number[]>(saved?.disabledHeaders ?? []);
   const [credential,setCredential] = useState("");
-  const [auth, setAuth] = useState<Auth | null>(() => seed?.oauth ? {kind:"bearer",name:"",secret:"demo",origin:originOf(seed.url)} : null);
+  const [auth, setAuth] = useState<Auth | null>(() => seed?.oauth ? {kind:"bearer",name:"",secret:seed.token?.secret ?? "demo",origin:originOf(seed.url)} : null);
   const [reference,bind] = useState(seed?.oauth ?? "");
   const [cleared,markCleared] = useState(false);
   const [values,setValues] = useState<Record<string,string>>({});
@@ -69,6 +70,7 @@ export function RequestEditor({ refresh, seed, header, rows, selected, initialPo
   const [identify,setIdentify] = useState(false);
   const [evidence,showLogs] = useState<Evidence>();
   const [prior, remember] = useState<Reply>();
+  const [checks,setChecks] = useState(saved?.checks ?? emptyChecks);
   const [result, respond] = useState<Reply>();
   const [error, fail] = useState("");
   const [pending, wait] = useState(false);
@@ -100,8 +102,8 @@ export function RequestEditor({ refresh, seed, header, rows, selected, initialPo
   const names = pathNames(url);
   const missing = names.filter(name => !pathValue(values[name]));
   const address = fillPath(url,values);
-  const fingerprint = JSON.stringify([method,address,params,headers,body,format]);
-  const template = templateOf({target,method,url,params,headers,format,body,disabledParams,disabledHeaders,form,disabledForm});
+  const fingerprint = JSON.stringify([method,address,params,headers,body,format,disabledParams,disabledHeaders,form,disabledForm,store.env?.id]);
+  const template = templateOf({checks,target,method,url,params,headers,format,body,disabledParams,disabledHeaders,form,disabledForm});
   const initialTemplate = useRef(template);
   const dirty = JSON.stringify(template) !== JSON.stringify(saved ? templateOf(saved) : initialTemplate.current);
   const activeHeaders = included(headers,disabledHeaders);
@@ -155,6 +157,7 @@ export function RequestEditor({ refresh, seed, header, rows, selected, initialPo
     respond(undefined);
     wait(true);
     try {
+      if (reference && seed?.token && Date.now() >= seed.token.until) throw Error("OAuth token expired. Request another token.");
       const draft = resolveRequest({id,auth,...template,url:address},store.env);
       if (target && identify) {
         if (draft.headers.some(([k])=>k.toLowerCase()==="x-request-id"))
@@ -329,7 +332,7 @@ export function RequestEditor({ refresh, seed, header, rows, selected, initialPo
         </fieldset>
       </section>
     } response={
-      <RequestLogs evidence={result && !pending && !error ? evidence : undefined}><HttpResponse prior={prior} result={result} pending={pending} error={error} waiting={host}
+      <RequestLogs evidence={result && !pending && !error ? evidence : undefined}><HttpResponse checks={checks} setChecks={setChecks} prior={prior} result={result} pending={pending} error={error} waiting={host}
         changed={!!result && sent !== fingerprint} hint={reference ? "Send the request to test the applied credential" : undefined}
         importSchema={reply => importSchema(reply,service?.name)}/></RequestLogs>
     }/>

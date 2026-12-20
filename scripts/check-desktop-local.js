@@ -43,6 +43,25 @@ window.addEventListener("load", async () => {
   const report = passed => fetch("/RESULT_TOKEN", {method:"POST",body:JSON.stringify({passed,step})});
   try {
     await wait(step, () => window.__TAURI__ && document.querySelector('[aria-label="Reset demo"]'));
+    await click('.side-link[aria-label="API client"]');
+    await find('.api-client [aria-label="New request"]');
+    await wait("demo health request", () => document.querySelector('.api-editor:not([hidden]) [aria-label="Request URL"]')?.value.endsWith("/health"));
+    await click('.api-address button', 'Send');
+    await click('.api-response button', 'Checks');
+    const status = await find('.response-checks input');
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(status, "200");
+    status.dispatchEvent(new Event("input", {bubbles:true}));
+    await find('.response-checks p', 'Pass · Status 200');
+    await click('.api-address button', 'Save');
+    await submit("Save");
+    if (document.querySelector('.api-client[data-library=false]')) await click('[aria-label="Toggle API library"]');
+    await click('[aria-label="Run Orders"]');
+    await click('.run-picker label', 'GET Health check');
+    await click('dialog[open] button', 'Run selected');
+    await find('dialog[open] button', 'Export JSON report');
+    await wait("collection passed", () => dialog().textContent.includes("Passed 200"));
+    await submit("Close");
+    await click('.side-link[aria-label="Containers"]');
     await click('.inventory-row b[title="stacklab-qa-api"]');
     const rename = await menu("Rename");
     await wait("rename focus", () => document.activeElement.name === "newName");

@@ -59,6 +59,7 @@ fn main() {
             commands::about_system,
             commands::open_stacklab_project,
             commands::requests::send_request,
+            commands::requests::grpc_call,
             commands::requests::api_credentials,
             commands::requests::cancel_request,
             commands::workspace::workspace,

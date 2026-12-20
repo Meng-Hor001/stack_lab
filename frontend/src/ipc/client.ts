@@ -57,6 +57,7 @@ export function desktopClient(bridge: ReturnType<typeof desktopBridge>, engine: 
     apiCredentials: (workspace:string,action:import("../domain/requests").CredentialAction) => call<import("../domain/requests").Credential[]>("api_credentials",{workspace,action}),
     requestHistory: (workspace:string,action:import("../domain/requests").HistoryAction) => call<{timelines:import("../domain/requests").SavedEvents[];workflows:import("../state/useRequestHistory").WorkflowRun[];enabled:boolean;entries:import("../domain/requests").HistoryEntry[]}>("request_history",{workspace,action}),
     requestLogs: (link: import("../domain/serviceLink").Link, start:number, end:number, margin:number) => call<string[]>("request_logs", {link,start,end,margin}),
+    grpcCall: (address:string,method:string,plaintext:boolean,message:string) => call<string>("grpc_call",{address,method,plaintext,message}),
     sendRequest: (draft: HttpDraft) => call<HttpReply>("send_request", { draft }),
     cancelRequest: (id: string) => call<boolean>("cancel_request", { id }),
     inventoryEvents: (since:number) => call<[number,boolean]>("inventory_events",{engine,since}),
