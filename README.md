@@ -38,7 +38,7 @@ Open [the browser demo](http://127.0.0.1:1420/?demo=1). Select **API client → 
 | Organize API requests into reusable collections | [Postman collections](https://learning.postman.com/docs/collections/collections-overview/) |
 | Follow a local service from its published port to a request, response and logs | StackLab on a supported runtime. On Windows and macOS, start Docker Desktop with Linux containers first. |
 
-See [local tools and limitations](docs/local-tools.md) for Compose, HTTPS, workflows and diagnostics. Check the [release notes](docs/releases/v1.8.1.md) before upgrading.
+See [local tools and limitations](docs/local-tools.md) for Compose, HTTPS, workflows and diagnostics. Check the [release notes](docs/releases/v1.9.0.md) before upgrading.
 
 ## How it works
 
@@ -60,8 +60,8 @@ on Linux, `shasum -a 256` on macOS or `Get-FileHash` in PowerShell.
 
 | Platform | Install | Remove |
 | --- | --- | --- |
-| Arch Linux x86-64 | `sudo pacman -U ./stacklab-1.8.1-1-x86_64.pkg.tar.zst` | `sudo pacman -R stacklab` |
-| Ubuntu x86-64 | `sudo apt install ./StackLab_1.8.1_amd64.deb` | `sudo apt remove stack-lab` |
+| Arch Linux x86-64 | `sudo pacman -U ./stacklab-1.9.0-1-x86_64.pkg.tar.zst` | `sudo pacman -R stacklab` |
+| Ubuntu x86-64 | `sudo apt install ./StackLab_1.9.0_amd64.deb` | `sudo apt remove stack-lab` |
 | Linux AppImage | Grant execute permission and open the file. FUSE 2 may be required. | Delete the AppImage |
 | Windows x64 | Run the unsigned setup executable | Settings → Apps → Installed apps → StackLab → Uninstall |
 | macOS | Drag StackLab from the DMG to Applications. This build is ad hoc signed and may be blocked by Gatekeeper. | Move StackLab from Applications to Trash |
@@ -69,6 +69,14 @@ on Linux, `shasum -a 256` on macOS or `Get-FileHash` in PowerShell.
 Linux packages add a launcher to the application menu. Install the Docker CLI for
 lifecycle actions and logs. On Windows and macOS, start Docker Desktop with Linux
 containers. Removing the desktop app leaves workspace data and independent engines intact.
+
+## Request tracing and log export (v1.9.0 development preview)
+
+1. In **API client**, choose a linked HTTP service. Under **Headers**, enable **Send a new X-Request-ID with each request** and send it. If the service logs that field, matching lines appear first. **Open logs → Show time window** includes neighboring requests. A time window alone cannot prove which request produced a line.
+2. In **Open logs** or the container log viewer, combine text, stream and severity filters. Unclassified lines include messages without a recognized level prefix.
+3. Choose **Export** to freeze the filtered lines. Review the TXT or JSON preview, then save to a new file. The 4 MiB limit includes the JSON transfer envelope. Narrow the filter if necessary.
+
+Export masks common credential patterns and query strings. It can miss sensitive free text. **Copy** copies the original filtered lines. Review all diagnostics before sharing.
 
 ## Navigation
 
@@ -100,7 +108,9 @@ cannot verify the action and does not retry it on a different runtime.
 Open **About** to check GitHub for a newer stable release. Automatic checks are off by
 default. Enabling them contacts GitHub at startup and exposes your IP address to
 GitHub. No container data, credentials or workspace information is included.
-Download updates manually from Releases.
+### Signed updates from v1.9.0
+
+Install the first updater-enabled release manually. Later releases appear in **About → Check for updates**. Choose **Update** to download a compatible package, review the native confirmation and restart. The updater checks a version-bound signature against the public key shipped with the app. If you cancel at confirmation, the downloaded package is discarded. Arch packages use pacman. See [release signing](docs/updater.md) for maintainer setup and platform details.
 
 ## Changes in 0.1.2
 
@@ -670,7 +680,7 @@ that its ID disappeared. Cleanup targets only the ID returned by creation.
 Develop on `Main`. Update the desktop manifest and lockfile, About version,
 Arch PKGBUILD and `docs/releases/vX.Y.Z.md`. Use the exact commit title
 `Release StackLab vX.Y.Z`. Once all three platform jobs pass, GitHub Actions
-checks the five desktop packages, verifies the macOS checksum, generates
+checks the five desktop packages, verifies the macOS checksum, signs updater assets, generates latest.json and
 SHA256SUMS, tags the commit and publishes the release. Other commits build
 test artifacts without publishing.
 

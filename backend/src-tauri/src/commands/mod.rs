@@ -131,8 +131,52 @@ pub async fn host_metrics() -> Reply<crate::adapters::host::Metrics> {
 }
 
 #[tauri::command]
-pub async fn check_update() -> Reply<Option<String>> {
-    work(crate::adapters::updates::latest).await
+pub async fn check_update(app: AppHandle) -> Reply<Option<crate::adapters::updates::Offer>> {
+    crate::adapters::updates::check(&app)
+        .await
+        .map_err(Failure::from)
+}
+
+#[tauri::command]
+pub async fn install_update(
+    app: AppHandle,
+    version: String,
+    output: tauri::ipc::Channel<(u64, Option<u64>)>,
+) -> Reply<()> {
+    static INSTALLING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _lock = INSTALLING
+        .try_lock()
+        .map_err(|_| Failure::new(Code::Busy, "An update is already running."))?;
+    let mut update = crate::adapters::updates::candidate(&app)
+        .await?
+        .filter(|update| update.version == version)
+        .ok_or("The release changed. Check for updates again.")?;
+    update.timeout = Some(std::time::Duration::from_secs(300));
+    let mut received = 0;
+    let mut reported = 0;
+    let bytes = update
+        .download(
+            |chunk, total| {
+                received += chunk as u64;
+                if received - reported >= 256 * 1024 || total == Some(received) {
+                    reported = received;
+                    let _ = output.send((received, total));
+                }
+            },
+            || {},
+        )
+        .await
+        .map_err(|_| "Download or signature verification failed. Nothing was installed.")?;
+    let _ = output.send((0, Some(0)));
+    work(move || {
+        let message = format!("StackLab v{version} is verified. Install and restart now? Save your work first. Running terminals will close.");
+        if !confirm(&app, "Install StackLab update", message) {
+            return Err(CANCELLED.into());
+        }
+        update.install(bytes).map_err(|_|"Installation failed. Use Downloads to update manually.")?;
+        app.request_restart();
+        Ok(())
+    }).await
 }
 
 #[tauri::command]

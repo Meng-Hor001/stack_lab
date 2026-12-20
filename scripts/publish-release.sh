@@ -23,6 +23,9 @@ for suffix in deb AppImage pkg.tar.zst exe dmg; do
 done
 test -s downloads/StackLab-dependencies/stacklab.cdx.json
 cp downloads/StackLab-dependencies/stacklab.cdx.json "$out/StackLab-$version.cdx.json"
+cp downloads/StackLab-mac-universal/StackLab-mac-universal.app.tar.gz "$out/StackLab-$version-mac-universal.app.tar.gz"
+python3 scripts/sign-updates.py "$out" "$version" "$notes"
+unset TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD
 (cd "$out" && sha256sum -- * > SHA256SUMS && sha256sum -c SHA256SUMS)
 if [[ ${2:-} == --check ]]; then exit 0; fi
 tag="v$version"

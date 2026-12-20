@@ -23,6 +23,7 @@ fn valid(command: &str, payload: &Value) -> bool {
         "about_system" | "check_update" | "host_metrics" | "engine_doctor" | "install_runtime" => {
             &[]
         }
+        "install_update" => &["version", "output"],
         "open_stacklab_project" => &["releases"],
         "inventory_events" => &["engine", "since"],
         "list_containers" | "engine_report" | "resource_inventory" => &["engine"],
@@ -84,6 +85,15 @@ fn valid(command: &str, payload: &Value) -> bool {
         }
     }
     match command {
+        "install_update" => {
+            args["version"]
+                .as_str()
+                .is_some_and(crate::adapters::updates::stable)
+                && args["output"]
+                    .as_str()
+                    .and_then(|s| s.strip_prefix("__CHANNEL__:"))
+                    .is_some_and(|n| n.parse::<u32>().is_ok())
+        }
         "local_https" => match args["action"].as_str() {
             Some("start") => {
                 args["route"].to_string().len() <= 4096
@@ -411,6 +421,7 @@ fn released(command: &str) -> bool {
             | "engine_doctor"
             | "inventory_events"
             | "check_update"
+            | "install_update"
             | "host_metrics"
             | "about_system"
             | "open_stacklab_project"
@@ -563,6 +574,10 @@ mod tests {
         assert!(released("change_container"));
         assert!(released("host_metrics") && valid("host_metrics", &json!({})));
         assert!(!valid("host_metrics", &json!({"engine":"local"})));
+        let mut update = json!({"version":"1.9.1","output":"__CHANNEL__:123"});
+        assert!(released("install_update") && valid("install_update", &update));
+        update["url"] = "https://example.com/update".into();
+        assert!(!valid("install_update", &update));
         assert!(released("check_update") && valid("check_update", &json!({})));
         assert!(!valid(
             "check_update",

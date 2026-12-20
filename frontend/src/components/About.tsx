@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import type { SystemDetails } from "../ipc/client";
-import { aboutSystem, checkUpdate, demo, desktop, openProject } from "../inventory";
+import type { SystemDetails, UpdateOffer, UpdateProgress } from "../ipc/client";
+import { aboutSystem, checkUpdate, installUpdate, demo, desktop, openProject } from "../inventory";
 import { Icon } from "./Icon";
 import { commandError } from "../ipc/errors";
 
@@ -30,18 +30,49 @@ const sample: SystemDetails = { device:"workstation", os:"Arch Linux", processor
   memory:15998753177, disk:[61955203597,255980071322], graphics:"Radeon 680M", desktop:"GNOME", shell:"bash", uptime:22320 };
 const close = () => document.querySelector<HTMLDialogElement>("#about-stacklab")?.close();
 
-export function About({ openRuntimes }: { openRuntimes?: () => void }) {
+export function About({ openRuntimes, canUpdate }: { openRuntimes?: () => void; canUpdate?:()=>boolean }) {
   const [automatic, enable] = useState(() => desktop && window.localStorage?.getItem(preference) === "yes");
   const [message, report] = useState("");
   const [busy, pending] = useState(false);
-  const [latest, notify] = useState<string | null>(null);
+  const [latest, offer] = useState<UpdateOffer | null>(null);
+  const [notice,notify] = useState(false);
+  const [progress,track] = useState<UpdateProgress>();
+  async function install() {
+    if (!latest?.installable || busy) return;
+    if (canUpdate && !canUpdate()) {
+      report("Save your API drafts and wait for pending work before updating.");
+      return;
+    }
+    pending(true);
+    notify(false);
+    report("Checking the selected release…");
+    track([0,null]);
+    try {
+      await installUpdate(latest.version, ([received,total]) => {
+        track([received,total]);
+        report(total===0 ? "Signature verified. Confirm installation in the system dialog." :
+          "Downloading · " + (received/1048576).toFixed(1) + " MiB" +
+          (total ? " of " + (total/1048576).toFixed(1) + " MiB" : ""));
+      });
+      report("Restarting StackLab…");
+    } catch (error) {
+      const failure = commandError(error);
+      report(failure.code==="cancelled" ? "Update cancelled. Nothing was installed." : failure.message);
+    } finally {
+      track(undefined);
+      pending(false);
+    }
+  }
   async function check() {
     pending(true);
+    offer(null);
+    notify(false);
     report("Checking GitHub…");
     try {
       const next = await checkUpdate();
-      notify(next);
-      report(next ? "StackLab v" + next + " is available." : "You’re up to date.");
+      offer(next);
+      notify(!!next && !document.querySelector("#about-stacklab[open]"));
+      report(next ? "StackLab v" + next.version + " is available." : "You’re up to date.");
     } catch (error) {
       report(commandError(error).message);
     } finally {
@@ -67,12 +98,12 @@ export function About({ openRuntimes }: { openRuntimes?: () => void }) {
     else window.open("https://github.com/Meng-Hor001/stack_lab" + (releases ? "/releases" : ""),"_blank","noopener,noreferrer");
   }
   return <>
-    {latest && <button className="btn primary fixed right-6 bottom-16 z-20 shadow-lg"
-      onClick={() => { notify(null); showAbout(); }}>StackLab v{latest} available</button>}
-    <dialog id="about-stacklab" className="sheet" aria-labelledby="about-title" onClose={() => { notify(null); if (desktop) setInfo({}); }}>
+    {latest && notice && <button className="btn primary fixed right-6 bottom-16 z-20 shadow-lg"
+      onClick={() => { notify(false); showAbout(); }}>StackLab v{latest.version} available</button>}
+    <dialog id="about-stacklab" className="sheet" aria-labelledby="about-title" onCancel={e=>{ if(progress) e.preventDefault(); }} onClose={() => { notify(false); if (desktop) setInfo({}); }}>
       <div className="about-head">
         <div><h1 id="about-title"><img src="/stacklab.svg" width="156" alt="StackLab"/></h1><small>Version {version}, by @Meng-Hor001</small></div>
-        <form method="dialog"><button aria-label="Close About" className="icon-btn"><Icon name="close" size={16}/></button></form>
+        <form method="dialog"><button disabled={!!progress} aria-label="Close About" className="icon-btn"><Icon name="close" size={16}/></button></form>
       </div>
       <div className="min-h-0 overflow-auto">{(desktop || demo) && <SystemGrid info={info}/>}</div>
       <div className="about-updates">
@@ -81,11 +112,22 @@ export function About({ openRuntimes }: { openRuntimes?: () => void }) {
           window.localStorage.setItem(preference, on ? "yes" : "no");
           enable(on);
         }}/>Check for updates on startup</label>
-        {message && <span role="status" className="text-mint">{message}</span>}
         <button className="link" disabled={busy || !desktop} onClick={check}>Check for updates</button>
       </div>
+      {message && <div className="update-panel">
+        <strong role="status">{message}</strong>
+        {latest?.notes && !progress && <p>{latest.notes}</p>}
+        {latest && !latest.installable && <p>Use Downloads to install the latest version manually.</p>}
+        {progress && progress[1]!==0 && <progress aria-label="Update download" max={progress[1] ?? 1}
+          value={progress[1] ? progress[0] : undefined}/>}
+        {latest?.installable && !progress && <>
+          <small>Save your work first. StackLab will verify the download and ask before restarting.</small>
+          <div><button className="btn" onClick={close}>Later</button>
+            <button className="btn primary" disabled={busy} onClick={()=>void install()}>Update to v{latest.version}</button></div>
+        </>}
+      </div>}
       <div className="sheet-actions">
-        <button className="btn" onClick={() => { close(); openRuntimes?.(); }}>Runtimes</button>
+        <button disabled={!!progress} className="btn" onClick={() => { close(); openRuntimes?.(); }}>Runtimes</button>
         <button className="btn" onClick={() => visit(true)}>Downloads</button>
         <button className="btn" onClick={() => visit(false)}>GitHub</button>
       </div>

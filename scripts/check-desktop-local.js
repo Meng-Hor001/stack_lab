@@ -46,9 +46,28 @@ window.addEventListener("load", async () => {
     await click('.side-link[aria-label="API client"]');
     await find('.api-client [aria-label="New request"]');
     await wait("demo health request", () => document.querySelector('.api-editor:not([hidden]) [aria-label="Request URL"]')?.value.endsWith("/health"));
+    if (window.previewResponse) {
+      const headers = await wait("Headers tab", () => [...document.querySelectorAll(".api-editor:not([hidden]) .api-tabset button")].find(b => b.textContent.startsWith("Headers")));
+      headers.click();
+      await click(".api-request .api-check input");
+    }
     await click('.api-address button', 'Send');
     if (window.previewResponse) {
       await wait("Orders health response", () => document.querySelector(".api-response .api-status b")?.textContent.startsWith("200"));
+      await find(".log-title h3","Request ID match");
+      await click(".log-title button","Open logs");
+      await wait("only matching log", () => document.querySelectorAll(".request-logs .log-line").length === 1);
+      await click(".log-controls button","Export");
+      const preview = await find('[aria-label="Export preview"]');
+      await wait("matching log preview", () => preview.textContent.includes("X-Request-ID=") && !preview.textContent.includes("Uvicorn"));
+      await click('button[aria-label="Export format"]');
+      await click('[role="option"]',"JSON (.json)");
+      await wait("JSON log preview", () => JSON.parse(preview.textContent).lines.length === 1);
+      await click("dialog[open] button","Cancel");
+      await click(".log-controls button","Show time window");
+      await wait("approximate log window", () => document.querySelectorAll(".request-logs .log-line").length === 2);
+      await click(".log-controls button","1 ID match");
+      await click(".log-title button","Hide filters");
       await report(true);
       return;
     }
