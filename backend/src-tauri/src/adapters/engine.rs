@@ -9,7 +9,7 @@ pub(crate) fn supported_socket(path: &Path) -> bool {
 
 impl Engine {
     pub(crate) fn socket(self) -> Result<String> {
-        #[cfg(target_os = "linux")]
+        #[cfg(unix)]
         if self == Self::Remote {
             return super::remote::socket();
         }

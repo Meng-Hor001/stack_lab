@@ -22,7 +22,7 @@ Select **Rootless Podman** to use the current user's existing service at `$XDG_R
 
 ### Remote Docker over SSH
 
-Open **Engine Center → Remote Docker** on Linux. StackLab runs `/usr/bin/ssh` with your SSH settings and forwards the remote Docker socket to a private socket that only your user can open. The remote host does not need StackLab or the Docker CLI.
+Open **Engine Center → Remote Docker** on Linux or macOS. StackLab runs `/usr/bin/ssh` with your SSH settings and forwards the remote Docker socket to a private socket that only your user can open. The remote host does not need StackLab or the Docker CLI.
 
 1. Run the `ssh` command shown in Engine Center. Compare the host key fingerprint with one from a trusted source, then accept it. StackLab never accepts a new or changed key.
 2. Load a passphrase-protected key into ssh-agent. StackLab does not ask for SSH passwords or passphrases.

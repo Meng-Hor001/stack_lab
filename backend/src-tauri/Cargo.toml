@@ -1,6 +1,6 @@
 [package]
 name = "stacklab"
-version = "1.14.0"
+version = "1.15.0"
 license = "Apache-2.0"
 edition = "2021"
 publish = false
@@ -37,6 +37,10 @@ tauri-plugin-updater = "2"
 libc = "0.2"
 stacklab-engine = { path = "../engine" }
 
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+sysinfo = { version = "0.40", default-features = false, features = ["system", "disk", "network"] }
+
 [dev-dependencies]
+sysinfo = { version = "0.40", default-features = false, features = ["system", "disk", "network"] }
 tauri = { version = "2", features = ["test"] }
 h2 = "0.4"

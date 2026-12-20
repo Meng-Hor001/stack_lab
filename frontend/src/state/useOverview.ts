@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { demo, desktop, dockerDesktop, hostMetrics } from "../inventory";
+import { demo, desktop, hostMetrics } from "../inventory";
 import { sample, sampleHistory } from "../demo/overview";
 import type { HostMetrics } from "../domain/overview";
 
@@ -11,7 +11,7 @@ export function useOverview() {
   const [history, record] = useState<HostPoint[]>(demo ? sampleHistory : []);
   const [sampled, stamp] = useState("");
   useEffect(() => {
-    if (!desktop || dockerDesktop) return;
+    if (!desktop) return;
     let active = true;
     let timer: number;
     async function poll() {

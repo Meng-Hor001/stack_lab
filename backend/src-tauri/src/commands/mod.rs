@@ -122,7 +122,7 @@ pub async fn manage_stacklab(app: AppHandle, engine: Engine, start: bool) -> Rep
     work(move || app.state::<Session>().manage_stacklab(engine, start)).await
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 #[tauri::command]
 pub async fn remote_docker(
     app: AppHandle,
@@ -146,11 +146,11 @@ pub async fn remote_docker(
     .await
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(unix))]
 #[tauri::command]
 pub async fn remote_docker(action: serde_json::Value) -> Reply<()> {
     let _ = action;
-    Err("Remote Docker requires the Linux desktop app.".into())
+    Err("Remote Docker is available on Linux and macOS.".into())
 }
 
 #[tauri::command]

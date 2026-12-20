@@ -1,5 +1,10 @@
 # StackLab changes
 
+## 1.15.0
+
+- Connect to Docker on another computer over SSH from macOS, as on Linux.
+- See this computer's CPU, memory, disk and network use on macOS and Windows.
+
 ## 1.14.0
 
 - See new versions in the sidebar and choose **Update now** to download, verify and install them without opening GitHub. Automatic checks are now on by default and can be turned off in About.

@@ -10,8 +10,107 @@ pub struct Metrics {
 }
 
 #[cfg(not(target_os = "linux"))]
-pub fn sample() -> Metrics {
-    Metrics::default()
+pub use desktop::sample;
+
+// Compiled in Linux tests too, because the library has one interface everywhere.
+#[cfg(any(test, not(target_os = "linux")))]
+mod desktop {
+    use super::Metrics;
+    use std::{path::Path, sync::Mutex, time::Instant};
+    use sysinfo::{Disks, Networks, System};
+
+    static LAST: Mutex<Option<(System, Networks, Instant)>> = Mutex::new(None);
+
+    fn disk() -> Option<(u64, u64)> {
+        let root = Path::new(if cfg!(windows) { "C:\\" } else { "/" });
+        let disks = Disks::new_with_refreshed_list().ok()?;
+        let disk = disks.iter().find(|disk| disk.mount_point() == root)?;
+        let total = disk.total_space();
+        (total > 0).then(|| (total.saturating_sub(disk.available_space()), total))
+    }
+
+    pub fn sample() -> Metrics {
+        let Ok(mut last) = LAST.lock() else {
+            return Metrics::default();
+        };
+        let fresh = last.is_none();
+        if fresh {
+            *last = System::new()
+                .ok()
+                .zip(Networks::new_with_refreshed_list().ok())
+                .map(|(system, networks)| (system, networks, Instant::now()));
+        }
+        let Some((system, networks, at)) = last.as_mut() else {
+            return Metrics::default();
+        };
+        let seconds = at.elapsed().as_secs_f64();
+        system.refresh_memory();
+        let mut data = Metrics {
+            memory: Some((system.used_memory(), system.total_memory()))
+                .filter(|(used, total)| *total > 0 && used <= total),
+            disk: disk(),
+            ..Default::default()
+        };
+        if fresh || seconds >= 0.25 {
+            system.refresh_cpu_usage();
+            networks.refresh(true);
+            *at = Instant::now();
+            // Usage needs two readings, and a long pause would hide the present.
+            if !fresh && seconds <= 15.0 {
+                data.cpu = Some(f64::from(system.global_cpu_usage()).clamp(0.0, 100.0));
+                let traffic = networks.iter().filter(|(name, _)| {
+                    let name = name.to_string_lossy();
+                    !name.starts_with("lo") && !name.starts_with("Loopback")
+                });
+                let (rx, tx) = traffic.fold((0, 0), |(rx, tx), (_, data)| {
+                    (rx + data.received(), tx + data.transmitted())
+                });
+                data.rx = Some(rx as f64 / seconds);
+                data.tx = Some(tx as f64 / seconds);
+            }
+        }
+        data.cores = Some(system.cpus().len()).filter(|count| *count > 0);
+        data
+    }
+
+    pub fn about() -> serde_json::Value {
+        let Ok(mut system) = System::new() else {
+            return serde_json::json!({"os":std::env::consts::OS, "processor":std::env::consts::ARCH});
+        };
+        system.refresh_memory();
+        system.refresh_cpu_list(sysinfo::CpuRefreshKind::nothing());
+        let processor = system
+            .cpus()
+            .first()
+            .map(|cpu| cpu.brand().trim().to_owned())
+            .filter(|brand| !brand.is_empty())
+            .unwrap_or_else(|| std::env::consts::ARCH.into());
+        serde_json::json!({
+            "device": System::host_name().ok(),
+            "os": System::long_os_version().ok(),
+            "processor": processor,
+            "cores": system.cpus().len(),
+            "kernel": System::kernel_version().ok(),
+            "memory": system.total_memory(),
+            "disk": disk(),
+            "uptime": System::uptime().ok(),
+        })
+    }
+
+    #[test]
+    fn reports_usage_after_two_readings() {
+        assert!(sample().cpu.is_none());
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        let next = sample();
+        assert!(next.cpu.is_some_and(|cpu| (0.0..=100.0).contains(&cpu)));
+        assert!(next
+            .memory
+            .is_some_and(|(used, total)| used > 0 && used <= total));
+        assert!(next.cores.is_some() && next.rx.is_some() && next.tx.is_some());
+        let about = about();
+        assert!(about["memory"].as_u64().is_some_and(|bytes| bytes > 0));
+        assert!(about["os"].as_str().is_some_and(|os| !os.is_empty()));
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -161,7 +260,7 @@ mod linux {
 // Read only when About opens. This information remains on the desktop.
 pub fn about_system() -> serde_json::Value {
     #[cfg(not(target_os = "linux"))]
-    return serde_json::json!({"os":std::env::consts::OS, "processor":std::env::consts::ARCH});
+    return desktop::about();
     #[cfg(target_os = "linux")]
     {
         use std::{env, fs};

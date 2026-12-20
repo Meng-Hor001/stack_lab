@@ -38,7 +38,7 @@ Open [the browser demo](http://127.0.0.1:1420/?demo=1). Select **API client → 
 | Organize API requests into reusable collections | [Postman collections](https://learning.postman.com/docs/collections/collections-overview/) |
 | Follow a local service from its published port to a request, response and logs | StackLab on a supported runtime. On Windows and macOS, start Docker Desktop with Linux containers first. |
 
-See [local tools and limitations](docs/local-tools.md) for Compose, HTTPS, workflows and diagnostics. Check the [release notes](docs/releases/v1.14.0.md) before upgrading.
+See [local tools and limitations](docs/local-tools.md) for Compose, HTTPS, workflows and diagnostics. Check the [release notes](docs/releases/v1.15.0.md) before upgrading.
 
 ## How it works
 
@@ -60,8 +60,8 @@ on Linux, `shasum -a 256` on macOS or `Get-FileHash` in PowerShell.
 
 | Platform | Install | Remove |
 | --- | --- | --- |
-| Arch Linux x86-64 | `sudo pacman -U ./stacklab-1.14.0-1-x86_64.pkg.tar.zst` | `sudo pacman -R stacklab` |
-| Ubuntu x86-64 | `sudo apt install ./StackLab_1.14.0_amd64.deb` | `sudo apt remove stack-lab` |
+| Arch Linux x86-64 | `sudo pacman -U ./stacklab-1.15.0-1-x86_64.pkg.tar.zst` | `sudo pacman -R stacklab` |
+| Ubuntu x86-64 | `sudo apt install ./StackLab_1.15.0_amd64.deb` | `sudo apt remove stack-lab` |
 | Linux AppImage | Grant execute permission and open the file. FUSE 2 may be required. | Delete the AppImage |
 | Windows x64 | Run the unsigned setup executable | Settings → Apps → Installed apps → StackLab → Uninstall |
 | macOS | Drag StackLab from the DMG to Applications. This build is ad hoc signed and may be blocked by Gatekeeper. | Move StackLab from Applications to Trash |
@@ -95,7 +95,7 @@ Use **All**, **Running**, or **Stopped** to filter the search results. Click a c
 heading to sort by name, status or image. Click it again to reverse the order and a
 third time to reset. The button next to the status menu remembers your preferred row density.
 
-The sidebar shows resource counts and, on Linux, host CPU and memory usage.
+The sidebar shows resource counts and this computer’s CPU and memory usage.
 Images, Networks and Volumes share their inventory with the sidebar. In a resource’s
 details, click an attached container name to open its details on the same runtime.
 Empty lists offer a next step based on the current connection and filters.
@@ -471,7 +471,7 @@ StackLab leaves socket permissions and external engine services alone.
 
 ### Remote Docker over SSH
 
-On Linux, choose **Engine Center → Remote Docker** to manage Docker Engine on
+On Linux or macOS, choose **Engine Center → Remote Docker** to manage Docker Engine on
 another computer. Sign in once with `ssh` in a terminal and accept the host key,
 then enter the host, the Docker socket path and an optional key. Access to a
 Docker socket gives full control of that host. See

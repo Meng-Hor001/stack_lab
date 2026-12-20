@@ -11,7 +11,7 @@ pub mod keychain;
 pub mod logs;
 mod ports;
 pub mod proto;
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 pub mod remote;
 pub mod requests;
 pub mod sqlite;

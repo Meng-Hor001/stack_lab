@@ -111,6 +111,17 @@ test("Windows and macOS desktop use local Docker even with a saved Linux engine"
   }
 });
 
+test("macOS offers Remote Docker and Windows does not", async () => {
+  for (const [userAgent, engine, profiles] of [["Macintosh", "remote", ["local", "remote"]], ["Windows NT 10.0", "local", ["local"]]]) {
+    globalThis.window = { __TAURI__: { core: {} }, navigator: { userAgent }, sessionStorage: { getItem: () => null },
+      localStorage: { getItem: key => key === "stacklab.engine" ? "remote" : null } };
+    const api = await import("../src/inventory.ts?remote=" + encodeURIComponent(userAgent));
+    assert.equal(api.engine, engine);
+    assert.deepEqual(api.profiles, profiles);
+    assert.equal(api.firstLaunch, engine === "local");
+  }
+});
+
 test("Linux desktop asks once and remembers the engine across sessions", async () => {
   let saved = null;
   globalThis.window = {

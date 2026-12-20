@@ -38,6 +38,9 @@ jobs:
           cargo test --locked --workspace adapters::requests::tests::loopback_json_post -- --ignored --exact
           cargo test --locked --workspace adapters::requests::transport_tests -- --ignored
           cargo test --locked --workspace protocol_loopback -- --ignored
+      - name: Verify Remote Docker over a loopback SSH server
+        timeout-minutes: 5
+        run: cargo test --locked --workspace adapters::remote::tests::loopback_tunnel -- --ignored --exact --nocapture
       - run: bash scripts/build-mac.sh
       - uses: actions/upload-artifact@v4
         with:
@@ -114,6 +117,10 @@ jobs:
           cargo test --locked --workspace adapters::requests::transport_tests -- --ignored
           cargo test --locked --workspace protocol_loopback -- --ignored
       - run: cargo test --locked --workspace
+      - name: Verify Remote Docker over a loopback SSH server
+        if: runner.os == 'Linux'
+        timeout-minutes: 5
+        run: cargo test --locked --workspace adapters::remote::tests::loopback_tunnel -- --ignored --exact --nocapture
       - name: Verify signed desktop feeds with a disposable key
         if: runner.os == 'Linux'
         run: python3 scripts/check-updater.py

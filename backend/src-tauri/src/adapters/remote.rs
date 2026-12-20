@@ -147,15 +147,20 @@ fn remove_stale(runtime: &std::path::Path) {
 
 fn private_directory() -> Result<PathBuf> {
     use std::os::unix::fs::DirBuilderExt;
-    let runtime = std::env::var("XDG_RUNTIME_DIR")
-        .ok()
-        .filter(|dir| forwardable(dir))
-        .ok_or("A Linux user runtime directory is required.")?;
-    let runtime = PathBuf::from(runtime)
-        .canonicalize()
-        .map_err(|_| "Linux user runtime directory unavailable.")?;
+    // macOS gives every user a private temporary directory instead.
+    let runtime = if cfg!(target_os = "macos") {
+        Some(std::env::temp_dir())
+    } else {
+        std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from)
+    };
+    let runtime = runtime
+        .and_then(|dir| dir.canonicalize().ok())
+        .filter(|dir| dir.to_str().is_some_and(forwardable))
+        .ok_or("Your user runtime directory is unavailable.")?;
     remove_stale(&runtime);
-    let dir = runtime.join(format!("stacklab-remote-{}", uuid::Uuid::new_v4().simple()));
+    // Socket paths are limited to about 100 bytes and macOS uses half of them.
+    let name = uuid::Uuid::new_v4().simple().to_string();
+    let dir = runtime.join(format!("stacklab-remote-{}", &name[..8]));
     std::fs::DirBuilder::new()
         .mode(0o700)
         .create(&dir)
@@ -163,11 +168,36 @@ fn private_directory() -> Result<PathBuf> {
     Ok(dir)
 }
 
+// Stops ssh when the pipe from StackLab closes. Arguments are passed through as
+// separate words and never become part of the script.
+const WATCH: &str = r#"exec 3<&0
+/usr/bin/ssh "$@" </dev/null 3<&- & ssh=$!
+(read -r _ <&3; kill "$ssh") 2>/dev/null & watch=$!
+wait "$ssh"; code=$?
+kill "$watch" 2>/dev/null
+exit "$code""#;
+
+/// macOS has no parent-death signal, so a small shell watches the pipe instead.
+fn watched() -> bool {
+    #[cfg(test)]
+    if std::env::var_os("STACKLAB_TEST_SSH_WATCH").is_some() {
+        return true;
+    }
+    !cfg!(target_os = "linux")
+}
+
 fn command(args: Vec<String>) -> Command {
-    // The kernel stops ssh if StackLab exits without closing the connection.
-    let mut cmd = Command::new("/usr/bin/setpriv");
-    cmd.args(["--pdeathsig", "TERM", "/usr/bin/ssh"])
-        .args(args)
+    let mut cmd = if watched() {
+        let mut cmd = Command::new("/bin/sh");
+        cmd.args(["-c", WATCH, "stacklab-ssh"]);
+        cmd
+    } else {
+        // The kernel stops ssh if StackLab exits without closing the connection.
+        let mut cmd = Command::new("/usr/bin/setpriv");
+        cmd.args(["--pdeathsig", "TERM", "/usr/bin/ssh"]);
+        cmd
+    };
+    cmd.args(args)
         .env_clear()
         .env("PATH", "/usr/local/bin:/usr/bin:/bin")
         .env("LC_ALL", "C")
@@ -183,16 +213,25 @@ fn command(args: Vec<String>) -> Command {
             cmd.env(key, value);
         }
     }
-    cmd.stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped());
+    cmd.stdin(if watched() {
+        Stdio::piped()
+    } else {
+        Stdio::null()
+    })
+    .stdout(Stdio::null())
+    .stderr(Stdio::piped());
     cmd
 }
 
 impl Tunnel {
     fn open(target: &Target) -> Result<Self> {
-        for tool in ["/usr/bin/ssh", "/usr/bin/setpriv"] {
-            if !std::path::Path::new(tool).is_file() {
+        let wrapper = if watched() {
+            "/bin/sh"
+        } else {
+            "/usr/bin/setpriv"
+        };
+        for tool in ["/usr/bin/ssh", wrapper] {
+            if !std::path::Path::new(tool).exists() {
                 return Err(format!("Missing {tool}. Install OpenSSH and util-linux."));
             }
         }
@@ -275,6 +314,16 @@ fn supervise(mut cmd: Command, stop: &AtomicBool, output: Arc<Mutex<Vec<u8>>>) {
         match child.try_wait() {
             Ok(None) => thread::sleep(Duration::from_millis(50)),
             _ => break,
+        }
+    }
+    if let Some(pipe) = child.stdin.take() {
+        // The watching shell stops ssh. Killing the shell first would orphan it.
+        drop(pipe);
+        for _ in 0..40 {
+            if !matches!(child.try_wait(), Ok(None)) {
+                break;
+            }
+            thread::sleep(Duration::from_millis(50));
         }
     }
     let _ = child.kill();
@@ -452,6 +501,136 @@ mod tests {
             assert!(message.contains(expected), "{message}");
             assert!(!message.contains("secret"));
         }
+    }
+
+    /// Runs a private sshd on loopback in front of a minimal engine socket.
+    #[test]
+    #[ignore = "Starts a private SSH server on loopback"]
+    fn loopback_tunnel() {
+        use crate::domain::engine::Identity;
+        use std::{
+            io::{BufRead, BufReader, Write},
+            os::unix::{fs::MetadataExt, net::UnixListener},
+        };
+        let dir = tempfile::Builder::new()
+            .prefix("sl-")
+            .tempdir_in("/tmp")
+            .unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let file = |name: &str| root.join(name).to_str().unwrap().to_owned();
+        for key in ["host", "user"] {
+            assert!(Command::new("/usr/bin/ssh-keygen")
+                .args(["-q", "-t", "ed25519", "-N", "", "-f", &file(key)])
+                .status()
+                .unwrap()
+                .success());
+        }
+        let port = std::net::TcpListener::bind(("127.0.0.1", 0))
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        std::fs::copy(file("user.pub"), file("authorized")).unwrap();
+        let public = std::fs::read_to_string(file("host.pub")).unwrap();
+        std::fs::write(file("known"), format!("[127.0.0.1]:{port} {public}")).unwrap();
+        std::fs::write(file("empty"), "").unwrap();
+        std::fs::write(file("sshd"), format!("ListenAddress 127.0.0.1\nPort {port}\nHostKey {}\nAuthorizedKeysFile {}\nPidFile none\nStrictModes no\nPasswordAuthentication no\nAllowStreamLocalForwarding yes\n", file("host"), file("authorized"))).unwrap();
+        let entry = |name: &str, known: &str| {
+            format!("Host {name}\nHostName 127.0.0.1\nPort {port}\nIdentityFile {}\nIdentitiesOnly yes\nUserKnownHostsFile {}\nGlobalKnownHostsFile /dev/null\n", file("user"), file(known))
+        };
+        std::fs::write(
+            file("config"),
+            entry("good", "known") + &entry("unknown", "empty"),
+        )
+        .unwrap();
+        struct Server(std::process::Child);
+        impl Drop for Server {
+            fn drop(&mut self) {
+                let _ = self.0.kill();
+                let _ = self.0.wait();
+            }
+        }
+        let sshd = ["/usr/sbin/sshd", "/usr/bin/sshd"]
+            .into_iter()
+            .find(|path| std::path::Path::new(path).is_file())
+            .expect("sshd is required");
+        let _server = Server(
+            Command::new(sshd)
+                .args(["-D", "-e", "-f", &file("sshd")])
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap(),
+        );
+        for _ in 0..100 {
+            if std::net::TcpStream::connect(("127.0.0.1", port)).is_ok() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+        let engine = UnixListener::bind(file("engine.sock")).unwrap();
+        thread::spawn(move || {
+            for mut client in engine.incoming().flatten() {
+                let mut lines = BufReader::new(client.try_clone().unwrap()).lines();
+                while lines.next().is_some_and(|l| l.is_ok_and(|l| !l.is_empty())) {}
+                let body = r#"{"ID":"loopback-engine","ServerVersion":"1.0"}"#;
+                let _ = write!(
+                    client,
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+            }
+        });
+        std::env::set_var("STACKLAB_TEST_SSH_CONFIG", file("config"));
+        let at = |name: &str, socket: &str| {
+            target(serde_json::json!({"ssh":{"host":name,"user":"","port":null,"folder":""},"socket":socket})).unwrap()
+        };
+        let running = |path: &str| {
+            Command::new("/usr/bin/pgrep")
+                .args(["-f", &format!("^/usr/bin/ssh .*{path}:")])
+                .stdout(Stdio::null())
+                .status()
+                .unwrap()
+                .success()
+        };
+        for watch in [false, true] {
+            if watch {
+                std::env::set_var("STACKLAB_TEST_SSH_WATCH", "1");
+            }
+            let refused = connect(&at("unknown", &file("engine.sock"))).err().unwrap();
+            assert!(refused.contains("not trusted"), "{refused}");
+            let missing = connect(&at("good", &file("missing.sock"))).err().unwrap();
+            assert!(missing.contains("remote Docker socket"), "{missing}");
+            assert!(status().is_none());
+
+            let docker = connect(&at("good", &file("engine.sock"))).unwrap();
+            assert_eq!(docker.server, "loopback-engine");
+            assert_eq!(docker.place(), "Remote Docker (good)");
+            docker.verify().unwrap();
+            let socket = docker.connection.socket.clone();
+            let folder = std::path::Path::new(&socket).parent().unwrap().to_owned();
+            assert_eq!(folder.metadata().unwrap().mode() & 0o777, 0o700);
+            assert!(running(&socket));
+            disconnect();
+            assert!(!running(&socket) && !folder.exists());
+            assert!(docker.verify().is_err());
+        }
+
+        // The watching shell also stops ssh when StackLab disappears.
+        let local = root.join("orphan.sock");
+        let local = local.to_str().unwrap();
+        let mut args = at("good", &file("engine.sock")).arguments(local).unwrap();
+        args.splice(0..0, ["-F".into(), file("config")]);
+        let mut shell = command(args).spawn().unwrap();
+        for _ in 0..100 {
+            if std::path::Path::new(local).exists() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+        assert!(running(local));
+        drop(shell.stdin.take());
+        let _ = shell.wait();
+        assert!(!running(local));
     }
 
     /// Needs a disposable sshd and Docker daemon. STACKLAB_TEST_SSH_CONFIG defines

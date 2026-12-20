@@ -1,7 +1,7 @@
 import { commandError } from "../ipc/errors";
 import { useEffect, useState } from "react";
 import {
-  demo, desktop, dockerDesktop, multiRuntime, selectEngine, engine, engines, engineState, inspectEngine, installRuntime, manageStacklab,
+  demo, desktop, dockerDesktop, multiRuntime, selectEngine, engine, engines, engineState, profiles, inspectEngine, installRuntime, manageStacklab,
   type Engine, type EngineReport,
 } from "../inventory";
 import type { Page } from "../domain/resources";
@@ -75,7 +75,7 @@ export function EngineCenter({ navigate, control }: { navigate: (page: Page) => 
     <div className="engine-center">
       <section aria-label="Available engines">
         <h2>Engines</h2>
-        {(Object.keys(engines) as Engine[]).filter(key => !dockerDesktop || key === "local").map(key =>
+        {profiles.map(key =>
           <button key={key} className="engine-card" disabled={!!action || asking !== null} aria-pressed={target === key}
             onClick={() => { if (target !== key) { choose(key); refresh(); } }}>
             <span><b>{engines[key]}</b>{available && engine === key && <small>Setup default</small>}</span>

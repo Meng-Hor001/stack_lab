@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "../components/Icon";
-import { demo, installed, switchDemo, dockerDesktop, engine, engines, engineState, inspectEngine, selectEngine, type EngineReport } from "../inventory";
+import { demo, installed, switchDemo, dockerDesktop, engine, engines, engineState, profiles, inspectEngine, selectEngine, type EngineReport } from "../inventory";
 import { commandError } from "../ipc/errors";
 import { setupEngine, setupMessages } from "../state/setupEngine";
 import "./EngineCenter.css";
 
-const profiles = [
+const choices = [
   ["native", "Managed rootless engine"],
   ["podman", "Existing user socket"],
   ["rootless", "User Docker socket"],
@@ -13,9 +13,8 @@ const profiles = [
   ["local", dockerDesktop ? "Docker Desktop" : "Local Unix socket"],
   ["remote", "Another computer, over SSH"],
 ] as const;
-const options = dockerDesktop ? profiles.filter(([key]) => key === "local") :
-  profiles;
-type Choice = typeof profiles[number][0];
+const options = choices.filter(([key]) => profiles.includes(key));
+type Choice = typeof choices[number][0];
 
 /** Choosing an engine on first launch, or a lost connection when `lost` holds the time of the last good snapshot. */
 export function EnginePicker({ lost, reconnect, dismiss }: { lost?: string; reconnect?: () => void; dismiss?: () => void }) {

@@ -371,12 +371,9 @@ impl Docker {
         let data = info(&socket)?;
         #[cfg(target_os = "linux")]
         let data = normalize_podman(engine, &resolved, data)?;
-        #[cfg(target_os = "linux")]
         let host = (engine == Engine::Remote)
             .then(super::remote::host)
             .flatten();
-        #[cfg(not(target_os = "linux"))]
-        let host = None;
         Ok(Self {
             socket,
             server: data.id,

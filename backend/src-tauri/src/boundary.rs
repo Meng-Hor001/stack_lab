@@ -178,7 +178,7 @@ fn valid(command: &str, payload: &Value) -> bool {
             )
         }
         "open_stacklab_project" => args["releases"].is_boolean(),
-        #[cfg(target_os = "linux")]
+        #[cfg(unix)]
         "remote_docker" => {
             args["action"].to_string().len() <= 4096
                 && serde_json::from_value::<crate::adapters::remote::Action>(args["action"].clone())
@@ -579,7 +579,7 @@ mod tests {
         archive["path"] = json!("/tmp/file");
         assert!(!valid("container_archive", &archive));
     }
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     #[test]
     fn remote_runtime_is_limited_to_host_independent_commands() {
         assert!(include_str!("../permissions/desktop.toml").contains("\"remote_docker\""));

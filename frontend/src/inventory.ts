@@ -9,7 +9,7 @@ export * from "./domain/containers.ts";
 export { engines, engineState, type Engine } from "./state/engine.ts";
 
 const bridge = desktopBridge(window);
-export const { engine, desktop, demo, firstLaunch, dockerDesktop, engineLabel, selectEngine, disconnect } =
+export const { engine, desktop, demo, firstLaunch, dockerDesktop, profiles, engineLabel, selectEngine, disconnect } =
   engineSession(window, Boolean(bridge));
 export const installed = Boolean(bridge);
 export function switchDemo(enabled:boolean) {

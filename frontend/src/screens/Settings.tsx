@@ -1,6 +1,6 @@
 import { LocalHttps } from "../components/LocalHttps";
 import { useEffect, useState, type ReactNode } from "react";
-import { multiRuntime, setMultiRuntime, apiCredentials, demo, desktop, disconnect, dockerDesktop, engine, engines, installed, remote, selectEngine, switchDemo, type Engine } from "../inventory";
+import { multiRuntime, setMultiRuntime, apiCredentials, demo, desktop, disconnect, dockerDesktop, engine, engines, installed, profiles, remote, selectEngine, switchDemo, type Engine } from "../inventory";
 import { commandError } from "../ipc/errors";
 import { version } from "../components/About";
 import { ConfirmDialog } from "../components/ConfirmDialog";
@@ -59,7 +59,7 @@ export function Settings({ header, containers, rows=[] }: { header: Session; con
           <label className="field">Engine profile
             <Select aria-label="Engine profile" value={demo ? "local" : engine} disabled={!desktop}
               onChange={e => { if (e.target.value !== engine) selectEngine(e.target.value as Engine); }}>
-              {(Object.keys(engines) as Engine[]).filter(key => dockerDesktop ? key === "local" : key !== "remote" || engine === key || remote.available()).map(key => <option key={key} value={key}>{engines[key]}</option>)}
+              {profiles.filter(key => key !== "remote" || engine === key || remote.available()).map(key => <option key={key} value={key}>{engines[key]}</option>)}
             </Select></label>
           {demo && !installed ? <a className="btn danger" href="?">Disconnect</a> :
             <button className="btn danger" disabled={!installed} onClick={() => demo ? switchDemo(false) : disconnect()}>Disconnect</button>}
