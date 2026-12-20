@@ -1,10 +1,18 @@
 # StackLab roadmap
 
-## Current milestone — v1.8.0
+## v1.8.1 — Community documentation and Apache 2.0 licensing
+
+Improve installation instructions, demo screenshots, contributor guidance and reporting templates. Prepare a public project site.
+
+## Proposed next milestone — v1.9.0
+
+Explore container log search, filtering and export. Use a request ID to connect a failed request to relevant logs where the service records it. Test sustained output and make gaps visible. Scope and timing are subject to feedback.
+
+## Released — [v1.8.0](https://github.com/Meng-Hor001/stack_lab/releases/tag/v1.8.0)
 
 **v1.8.0 — API Client collections and environments.** Save HTTP requests in collections and folders. Create a Development environment with a `base_url` variable and save a request to `{{base_url}}/orders`. In New environment, copy variables from Development, change the URL and save as Staging. Saving activates Staging. Switch back using the environment picker in the sidebar or tab strip. Secret values must be entered separately in each environment. Ordinary values are stored in plain text.
 
-### Before release
+### Regression checklist
 
 - Check collection and folder navigation, request names and environment switching with the sidebar open and closed.
 - Build the frontend and debug desktop app, then run `python3 scripts/check-desktop-local.py --library` on Linux with port 1420 free. The test uses a disposable profile and starts the app twice.
@@ -14,7 +22,7 @@
 
 ## Earlier milestones
 
-**Build local Docker volume backup and restore next.** Make that the main goal of v1.6.0. A developer should be able to recover a project’s files into a fresh volume and verify the application works while the original volume remains untouched.
+**v1.6.0 — Local Docker volume backup and restore.** A developer should be able to recover a project’s files into a fresh volume and verify the application works while the original volume remains untouched.
 
 ## Why this comes first
 

@@ -1,20 +1,67 @@
+<p align="center"><img src="frontend/public/icons/mark.svg" alt="" width="90"></p>
+
 # StackLab
 
-StackLab is a desktop application for managing local containers. It uses Rust,
-Tauri and React. The working tree opens Containers on the selected runtime. Multi-runtime inventory is optional on Linux.
+[![Desktop builds](https://github.com/Meng-Hor001/stack_lab/actions/workflows/desktop.yml/badge.svg?branch=Main)](https://github.com/Meng-Hor001/stack_lab/actions/workflows/desktop.yml)
+[![Latest release](https://img.shields.io/github/v/release/Meng-Hor001/stack_lab)](https://github.com/Meng-Hor001/stack_lab/releases/latest)
 
-See [local tools and limitations](docs/local-tools.md) for Compose, HTTPS, workflows and diagnostics. See the [1.8.0 release notes](docs/releases/v1.8.0.md) for installation and platform limitations.
+**Inspect a local container, test its API and read the service logs in one desktop workspace.** StackLab runs on Linux, Windows and macOS. It uses Rust, Tauri and React.
+
+[Download](https://github.com/Meng-Hor001/stack_lab/releases/latest) · [Installation](#install-or-remove-stacklab) · [Roadmap](docs/roadmap.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
+
+![StackLab demo showing an Orders API health check, a 200 OK response and the service logs](site/images/api.png)
+
+## License
+
+StackLab is licensed under the [Apache License 2.0](LICENSE). Third-party components retain their own licenses, including [IBM Plex Sans](frontend/src/fonts/LICENSE-ibm-plex-sans.txt) and [IBM Plex Mono](frontend/src/fonts/LICENSE-ibm-plex-mono.txt).
+
+## Try a request without Docker
+
+With Node 22.13+ and pnpm 10 installed, run these commands from the repository root.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm dev:web
+```
+
+Open [the browser demo](http://127.0.0.1:1420/?demo=1). Select **API client → Orders → Health check** and click **Send**. Look for HTTP 200 and the matching log entry. Under **Checks**, enter 200 as the expected status. The demo uses synthetic data and leaves local containers untouched.
+
+| [Container inventory](site/images/containers.png) | [Volume inventory](site/images/volumes.png) |
+| --- | --- |
+| ![Running and stopped containers grouped by Compose project](site/images/containers.png) | ![Volume sizes and attachments in the demo](site/images/volumes.png) |
+
+## Where StackLab fits
+
+| Workflow | Starting point |
+| --- | --- |
+| Manage a Docker Desktop runtime and inspect its containers | [Docker Desktop Containers view](https://docs.docker.com/desktop/use-desktop/container/) |
+| Organize API requests into reusable collections | [Postman collections](https://learning.postman.com/docs/collections/collections-overview/) |
+| Follow a local service from its published port to a request, response and logs | StackLab on a supported runtime. On Windows and macOS, start Docker Desktop with Linux containers first. |
+
+See [local tools and limitations](docs/local-tools.md) for Compose, HTTPS, workflows and diagnostics. Check the [release notes](docs/releases/v1.8.1.md) before upgrading.
+
+## How it works
+
+```mermaid
+flowchart LR
+  UI[React interface] --> IPC[Typed Tauri commands]
+  IPC --> Rust[Rust validation and adapters]
+  Rust --> Engine[Local container runtime]
+  Rust --> HTTP[HTTP services]
+  Rust --> DB[(SQLite workspace)]
+  UI --> Demo[In-memory demo fixtures]
+```
 
 ## Install or remove StackLab
 
-The examples below use the upcoming build. Substitute the version you download. Download your installer and **SHA256SUMS** from [GitHub Releases](https://github.com/Meng-Hor001/stack_lab/releases/latest).
+Replace the example version with the version you download. Download your installer and **SHA256SUMS** from [GitHub Releases](https://github.com/Meng-Hor001/stack_lab/releases/latest).
 Compare the file’s SHA-256 digest against the matching line. Use `sha256sum`
 on Linux, `shasum -a 256` on macOS or `Get-FileHash` in PowerShell.
 
 | Platform | Install | Remove |
 | --- | --- | --- |
-| Arch Linux x86-64 | `sudo pacman -U ./stacklab-1.8.0-1-x86_64.pkg.tar.zst` | `sudo pacman -R stacklab` |
-| Ubuntu x86-64 | `sudo apt install ./StackLab_1.8.0_amd64.deb` | `sudo apt remove stack-lab` |
+| Arch Linux x86-64 | `sudo pacman -U ./stacklab-1.8.1-1-x86_64.pkg.tar.zst` | `sudo pacman -R stacklab` |
+| Ubuntu x86-64 | `sudo apt install ./StackLab_1.8.1_amd64.deb` | `sudo apt remove stack-lab` |
 | Linux AppImage | Grant execute permission and open the file. FUSE 2 may be required. | Delete the AppImage |
 | Windows x64 | Run the unsigned setup executable | Settings → Apps → Installed apps → StackLab → Uninstall |
 | macOS | Drag StackLab from the DMG to Applications. This build is ad hoc signed and may be blocked by Gatekeeper. | Move StackLab from Applications to Trash |

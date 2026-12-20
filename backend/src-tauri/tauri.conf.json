@@ -24,6 +24,11 @@
   },
   "bundle": {
     "active": true,
+    "resources": {
+      "../../LICENSE": "licenses/LICENSE",
+      "../../frontend/src/fonts/LICENSE-ibm-plex-mono.txt": "licenses/LICENSE-ibm-plex-mono.txt",
+      "../../frontend/src/fonts/LICENSE-ibm-plex-sans.txt": "licenses/LICENSE-ibm-plex-sans.txt"
+    },
     "icon": [
       "icons/icon.png"
     ],

@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
-cp packaging/arch/{PKGBUILD,stacklab.desktop} backend/src-tauri/icons/icon.png target/release/stacklab "$stage/"
+cp LICENSE frontend/src/fonts/LICENSE-ibm-plex-*.txt packaging/arch/{PKGBUILD,stacklab.desktop} backend/src-tauri/icons/icon.png target/release/stacklab "$stage/"
 desktop-file-validate "$stage/stacklab.desktop"
 if [[ ${1:-} == --container ]]; then
   docker run --rm -v "$stage:/input:ro" archlinux:base bash -euc '

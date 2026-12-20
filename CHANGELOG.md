@@ -1,5 +1,12 @@
 # StackLab changes
 
+## 1.8.1
+
+- License StackLab under Apache 2.0 and include license files with distributed packages.
+
+- Add a guided demo, screenshots, architecture diagram and static project site.
+- Update contributor and reporting guidance, issue templates and the pull request checklist.
+
 ## 1.8.0
 
 - Drag saved HTTP requests between collections and folders. Right-click to duplicate requests, folders or entire collections. Collapsed rows are remembered per workspace.

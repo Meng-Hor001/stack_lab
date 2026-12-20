@@ -1,6 +1,21 @@
 # Contributing to StackLab
 
-The repository owner still needs to confirm the project license and private reporting contact before external contributions open. Read [SECURITY.md](SECURITY.md) before submitting a report.
+Read the [community guidelines](CODE_OF_CONDUCT.md). Use [bug reports and feature requests](https://github.com/Meng-Hor001/stack_lab/issues/new/choose) for public feedback. For sensitive concerns follow [SECURITY.md](SECURITY.md). StackLab accepts contributions under the [Apache License 2.0](LICENSE). Submit only work you have permission to contribute. Fork the repository, create a branch from `Main` and open a pull request against `Main` with your test results.
+
+## Try the demo
+
+Install Node 22.13+ and pnpm 10. From the repository root run `pnpm install --frozen-lockfile` and `pnpm dev:web`. Visit [the isolated demo](http://127.0.0.1:1420/?demo=1). No engine is required. Open API client → Health check → Send. The sample response should show HTTP 200.
+
+## Where to start
+
+| Area | Source | Verification |
+| --- | --- | --- |
+| Screens and controls | `frontend/src/screens`, `frontend/src/components` | Demo and `pnpm test:web` |
+| Request and collection rules | `frontend/src/domain` | `node --experimental-strip-types --test frontend/tests/api-library.mjs` |
+| Desktop bridge | `frontend/src/ipc`, `backend/src-tauri/src/commands` | Rust tests and desktop smoke checks |
+| Runtime adapters | `backend/src-tauri/src/adapters`, `backend/engine` | Unit tests and disposable fixtures |
+
+## Full verification
 
 Use Node 22.13 or newer, pnpm 10, stable Rust and the Tauri 2 prerequisites for the target platform. See [README.md](README.md) for platform notes. Use the committed lockfiles.
 

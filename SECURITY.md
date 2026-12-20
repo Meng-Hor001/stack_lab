@@ -1,6 +1,6 @@
 # Security reporting
 
-Do not publish sensitive reports, exploit details, access tokens, engine identities, private logs or workspace backups in public issues. Use the repository Security tab's private reporting option if available. If unavailable, ask the maintainer for a private channel without disclosing the substance of the issue. A dedicated channel still needs owner verification.
+Do not publish sensitive reports, exploit details, access tokens, engine identities, private logs or workspace backups in public issues. Check the [Security tab](https://github.com/Meng-Hor001/stack_lab/security) for **Report a vulnerability**. If that option is missing, open a blank issue titled “Private contact requested” with no technical details. Wait for a verified private channel before sending evidence.
 
 Include the affected build, OS, engine family, synthetic reproduction, observed impact and whether the result depends on a particular workspace or credential store. Replace all real credentials and customer data. Review diagnostic exports before sharing.
 

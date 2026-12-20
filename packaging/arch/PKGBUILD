@@ -1,15 +1,17 @@
 pkgname=stacklab
-pkgver=1.8.0
+pkgver=1.8.1
 pkgrel=1
 pkgdesc='Manage local containers with StackLab'
 arch=('x86_64')
 url='https://github.com/Meng-Hor001/stack_lab'
-license=('LicenseRef-StackLab')
+license=('Apache-2.0')
 depends=('webkit2gtk-4.1' 'gtk3' 'sqlite' 'curl' 'glibc' 'gcc-libs')
 optdepends=('docker: Docker CLI and local Docker engine' 'podman: rootless StackLab Engine')
 options=('!strip' '!debug')
 # Package only the binary and resources staged by scripts/package-arch.sh.
 package() {
+  install -Dm644 "$startdir/LICENSE" "$pkgdir/usr/share/licenses/stacklab/LICENSE"
+  install -m644 "$startdir"/LICENSE-ibm-plex-*.txt "$pkgdir/usr/share/licenses/stacklab/"
   install -Dm755 "$startdir/stacklab" "$pkgdir/usr/bin/stacklab"
   install -Dm644 "$startdir/stacklab.desktop" "$pkgdir/usr/share/applications/stacklab.desktop"
   install -Dm644 "$startdir/icon.png" "$pkgdir/usr/share/icons/hicolor/128x128/apps/stacklab.png"

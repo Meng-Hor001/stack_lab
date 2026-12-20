@@ -1,0 +1,39 @@
+* {box-sizing:border-box}
+:root {color-scheme:dark;--mint:#6fe1c2;--rule:1px solid #27323e}
+body {margin:auto;padding:0 5%;max-width:1370px;background:radial-gradient(ellipse 55% 32% at 50% 34%,#113234,transparent),#090e15;color:#eff5fa;font:16px/1.55 system-ui,sans-serif}
+header,nav,footer,.actions,.switch,figcaption {display:flex;align-items:center;gap:28px}
+header {height:82px;justify-content:space-between;border-bottom:var(--rule)}
+img {display:block;max-width:100%}
+a,button {font:600 15px system-ui;color:inherit;text-decoration:none}
+a:hover,small,.label,em {color:var(--mint)}
+.intro {text-align:center;padding:72px 0 54px}
+.label,small,figcaption span+span {font:12px/1.5 monospace;letter-spacing:.09em}
+h1 {font-size:clamp(36px,6.7vw,94px);line-height:1.02;letter-spacing:-.062em;margin:22px auto}
+em {font-style:normal}
+p,figcaption,footer {color:#acbbcb}
+.intro p {font-size:clamp(17px,1.6vw,21px);max-width:620px;margin:24px auto 32px}
+.actions,.switch {justify-content:center}
+.download {background:var(--mint);padding:15px 22px;border-radius:9px;color:#071916}
+.download:hover {background:#acffe5;color:#071916}
+.switch {margin:auto;gap:4px}
+button {border:0;background:transparent;color:#acbbcb;cursor:pointer;padding:10px 18px;border-radius:8px}
+button:hover,button[aria-pressed=true] {background:#1d3437;color:var(--mint)}
+figure {margin:17px 0 0}
+#screen {width:100%;border:var(--rule);border-radius:14px;box-shadow:0 24px 60px #0005}
+figcaption {justify-content:space-between;margin:16px 0;font-size:14px}
+figcaption span+span {white-space:nowrap}
+.features {display:grid;grid-template-columns:repeat(3,1fr);gap:5%;margin:72px 0}
+article {border-top:var(--rule);padding-top:24px}
+h2 {letter-spacing:-.04em;margin:14px 0 4px}
+article p {margin:0}
+footer {border-top:var(--rule);padding:30px 0;flex-wrap:wrap}
+footer span {margin-right:auto}
+@media(max-width:720px){
+ header {height:68px} header img {width:112px}
+ .intro {padding:48px 0 36px}
+ .features {display:block;margin:30px 0} article {margin:24px 0}
+ nav,footer,.actions {gap:14px}
+ button,a {font-size:13px} button {padding:10px}
+ .download {padding:13px}
+ figcaption span+span {display:none} footer span {width:100%}
+}

@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>StackLab · Local containers and API testing</title>
+<meta name="description" content="Inspect local containers, test HTTP requests and follow service logs in a desktop workspace for Linux, Windows and macOS.">
+<link rel="icon" href="images/mark.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><a href="./"><img src="images/stacklab.svg" width="136" alt="StackLab"></a>
+<nav><a href="https://github.com/Meng-Hor001/stack_lab#readme">Docs</a><a href="https://github.com/Meng-Hor001/stack_lab">GitHub ↗</a></nav></header>
+<main>
+<section class="intro">
+<div class="label">DESKTOP  /  LINUX · WINDOWS · macOS</div>
+<h1>From container to<br><em>API response.</em></h1>
+<p>Inspect a running service, send a request to its published port and read the logs alongside the response.</p>
+<div class="actions"><a class="download" href="https://github.com/Meng-Hor001/stack_lab/releases/latest">Download StackLab ↓</a><a href="https://github.com/Meng-Hor001/stack_lab#install-or-remove-stacklab">Install guide →</a></div>
+</section>
+<section aria-label="Product screenshots">
+<div class="switch" aria-label="Preview a workspace" role="group">
+<button aria-pressed="true" data-screen="api">API client</button>
+<button aria-pressed="false" data-screen="containers">Containers</button>
+<button aria-pressed="false" data-screen="volumes">Volumes</button>
+</div>
+<figure><a href="images/api.png" id="full"><img id="screen" src="images/api.png" alt="The Orders health check returns HTTP 200 beside recent service logs."></a>
+<figcaption><span id="caption" aria-live="polite">The Orders health check returns HTTP 200 beside recent service logs.</span><span>DEMO DATA</span></figcaption></figure>
+</section>
+<section class="features">
+<article><small>01 / RUNTIME</small><h2>Find the service</h2><p>Filter running containers, inspect port mappings and see which services belong to a Compose project.</p></article>
+<article><small>02 / REQUEST</small><h2>Repeat a check</h2><p>Save a request in a collection. Switch environments to reuse it with a different base URL.</p></article>
+<article><small>03 / STORAGE</small><h2>Restore a copy</h2><p>Back up an eligible local Docker volume while its workload is stopped. Restore into a fresh volume and keep the original intact.</p></article>
+</section>
+</main>
+<footer><span>StackLab</span><a href="https://github.com/Meng-Hor001/stack_lab/blob/Main/LICENSE">Apache 2.0</a><a href="https://github.com/Meng-Hor001/stack_lab/blob/Main/docs/roadmap.md">Roadmap</a><a href="https://github.com/Meng-Hor001/stack_lab/blob/Main/CONTRIBUTING.md">Contribute</a><a href="https://github.com/Meng-Hor001/stack_lab/issues/new/choose">Feedback</a></footer>
+<script>
+const screenImage = document.querySelector("#screen");
+const captions = {
+  api: screenImage.alt,
+  containers: "The Orders Compose project groups the API, database and cache in the container inventory.",
+  volumes: "The volume inventory shows storage usage and which volumes are attached."
+};
+const buttons = document.querySelectorAll("button[data-screen]");
+for (const button of buttons) button.onclick = () => {
+  const key = button.dataset.screen;
+  for (const item of buttons) item.setAttribute("aria-pressed",String(item === button));
+  document.querySelector("#full").href = screenImage.src = "images/" + key + ".png";
+  document.querySelector("#caption").textContent = screenImage.alt = captions[key];
+};
+</script>
+</body>
+</html>
