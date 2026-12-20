@@ -36,7 +36,7 @@ def install(file):
     os.environ['APPIMAGE_EXTRACT_AND_RUN']='1'
     return app
 def launch(app):
-    run(app,'--check-workflow','fixtures/workflows/orders.json')
+    run(app,'--check-workflow',Path('fixtures/workflows/orders.json').resolve())
     proc=subprocess.Popen([app])
     try:
         for _ in range(60):
@@ -53,6 +53,13 @@ old,=Path('old').resolve().rglob('*.'+suffix)
 new,=Path('candidate').resolve().rglob('*.'+suffix)
 assert digest(old)+'  '+old.name in Path('old/SHA256SUMS').read_text()
 app=install(old)
+data.mkdir(parents=True,exist_ok=True)
+with sqlite3.connect(db) as fixture:
+    fixture.executescript(Path('backend/src-tauri/migrations/001_workspaces.sql').read_text())
+    fixture.execute("INSERT INTO workspaces(id,name) VALUES('a30817c4-86b4-432c-b1cc-206865b74cd2','Original')")
+    fixture.execute("INSERT INTO selection VALUES(1,'a30817c4-86b4-432c-b1cc-206865b74cd2')")
+fixture.close()
+db.chmod(0o600)
 launch(app)
 with sqlite3.connect(db) as conn:
     conn.execute("UPDATE workspaces SET name='Upgrade fixture' WHERE id=(SELECT workspace_id FROM selection WHERE slot=1)")
@@ -64,7 +71,37 @@ if kind=='deb':
     result=subprocess.run(['sudo','apt-get','--assume-no','install',new])
     assert result.returncode and digest(app)==before
     print('Declined apt transaction left old binary intact')
-    launch(app)
+elif kind=='nsis':
+    import ctypes
+    ui=ctypes.windll.user32
+    proc=subprocess.Popen([new])
+    for _ in range(40):
+        time.sleep(0.5)
+        hwnd=ui.FindWindowW('#32770',None)
+        pid=ctypes.c_ulong()
+        ui.GetWindowThreadProcessId(hwnd,ctypes.byref(pid))
+        if hwnd and pid.value==proc.pid:
+            ui.PostMessageW(hwnd,0x10,0,0)
+            break
+    for _ in range(10):
+        if proc.poll() is not None: break
+        time.sleep(0.5)
+        hwnd=ui.FindWindowW('#32770',None)
+        ui.GetWindowThreadProcessId(hwnd,ctypes.byref(pid))
+        if hwnd and pid.value==proc.pid: ui.PostMessageW(hwnd,0x111,6,0)
+    assert proc.wait(timeout=10)!=0
+elif kind=='appimage':
+    subprocess.run(['cp','-i',new,app],input=b'n\n',check=True)
+elif kind=='mac':
+    mount=temp/'preview'
+    run('hdiutil','attach','-nobrowse','-mountpoint',mount,new)
+    try:
+        subprocess.run(['cp','-i',mount/'StackLab.app/Contents/MacOS/stacklab',app],input=b'n\n')
+    finally:
+        run('hdiutil','detach',mount)
+assert digest(app)==before
+launch(app)
+print('Original executable unchanged and launchable after cancellation')
 app=install(new)
 assert digest(app)!=before
 launch(app)
