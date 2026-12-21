@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Icon } from "../components/Icon";
-import { dockerDesktop, selectEngine, switchDemo } from "../inventory";
+import { platform, selectEngine, switchDemo } from "../inventory";
 import { commandError } from "../ipc/errors";
 import { setupEngine, setupMessages, type SetupStep } from "../state/setupEngine";
 import { EnginePicker } from "./EnginePicker";
@@ -8,8 +8,16 @@ import "./Welcome.css";
 
 const steps: [SetupStep, string, string][] = [
   ["check", "Check this computer", "Looks for the parts StackLab Engine needs."],
-  ["install", "Install missing parts", "Asks for your administrator password. Skipped if nothing is missing."],
-  ["start", "Start StackLab Engine", "Runs under your own user account, separate from any Docker you already have."],
+  ["install", "Install missing parts", {
+    linux: "Asks for your administrator password. Skipped if nothing is missing.",
+    windows: "Downloads about 150 MB. If WSL 2 is missing, Windows asks for administrator approval and may need a restart.",
+    macos: "Downloads the tools for a private Linux virtual machine. No administrator password is needed.",
+  }[platform]],
+  ["start", "Start StackLab Engine", {
+    linux: "Runs under your own user account, separate from any Docker you already have.",
+    windows: "Runs in its own WSL 2 environment, separate from Docker Desktop.",
+    macos: "The first start downloads Linux and Docker, about 1 GB. It runs separately from Docker Desktop.",
+  }[platform]],
 ];
 
 /** The intro, or setup progress when `reached` lists the steps begun so far. */
@@ -54,9 +62,9 @@ export function WelcomePage({ reached, error, setup, demo, connect }: {
   </main>;
 }
 
-/** First launch. Docker Desktop computers have no StackLab Engine to set up, so they choose a connection instead. */
+/** First launch. */
 export function Welcome() {
-  const [connecting, connect] = useState(dockerDesktop);
+  const [connecting, connect] = useState(false);
   const [reached, reach] = useState<SetupStep[]>();
   const [error, fail] = useState("");
   async function setup() {
@@ -70,6 +78,6 @@ export function Welcome() {
       reach(undefined);
     }
   }
-  if (connecting) return <EnginePicker dismiss={dockerDesktop ? undefined : () => connect(false)}/>;
+  if (connecting) return <EnginePicker dismiss={() => connect(false)}/>;
   return <WelcomePage reached={reached} error={error} setup={() => void setup()} demo={() => switchDemo(true)} connect={() => connect(true)}/>;
 }

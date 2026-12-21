@@ -98,12 +98,12 @@ test("Engine Center distinguishes missing prerequisites, stopped and unhealthy s
   await assert.rejects(inspectEngine("native"),/desktop app/);
 });
 
-test("Windows and macOS desktop use local Docker even with a saved Linux engine", async () => {
+test("Windows and macOS desktop use local Docker when a Linux-only engine was saved", async () => {
   for (const userAgent of ["Windows NT 10.0", "Macintosh"]) {
     globalThis.window = {
       __TAURI__: { core: {} },
       navigator: { userAgent },
-      sessionStorage: { getItem: () => "native" },
+      sessionStorage: { getItem: key => key === "stacklab.engine" ? "podman" : null },
     };
     const api = await import("../src/inventory.ts?platform=" + encodeURIComponent(userAgent));
     assert.equal(api.engine, "local");
@@ -112,7 +112,7 @@ test("Windows and macOS desktop use local Docker even with a saved Linux engine"
 });
 
 test("macOS offers Remote Docker and Windows does not", async () => {
-  for (const [userAgent, engine, profiles] of [["Macintosh", "remote", ["local", "remote"]], ["Windows NT 10.0", "local", ["local"]]]) {
+  for (const [userAgent, engine, profiles] of [["Macintosh", "remote", ["native", "local", "remote"]], ["Windows NT 10.0", "local", ["native", "local"]]]) {
     globalThis.window = { __TAURI__: { core: {} }, navigator: { userAgent }, sessionStorage: { getItem: () => null },
       localStorage: { getItem: key => key === "stacklab.engine" ? "remote" : null } };
     const api = await import("../src/inventory.ts?remote=" + encodeURIComponent(userAgent));
@@ -153,11 +153,22 @@ test("setup is opt-in, sends no package names, and opens Engine Center once", as
   assert.deepEqual(calls, [["install_runtime"]]);
 });
 
-test("browser and Docker Desktop cannot request a Linux install", async () => {
-  for (const userAgent of ["", "Windows NT", "Macintosh"]) {
-    globalThis.window = {navigator: {userAgent}, __TAURI__: userAgent ? {core: {}} : undefined};
-    const api = await import("../src/inventory.ts?blocked=" + encodeURIComponent(userAgent));
-    await assert.rejects(api.installRuntime(), /Linux desktop/);
+test("only the desktop app can set up StackLab Engine", async () => {
+  globalThis.window = {navigator: {userAgent: ""}};
+  await assert.rejects((await import("../src/inventory.ts?blocked")).installRuntime(), /desktop app/);
+});
+
+test("Windows and macOS keep a saved StackLab Engine and can set it up", async () => {
+  for (const [userAgent, platform] of [["Windows NT 10.0", "windows"], ["Macintosh", "macos"]]) {
+    const calls = [];
+    globalThis.window = { navigator: { userAgent }, __TAURI__: { core: { invoke: async name => { calls.push(name); } } },
+      localStorage: { getItem: key => key === "stacklab.engine" ? "native" : null } };
+    const api = await import("../src/inventory.ts?managed=" + platform);
+    assert.equal(api.engine, "native");
+    assert.equal(api.platform, platform);
+    await api.installRuntime();
+    await api.manageStacklab(true, "native");
+    assert.deepEqual(calls, ["install_runtime", "manage_stacklab"]);
   }
 });
 

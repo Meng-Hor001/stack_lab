@@ -1,5 +1,10 @@
 # StackLab changes
 
+## 1.16.0
+
+- Run containers on Windows and macOS without Docker Desktop. StackLab Engine sets up Docker in a private WSL 2 environment on Windows and a private virtual machine on macOS.
+- Set up, start and stop the engine from the welcome screen, sidebar and Engine Center.
+
 ## 1.15.0
 
 - Connect to Docker on another computer over SSH from macOS, as on Linux.

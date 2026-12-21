@@ -36,9 +36,9 @@ Open [the browser demo](http://127.0.0.1:1420/?demo=1). Select **API client → 
 | --- | --- |
 | Manage a Docker Desktop runtime and inspect its containers | [Docker Desktop Containers view](https://docs.docker.com/desktop/use-desktop/container/) |
 | Organize API requests into reusable collections | [Postman collections](https://learning.postman.com/docs/collections/collections-overview/) |
-| Follow a local service from its published port to a request, response and logs | StackLab on a supported runtime. On Windows and macOS, start Docker Desktop with Linux containers first. |
+| Follow a local service from its published port to a request, response and logs | StackLab on a supported runtime. On Windows and macOS, set up StackLab Engine or start Docker Desktop with Linux containers. |
 
-See [local tools and limitations](docs/local-tools.md) for Compose, HTTPS, workflows and diagnostics. Check the [release notes](docs/releases/v1.15.0.md) before upgrading.
+See [local tools and limitations](docs/local-tools.md) for Compose, HTTPS, workflows and diagnostics. Check the [release notes](docs/releases/v1.16.0.md) before upgrading.
 
 ## How it works
 
@@ -60,8 +60,8 @@ on Linux, `shasum -a 256` on macOS or `Get-FileHash` in PowerShell.
 
 | Platform | Install | Remove |
 | --- | --- | --- |
-| Arch Linux x86-64 | `sudo pacman -U ./stacklab-1.15.0-1-x86_64.pkg.tar.zst` | `sudo pacman -R stacklab` |
-| Ubuntu x86-64 | `sudo apt install ./StackLab_1.15.0_amd64.deb` | `sudo apt remove stack-lab` |
+| Arch Linux x86-64 | `sudo pacman -U ./stacklab-1.16.0-1-x86_64.pkg.tar.zst` | `sudo pacman -R stacklab` |
+| Ubuntu x86-64 | `sudo apt install ./StackLab_1.16.0_amd64.deb` | `sudo apt remove stack-lab` |
 | Linux AppImage | Grant execute permission and open the file. FUSE 2 may be required. | Delete the AppImage |
 | Windows x64 | Run the unsigned setup executable | Settings → Apps → Installed apps → StackLab → Uninstall |
 | macOS | Drag StackLab from the DMG to Applications. This build is ad hoc signed and may be blocked by Gatekeeper. | Move StackLab from Applications to Trash |
@@ -389,7 +389,9 @@ boundaries, test scope and remaining work.
 
 ## macOS and Windows (experimental)
 
-Start Docker Desktop with Linux containers and open StackLab. The desktop app uses Local Docker and requires the Docker CLI. It does not install or start a daemon. No Podman setup is needed. Actions affect your existing Docker containers.
+Choose **Set up StackLab** on first launch to use the built-in StackLab Engine without Docker Desktop. See [what it installs](docs/local-tools.md#stacklab-engine-on-windows-and-macos).
+
+To use Docker Desktop instead, start it with Linux containers and choose **Connect your engine → Local Docker**. StackLab does not install or start Docker Desktop, and actions affect your existing Docker containers.
 
 Windows uses the local docker_engine named pipe. macOS uses ~/.docker/run/docker.sock or /var/run/docker.sock. Remote contexts are ignored. For development, install Node, pnpm, Rust and the native Tauri build prerequisites, then run `pnpm install` and `pnpm dev`.
 

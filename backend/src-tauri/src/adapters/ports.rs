@@ -18,6 +18,16 @@ impl Provider for Docker {
                 stacklab_engine::Runtime::current()?.stop()?;
                 None
             }
+            #[cfg(not(target_os = "linux"))]
+            (Engine::Native, true) => {
+                super::desktop::platform::start()?;
+                Some(Docker::connect(target)?)
+            }
+            #[cfg(not(target_os = "linux"))]
+            (Engine::Native, false) => {
+                super::desktop::platform::stop()?;
+                None
+            }
             (Engine::Stacklab, true) => Some(engine::start()?),
             (Engine::Stacklab, false) => {
                 engine::stop()?;

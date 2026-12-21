@@ -1,7 +1,7 @@
 import { commandError } from "../ipc/errors";
 import { useEffect, useState } from "react";
 import {
-  demo, desktop, dockerDesktop, multiRuntime, selectEngine, engine, engines, engineState, profiles, inspectEngine, installRuntime, manageStacklab,
+  demo, desktop, dockerDesktop, platform, multiRuntime, selectEngine, engine, engines, engineState, profiles, inspectEngine, installRuntime, manageStacklab,
   type Engine, type EngineReport,
 } from "../inventory";
 import type { Page } from "../domain/resources";
@@ -13,7 +13,7 @@ import { RemoteDocker } from "../components/RemoteDocker";
 import "./EngineCenter.css";
 
 const descriptions: Record<Engine, string> = {
-  native: "Docker CLI, rootless Podman",
+  native: platform === "windows" ? "Docker in a private WSL 2 environment" : platform === "macos" ? "Docker in a private virtual machine" : "Docker CLI, rootless Podman",
   local: dockerDesktop ? "Docker Desktop" : "System Docker",
   podman: "Existing user socket",
   rootless: "User Docker socket",
@@ -101,8 +101,8 @@ export function EngineCenter({ navigate, control }: { navigate: (page: Page) => 
     </div>
     <ConfirmDialog open={asking !== null} danger={asking === "stop"}
       title={(asking === "start" ? "Start " : "Stop ") + engines[target]}
-      description={asking === "start" ? "Start this engine for your Linux user? It can keep running after this window closes."
-        : target === "native" ? "Containers may continue running. Stop them individually first if needed."
+      description={asking === "start" ? platform === "linux" ? "Start this engine for your Linux user? It can keep running after this window closes." : "It keeps running after this window closes. The first start can take several minutes."
+        : target === "native" && platform === "linux" ? "Containers may continue running. Stop them individually first if needed."
         : "This interrupts its running containers. Stored data is retained."}
       confirm={asking === "start" ? "Start engine" : "Stop engine"} pending={action || undefined} onClose={() => ask(null)}
       onConfirm={async () => { if (asking) await perform(asking === "start" ? "Starting…" : "Stopping…", () => manageStacklab(asking === "start", target)); ask(null); }}/>
@@ -115,12 +115,14 @@ export function EngineDetails({ report, target, busy, manage, install, connect }
 }) {
   const { missing, reachable } = engineState(report);
   const managed = target === "native" || target === "stacklab";
+  // Only the Linux engine is a systemd service that leaves containers running.
+  const service = platform === "linux";
   const unit = target === "native" ? "stacklab-runtime.service" : "stacklab-engine.service";
   return <>
     <dl className="engine-facts">
       <div><dt>Socket</dt><dd>{report.socket}</dd></div>
       {report.resolved && report.resolved !== report.socket && <div><dt>Resolves to</dt><dd>{report.resolved}</dd></div>}
-      {managed && <div><dt>User service</dt><dd>{report.active === null ? "Unknown" : report.active ? "Active" : "Stopped"}</dd></div>}
+      {managed && <div><dt>{service ? "User service" : "Engine"}</dt><dd>{report.active === null ? "Unknown" : report.active ? "Active" : "Stopped"}</dd></div>}
       {report.version && <div><dt>Version</dt><dd>{report.version}</dd></div>}
     </dl>
     {report.error && <p className="engine-wait">{report.error}</p>}
@@ -130,7 +132,7 @@ export function EngineDetails({ report, target, busy, manage, install, connect }
           onClick={() => manage(true)}>Start engine</button>}
       {(reachable || managed) && <button className={reachable ? "btn primary" : "btn"} disabled={busy} onClick={connect}>{desktop && !multiRuntime && target !== engine ? "Switch engine and reload" : "Open all containers"}</button>}
       {managed && report.active === true && <button className="btn danger" disabled={busy} onClick={() => manage(false)}>
-        {target === "native" ? "Stop API" : "Stop engine"}</button>}
+        {target === "native" && service ? "Stop API" : "Stop engine"}</button>}
       {!managed && <span className="note">Managed outside StackLab</span>}
     </div>
     {target === "podman" && !reachable && <div className="engine-section">
@@ -143,15 +145,17 @@ export function EngineDetails({ report, target, busy, manage, install, connect }
       <ul>{[...missing, ...report.checks.filter(c => c.ok)].map(c => <li key={c.name}>{c.name}
         <span className="dot" data-tone={c.ok ? "mint" : "danger"}>{c.problem ?? "Ready"}</span></li>)}</ul>
       {target === "native" && report.packages?.length > 0 && <div className="banner">
-        <div><strong>Install missing tools</strong>Arch Linux will install {report.packages.join(", ")} and their dependencies system-wide. Administrator approval is required.
-          <button className="btn primary" disabled={busy} onClick={install}>Install missing tools</button></div></div>}
+        <div><strong>{service ? "Install missing tools" : "Set up StackLab Engine"}</strong>{service ?
+          "Arch Linux will install " + report.packages.join(", ") + " and their dependencies system-wide. Administrator approval is required." :
+          "StackLab will install " + report.packages.join(" and ") + ". You can review what it downloads first."}
+          <button className="btn primary" disabled={busy} onClick={install}>{service ? "Install missing tools" : "Set up"}</button></div></div>}
       {target === "native" && !report.packages?.length && missing.some(c => ["podman","Rootless networking","Docker CLI"].includes(c.name)) &&
         <p>Use your distribution’s package manager to install the missing tools, then check again. Rootless networking requires pasta or slirp4netns.</p>}
       {missing.some(c => c.name === "User systemd") && <>
         <p>Open StackLab from your regular Linux desktop session. Check whether your user service manager is reachable there.</p>
         <CommandLine command="systemctl --user show --property=Version"/></>}
     </div>}
-    {target === "native" && <div className="engine-section">
+    {target === "native" && service && <div className="engine-section">
       <h3>Docker CLI and Compose</h3>
       <p>Select the context for your account, then run commands without sudo</p>
       <CommandLine command="docker context use stacklab"/>
@@ -161,7 +165,7 @@ export function EngineDetails({ report, target, busy, manage, install, connect }
         <CommandLine command={'docker context create stacklab --docker "host=unix://$XDG_RUNTIME_DIR/stacklab-runtime/docker.sock"'}/>
         <p>Start StackLab Engine first. Podman supports a subset of the Docker API.</p></details>
     </div>}
-    {managed && <div className="engine-section"><details><summary>Service logs and troubleshooting</summary>
+    {managed && service && <div className="engine-section"><details><summary>Service logs and troubleshooting</summary>
       <CommandLine command={"journalctl --user -u " + unit + " -n 50 --no-pager"}/>
       {target === "native" && <p>Stopping the API can leave containers running. Stop individual containers first if needed.</p>}
     </details></div>}

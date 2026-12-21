@@ -14,6 +14,11 @@ pub(super) fn run_create(socket: &str, args: &[String], environment: &[String]) 
     }
     #[cfg(windows)]
     {
+        if socket == super::desktop::wsl::SOCKET {
+            let mut argv = argv;
+            argv.splice(1..1, ["--env-file", "/dev/stdin"]);
+            return run_input(socket, &argv, Some(data));
+        }
         let dir = std::env::var_os("LOCALAPPDATA")
             .map(std::path::PathBuf::from)
             .filter(|path| path.is_absolute())

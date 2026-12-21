@@ -1,0 +1,50 @@
+name: StackLab Engine on Windows and macOS
+on:
+  push:
+    branches: [feature/desktop-engine]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  engine:
+    strategy:
+      fail-fast: false
+      matrix:
+        # Apple silicon runners cannot start virtual machines, so macOS is tested on Intel.
+        os: [windows-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+          persist-credentials: false
+        env:
+          GIT_DEFAULT_HASH: sha256
+      - name: Verify the requested revision
+        shell: bash
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Run backend regression tests
+        run: cargo test --locked --workspace
+      - name: Install, start, use and restart StackLab Engine
+        timeout-minutes: 40
+        run: cargo test --locked --workspace adapters::desktop::live_engine -- --ignored --exact --nocapture
+      - name: Verify container settings on StackLab Engine
+        timeout-minutes: 10
+        env:
+          STACKLAB_TEST_ENGINE: native
+        run: cargo test --locked --workspace adapters::live_limits -- --ignored --exact --nocapture
+      - name: Show engine details
+        if: failure()
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            export WSL_UTF8=1 MSYS_NO_PATHCONV=1
+            wsl.exe --version || true
+            wsl.exe --list --verbose || true
+            wsl.exe -d stacklab-engine -u root --exec /usr/bin/tail -n 60 /var/log/stacklab-engine.log || true
+          else
+            export LIMA_HOME="$HOME/.stacklab/lima"
+            "$HOME/.stacklab/tools-1/lima/bin/limactl" list || true
+            tail -n 40 "$LIMA_HOME"/stacklab/*.log || true
+          fi

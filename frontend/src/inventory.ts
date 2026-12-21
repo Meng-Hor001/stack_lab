@@ -9,7 +9,7 @@ export * from "./domain/containers.ts";
 export { engines, engineState, type Engine } from "./state/engine.ts";
 
 const bridge = desktopBridge(window);
-export const { engine, desktop, demo, firstLaunch, dockerDesktop, profiles, engineLabel, selectEngine, disconnect } =
+export const { engine, desktop, demo, firstLaunch, dockerDesktop, platform, profiles, engineLabel, selectEngine, disconnect } =
   engineSession(window, Boolean(bridge));
 export const installed = Boolean(bridge);
 export function switchDemo(enabled:boolean) {
@@ -17,8 +17,8 @@ export function switchDemo(enabled:boolean) {
   else window.sessionStorage.removeItem("stacklab.simulated");
   window.location.reload();
 }
-export const { windowAction, isMaximized, resizeWindow } = desktopClient(bridge, engine, dockerDesktop);
-const live = desktopClient(demo ? undefined : bridge, engine, dockerDesktop);
+export const { windowAction, isMaximized, resizeWindow } = desktopClient(bridge, engine);
+const live = desktopClient(demo ? undefined : bridge, engine);
 const preview = demo ? demoInventory() : undefined;
 export const { inventory, resourceInventory, create, change, configure } = preview ?? live;
 export const { localHttps, sshImport, sshKeys, sshIdentities, apiLibrary, exportCollection, aboutSystem, openProject, checkUpdate, installUpdate, hostMetrics, apiCredentials, requestHistory, requestLogs, protoMethods, grpcCall, streamOpen, streamControl, sendRequest, cancelRequest, recentLogs, health, containerStats, installRuntime, workspace } = live;
@@ -40,7 +40,7 @@ import { remoteSession } from "./state/remote.ts";
 export const remote = remoteSession(window, live.remoteDocker);
 
 export function runtimeClient(target: Engine) {
-  const client = desktopClient(demo ? undefined : bridge, target, dockerDesktop);
+  const client = desktopClient(demo ? undefined : bridge, target);
   if (!preview) return client;
   // Demo actions are simulated. Reading a named runtime still fails, so sample data never stands in for one.
   const { inventory: _, ...actions } = preview;

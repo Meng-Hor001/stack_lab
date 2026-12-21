@@ -11,9 +11,10 @@ export const engines = {
 export type Engine = keyof typeof engines;
 export function engineSession(win: Window, ipc: boolean) {
   const dockerDesktop = ipc && /Windows|Macintosh/.test(win.navigator?.userAgent ?? "");
+  const platform: "windows" | "macos" | "linux" = !dockerDesktop ? "linux" : /Windows/.test(win.navigator?.userAgent ?? "") ? "windows" : "macos";
   // Windows OpenSSH cannot forward the Docker socket to a private local endpoint.
   const profiles: Engine[] = !dockerDesktop ? Object.keys(engines) as Engine[] :
-    /Windows/.test(win.navigator?.userAgent ?? "") ? ["local"] : ["local", "remote"];
+    platform === "windows" ? ["native", "local"] : ["native", "local", "remote"];
   const key = "stacklab.engine";
   const saved = win.localStorage?.getItem(key) ?? win.sessionStorage?.getItem(key);
   const simulated = ipc && win.sessionStorage?.getItem("stacklab.simulated") === "yes";
@@ -38,7 +39,7 @@ export function engineSession(win: Window, ipc: boolean) {
     win.location.reload();
   }
 
-  return { engine, firstLaunch, desktop, dockerDesktop, profiles, demo, engineLabel, selectEngine, disconnect };
+  return { engine, firstLaunch, desktop, dockerDesktop, platform, profiles, demo, engineLabel, selectEngine, disconnect };
 }
 
 export function engineState(report: EngineReport) {

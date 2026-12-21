@@ -62,7 +62,7 @@ test("Docker Desktop reviews setup once and scans only the local profile", async
   session.selectEngine("local");
   assert.equal(engineSession(win,true).firstLaunch,false);
   const calls = [];
-  const client = desktopClient({invoke:async (...args)=>{calls.push(args);return null;}},"local",true);
+  const client = desktopClient({invoke:async (...args)=>{calls.push(args);return null;}},"local");
   await client.checkUpdate();
   assert.deepEqual(calls,[["check_update"]]);
 });

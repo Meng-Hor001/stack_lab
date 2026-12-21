@@ -3,6 +3,10 @@ pub mod backup;
 pub mod compose;
 mod controls;
 mod create;
+#[cfg(any(test, not(target_os = "linux")))]
+// Tests on Linux compile both engines, but only their own system calls them.
+#[cfg_attr(target_os = "linux", allow(dead_code))]
+pub mod desktop;
 pub mod engine;
 pub mod grpc;
 pub mod host;
@@ -72,6 +76,12 @@ fn desktop_cli_lookup() {
 #[cfg(not(target_os = "linux"))]
 fn desktop_cli(socket: &str) -> Command {
     #[cfg(windows)]
+    if socket == desktop::wsl::SOCKET {
+        return desktop::wsl::docker();
+    }
+    #[cfg(target_os = "macos")]
+    let bundled = desktop::lima::docker(socket);
+    #[cfg(windows)]
     let docker = docker_program(
         std::env::var_os("ProgramFiles"),
         &["Docker/Docker/resources/bin/docker.exe"],
@@ -87,6 +97,9 @@ fn desktop_cli(socket: &str) -> Command {
         ],
         "docker",
     );
+    #[cfg(target_os = "macos")]
+    let mut cmd = bundled.unwrap_or_else(|| Command::new(docker));
+    #[cfg(not(target_os = "macos"))]
     let mut cmd = Command::new(docker);
     for key in [
         "DOCKER_HOST",
@@ -301,6 +314,19 @@ impl Docker {
             );
         }
         let mut args = d.arguments()?;
+        #[cfg(windows)]
+        if self.engine == Engine::Native {
+            for bind in &d.binds {
+                let source = format!("type=bind,source={},", bind.name);
+                let inside = format!(
+                    "type=bind,source={},",
+                    desktop::wsl::guest_path(&bind.name)?
+                );
+                for arg in args.iter_mut().filter(|arg| arg.starts_with(&source)) {
+                    *arg = arg.replacen(&source, &inside, 1);
+                }
+            }
+        }
         let image = if let Some(source) = &d.copy_from {
             if !valid_id(&source.id)
                 || self.server != source.server
