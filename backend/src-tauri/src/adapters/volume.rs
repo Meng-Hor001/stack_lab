@@ -1,5 +1,5 @@
 // A versioned header, digest over metadata + tar, then a restricted tar stream.
-use super::{backup::valid_name, docker_cli, run, Docker};
+use super::{backup::valid_name, docker_cli, relay::Relay, run, Docker};
 use crate::domain::{valid_id, Result, CANCELLED};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -267,22 +267,22 @@ impl Docker {
                         Ordering::Relaxed,
                     );
                 }
-                let stream = Stdio::from(file.try_clone().map_err(|_| IO)?);
-                if save {
-                    cmd.stdin(Stdio::null()).stdout(stream);
-                } else {
-                    cmd.stdin(stream).stdout(Stdio::null());
-                }
+                let archive = file.try_clone().map_err(|_| IO)?;
+                let mut relay = Relay::attach(&mut cmd, &self.socket, archive, save);
                 #[cfg(windows)]
                 {
                     use std::os::windows::process::CommandExt;
                     cmd.creation_flags(0x08000000);
                 }
                 let mut child = cmd.stderr(Stdio::null()).spawn().map_err(|_| IO)?;
+                relay.start(&mut child);
                 let start = Instant::now();
                 loop {
                     match child.try_wait() {
-                        Ok(Some(s)) if s.success() => return job.check(),
+                        Ok(Some(s)) if s.success() => {
+                            relay.finish()?;
+                            return job.check();
+                        }
                         Ok(None)
                             if start.elapsed() < Duration::from_secs(3600)
                                 && job.check().is_ok() =>

@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "../components/Icon";
-import { demo, installed, switchDemo, dockerDesktop, engine, engines, engineState, profiles, inspectEngine, selectEngine, type EngineReport } from "../inventory";
+import { demo, installed, switchDemo, dockerDesktop, platform, engine, engines, engineState, profiles, inspectEngine, selectEngine, type EngineReport } from "../inventory";
 import { commandError } from "../ipc/errors";
 import { setupEngine, setupMessages } from "../state/setupEngine";
 import "./EngineCenter.css";
 
 const choices = [
-  ["native", "Managed rootless engine"],
+  ["native", platform === "windows" ? "Built in, runs in WSL 2" : platform === "macos" ? "Built in, runs in a virtual machine" : "Managed rootless engine"],
   ["podman", "Existing user socket"],
   ["rootless", "User Docker socket"],
   ["stacklab", "Private Docker service"],
@@ -82,8 +82,8 @@ export function EnginePicker({ lost, reconnect, dismiss }: { lost?: string; reco
                 {lost ? "Last connected " + lost : remote ? "Set up in Engine Center" : canceled ? "Check canceled" : checking ? "Checking…" : state?.reachable ? "Detected profile" : state?.status ?? "Unavailable"}</small></span></span>
           {!remote && <label>Docker socket<input readOnly value={report?.socket ?? (selected === "local" ? "unix:///var/run/docker.sock" : "")} placeholder="Waiting for the socket check"/></label>}
           {setupError ? <p className="banner banner-danger" role="alert">{setupError}</p> :
-            <p role={setupProgress ? "status" : undefined}>{setupProgress || (remote && "Continue to add the host. StackLab connects with your SSH keys and known hosts, without a password prompt.") || report?.error || (dockerDesktop ? "Start Docker Desktop with Linux containers, then check again." : setup && report !== undefined ?
-              "Continue to install any supported requirements and start StackLab Engine." : "Your Linux user needs permission to access this socket. Check the profile and try again.")}</p>}
+            <p role={setupProgress ? "status" : undefined}>{setupProgress || (remote && "Continue to add the host. StackLab connects with your SSH keys and known hosts, without a password prompt.") || report?.error || (setup && report !== undefined ?
+              "Continue to install any supported requirements and start StackLab Engine." : dockerDesktop ? "Start Docker Desktop with Linux containers, then check again." : "Your Linux user needs permission to access this socket. Check the profile and try again.")}</p>}
         </div>
         <div>
           <button className="btn primary" disabled={checking || !!setupProgress} onClick={() => void continueWithEngine()}>

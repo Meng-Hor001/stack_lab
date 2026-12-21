@@ -35,7 +35,7 @@ export function desktopBridge(win: Window) {
   return win.__TAURI__?.core;
 }
 
-export function desktopClient(bridge: ReturnType<typeof desktopBridge>, engine: Engine, dockerDesktop: boolean) {
+export function desktopClient(bridge: ReturnType<typeof desktopBridge>, engine: Engine) {
   async function call<T>(name: string, args?: Record<string, unknown>): Promise<T> {
     if (!bridge) throw Error("Open StackLab desktop with pnpm dev to connect to Docker.");
     try {
@@ -116,7 +116,7 @@ export function desktopClient(bridge: ReturnType<typeof desktopBridge>, engine: 
     containerStats: (id: string) => call<Sample>("container_stats", { engine, id }),
     workspace: (action: WorkspaceAction) => call<Workspaces>("workspace", { action }),
     async installRuntime() {
-      if (!bridge || dockerDesktop) throw Error("Runtime installation requires the Linux desktop app.");
+      if (!bridge) throw Error("Runtime installation requires the desktop app.");
       await call<void>("install_runtime");
     },
     async inspectEngine(target: Engine) {

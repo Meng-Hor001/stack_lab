@@ -15,7 +15,18 @@ impl Engine {
         }
         #[cfg(not(target_os = "linux"))]
         {
-            return if self == Self::Local {
+            return if self == Self::Native {
+                #[cfg(windows)]
+                {
+                    Ok(super::desktop::wsl::SOCKET.into())
+                }
+                #[cfg(target_os = "macos")]
+                {
+                    super::desktop::lima::socket()
+                }
+                #[cfg(not(any(windows, target_os = "macos")))]
+                Err("This engine requires Linux.".into())
+            } else if self == Self::Local {
                 #[cfg(windows)]
                 {
                     Ok("npipe:////./pipe/docker_engine".into())
@@ -162,8 +173,14 @@ pub fn install(confirm: impl FnOnce(&[&str]) -> bool) -> Result<()> {
     }
     #[cfg(not(target_os = "linux"))]
     {
-        let _ = confirm;
-        Err("Use Docker Desktop on this platform.".into())
+        static INSTALL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _guard = INSTALL
+            .try_lock()
+            .map_err(|_| "Installation already in progress.")?;
+        if !confirm(&[]) {
+            return Err(crate::domain::CANCELLED.into());
+        }
+        super::desktop::platform::install()
     }
 }
 
@@ -200,7 +217,21 @@ impl Engine {
     pub fn report(self) -> Result<Report> {
         let socket = self.socket()?;
         let mut checks = Vec::new();
+        #[cfg(not(target_os = "linux"))]
+        let mut packages = Vec::new();
         let active = match self {
+            #[cfg(not(target_os = "linux"))]
+            Engine::Native => {
+                let state = super::desktop::platform::state();
+                checks.extend(
+                    state
+                        .checks
+                        .into_iter()
+                        .map(|(name, ok, message)| Check::new(name, ok, message)),
+                );
+                packages = state.packages;
+                state.active
+            }
             #[cfg(target_os = "linux")]
             Engine::Native => {
                 checks.push(Check::new(
@@ -259,8 +290,6 @@ impl Engine {
         } else {
             Vec::new()
         };
-        #[cfg(not(target_os = "linux"))]
-        let packages = Vec::new();
         let mut report = Report {
             packages,
             socket,
@@ -271,6 +300,11 @@ impl Engine {
             server: None,
             error: None,
         };
+        // Asking a stopped WSL distribution for its version would start it.
+        #[cfg(not(target_os = "linux"))]
+        if self == Engine::Native && active != Some(true) {
+            return Ok(report);
+        }
         match Docker::connect(self) {
             Ok(d) => {
                 report.server = Some(d.server);

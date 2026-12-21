@@ -12,7 +12,8 @@ pub enum Engine {
 
 impl Engine {
     pub fn is_podman(self) -> bool {
-        matches!(self, Self::Native | Self::Podman)
+        // StackLab Engine is rootless Podman on Linux and Docker elsewhere.
+        self == Self::Podman || self == Self::Native && cfg!(target_os = "linux")
     }
 
     pub fn label(self) -> &'static str {

@@ -1,4 +1,4 @@
-use super::{docker_cli, execute, Docker};
+use super::{docker_cli, execute, relay::Relay, Docker};
 use crate::domain::{valid_id, Result, UNCERTAIN};
 use sha2::{Digest, Sha256};
 use std::{
@@ -70,16 +70,13 @@ pub fn valid_name(name: &str) -> bool {
 // Stream directly between Docker and a file handle. The archive never crosses IPC.
 pub(super) fn transfer(socket: &str, file: &File, save: Option<&str>) -> Result<()> {
     let mut cmd = docker_cli(socket);
-    let stream = Stdio::from(file.try_clone().map_err(|_| IO)?);
     if let Some(image) = save {
-        cmd.args(["image", "save", image])
-            .stdin(Stdio::null())
-            .stdout(stream);
+        cmd.args(["image", "save", image]);
     } else {
-        cmd.args(["image", "load"])
-            .stdin(stream)
-            .stdout(Stdio::null());
+        cmd.args(["image", "load"]);
     }
+    let archive = file.try_clone().map_err(|_| IO)?;
+    let mut relay = Relay::attach(&mut cmd, socket, archive, save.is_some());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -89,10 +86,11 @@ pub(super) fn transfer(socket: &str, file: &File, save: Option<&str>) -> Result<
         .stderr(Stdio::null())
         .spawn()
         .map_err(|_| "Docker CLI unavailable.")?;
+    relay.start(&mut child);
     let start = Instant::now();
     loop {
         match child.try_wait() {
-            Ok(Some(status)) if status.success() => return Ok(()),
+            Ok(Some(status)) if status.success() => return relay.finish(),
             Ok(Some(_)) => {
                 return Err(
                     "Image transfer failed. Check runtime compatibility, archive and disk space."

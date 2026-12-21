@@ -20,6 +20,26 @@ On first launch on Linux, choose StackLab Engine, Local Docker, Rootless Docker,
 
 Select **Rootless Podman** to use the current user's existing service at `$XDG_RUNTIME_DIR/podman/podman.sock`. The default storage directory is `$XDG_DATA_HOME/containers/storage` when the data directory is absolute, otherwise `$HOME/.local/share/containers/storage`. Custom graph roots are unsupported. On systemd hosts, start the socket with `systemctl --user start podman.socket` if needed. StackLab checks socket and storage ownership and rejects socket redirects. This profile requires curl and the Docker CLI and leaves service management to you. After a socket replacement, refresh and regenerate saved CLI workflows.
 
+### StackLab Engine on Windows and macOS
+
+Windows and macOS have no Linux kernel, so StackLab Engine runs Docker in a private Linux environment. Docker Desktop is not required, and both can be installed at the same time. Choose **Set up StackLab** on first launch, or open **Engine Center → StackLab Engine**.
+
+| | Windows | macOS |
+| --- | --- | --- |
+| Requires | Windows 10 or 11 x64 with virtualization turned on | macOS 13 or later |
+| Environment | A WSL 2 distribution named `stacklab-engine`, based on Alpine Linux | A virtual machine named `stacklab`, run by Lima with Ubuntu Linux |
+| Downloads | About 150 MB | About 1 GB, mostly on the first start |
+| Files | `%LOCALAPPDATA%\dev.stacklab.engine` | `~/.stacklab` |
+| Docker access | Through `wsl.exe`. No network port is opened | A socket in your home folder |
+
+StackLab checks the Linux image for WSL, Lima and the Docker tools for macOS against checksums built into the app. Docker itself comes from the Alpine package repository on Windows and from Docker's installation script inside the virtual machine on macOS.
+
+Folders you mount must be on a local drive on Windows and in your home folder on macOS. Containers can change them unless you choose read-only. Docker runs as root inside the WSL environment, which can access your Windows drives. Published ports open on this computer only.
+
+The engine keeps running after you close StackLab. Choose **Stop engine** to stop it and its containers. Images, containers and volumes are kept. Restarting the computer also stops it. StackLab Engine uses its own images and volumes, so those in Docker Desktop do not appear in it.
+
+Removing StackLab keeps the engine. To delete it **with all its containers and volumes**, run `wsl --unregister stacklab-engine` on Windows. On macOS, stop the engine in StackLab, then run `LIMA_HOME=~/.stacklab/lima ~/.stacklab/tools-1/lima/bin/limactl delete stacklab` and delete `~/.stacklab`.
+
 ### Remote Docker over SSH
 
 Open **Engine Center → Remote Docker** on Linux or macOS. StackLab runs `/usr/bin/ssh` with your SSH settings and forwards the remote Docker socket to a private socket that only your user can open. The remote host does not need StackLab or the Docker CLI.

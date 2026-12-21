@@ -213,6 +213,11 @@ fn check_paths(dir: &Path, model: &Value, building: bool) -> Result<()> {
         if raw.contains(char::is_control) {
             return Err(BAD);
         }
+        // StackLab Engine reports the folder as seen from its WSL distribution.
+        #[cfg(windows)]
+        let mapped = super::desktop::wsl::host_path(raw);
+        #[cfg(windows)]
+        let raw = mapped.as_deref().unwrap_or(raw);
         let path = base.join(raw).canonicalize().map_err(|_| BAD)?;
         if !path.starts_with(base) || !(path.is_dir() || path.is_file()) {
             return Err(BAD);
@@ -274,9 +279,16 @@ fn compose_with_builder(
     if podman_build {
         cmd.env("DOCKER_BUILDKIT", "0");
     }
+    let project = dir.as_os_str().to_owned();
+    #[cfg(windows)]
+    let project = if socket == super::desktop::wsl::SOCKET {
+        super::desktop::wsl::guest_path(dir.to_str().ok_or("Unsupported project path.")?)?.into()
+    } else {
+        project
+    };
     cmd.current_dir(dir)
         .args(["compose", "--ansi", "never", "--project-directory"])
-        .arg(dir)
+        .arg(project)
         .args(["-f", "-"])
         .args(action);
     execute_input(
@@ -340,6 +352,10 @@ impl Docker {
             return Err("No active service has a build context.".into());
         }
         if up || building {
+            #[cfg(target_os = "macos")]
+            if self.engine == super::Engine::Native {
+                super::desktop::lima::check_mounts(dir.to_str())?;
+            }
             check_paths(dir, &model, building)?;
         }
         let members = || {

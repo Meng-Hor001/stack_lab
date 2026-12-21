@@ -161,6 +161,11 @@ pub async fn engine_report(engine: Engine) -> Reply<crate::adapters::engine::Rep
 #[tauri::command]
 pub async fn install_runtime(app: AppHandle) -> Reply<()> {
     work(move || crate::adapters::engine::install(|_| {
+        #[cfg(windows)]
+        let message = "Set up StackLab Engine? StackLab downloads a small Linux system and Docker (about 150 MB) into a private WSL 2 environment. If WSL 2 is missing, Windows asks for administrator approval to install it and may need a restart. Docker runs as root inside that environment and can access your local drives.";
+        #[cfg(target_os = "macos")]
+        let message = "Set up StackLab Engine? StackLab downloads Lima, Docker tools and Ubuntu Linux (about 1 GB) and creates a private virtual machine that starts when you choose. Containers can access folders in your home directory only when you mount them.";
+        #[cfg(target_os = "linux")]
         let message = "Install StackLab's missing runtime requirements and dependencies system-wide using pacman? This requires administrator authentication. StackLab will not change your Docker context.";
         confirm(&app, "Install StackLab prerequisites", message)
     })).await

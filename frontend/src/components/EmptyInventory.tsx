@@ -1,5 +1,5 @@
 import type { FormEvent } from "react";
-import { desktop, demo, dockerDesktop, engine, selectEngine } from "../inventory";
+import { desktop, demo, engine, selectEngine } from "../inventory";
 import type { Page } from "../domain/resources";
 import { Icon } from "./Icon";
 import { PageState } from "./PageState";
@@ -18,7 +18,7 @@ export function EmptyInventory({ busy, connected, compose, filtered, total, sour
   if (preview) return <PageState icon="cube" title="Explore StackLab" actions={<a className="btn primary" href="?demo=1">Open demo</a>}>
     Open the demo to try StackLab with sample data. Local runtimes are available in the desktop app.</PageState>;
   if (!connected) return <PageState icon="server" title="No runtime connected" actions={<>
-      {desktop && !dockerDesktop && engine === "local" && <button className="btn primary" onClick={() => selectEngine("native")}>
+      {desktop && engine === "local" && <button className="btn primary" onClick={() => selectEngine("native")}>
         Use StackLab Engine</button>}
       <button className="btn primary" onClick={() => navigate("Engine Center")}>Open Engine Center</button>
       <button className="btn" onClick={retry}>Refresh</button></>}>

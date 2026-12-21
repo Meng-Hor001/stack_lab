@@ -63,7 +63,12 @@ fn docker_command(socket: &str, id: &str, shell: Shell) -> CommandBuilder {
     #[cfg(target_os = "linux")]
     let mut cmd = CommandBuilder::new("/usr/bin/docker");
     #[cfg(not(target_os = "linux"))]
-    let mut cmd = CommandBuilder::new(super::desktop_cli(socket).get_program());
+    let mut cmd = {
+        let docker = super::desktop_cli(socket);
+        let mut cmd = CommandBuilder::new(docker.get_program());
+        cmd.args(docker.get_args());
+        cmd
+    };
     #[cfg(target_os = "linux")]
     {
         cmd.env_clear();
@@ -83,9 +88,9 @@ fn docker_command(socket: &str, id: &str, shell: Shell) -> CommandBuilder {
         Shell::Sh => "/bin/sh",
         Shell::Bash => "/bin/bash",
     };
+    #[cfg(target_os = "linux")]
+    cmd.args(["--host", socket]);
     cmd.args([
-        "--host",
-        socket,
         "exec",
         "-it",
         "--env",
