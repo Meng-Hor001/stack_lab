@@ -91,14 +91,13 @@ fn archives_keep_the_file_position_with_and_without_a_pipe() {
         assert!(found.starts_with(b"header--") && found[8..] == data);
         // Restore reads only what follows the header.
         file.seek(SeekFrom::Start(8)).unwrap();
-        let mut command = Command::new("wc");
-        command.arg("-c");
+        // Not wc: on macOS it reports the file size instead of reading from the position.
+        let mut command = Command::new("cat");
         let mut relay = Relay::connect(&mut command, file.try_clone().unwrap(), false, pipe);
         let mut child = command.stdout(Stdio::piped()).spawn().unwrap();
         relay.start(&mut child);
         let output = child.wait_with_output().unwrap();
         relay.finish().unwrap();
-        let count = String::from_utf8(output.stdout).unwrap();
-        assert_eq!(count.trim(), data.len().to_string());
+        assert!(output.status.success() && output.stdout == data);
     }
 }

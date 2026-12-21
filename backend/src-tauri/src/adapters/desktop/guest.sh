@@ -23,6 +23,11 @@ case "${1:-}" in
   start)
     alive && exit 0
     mountpoint -q /sys/fs/cgroup || mount -t cgroup2 cgroup2 /sys/fs/cgroup
+    # Docker ignores swap limits when it runs in the top control group, which has no
+    # memory.swap.max. Its own group has one. Docker still starts if this fails.
+    group=/sys/fs/cgroup/stacklab
+    { echo +memory > /sys/fs/cgroup/cgroup.subtree_control &&
+      mkdir -p "$group" && echo $$ > "$group/cgroup.procs"; } 2>/dev/null || true
     rm -f "$pid" "$socket"
     # Only a private Unix socket. No TCP listener is ever configured.
     exec /usr/bin/dockerd --host "unix://$socket" --pidfile "$pid" > "$log" 2>&1
