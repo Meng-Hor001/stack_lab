@@ -86,6 +86,19 @@ pub fn docker(socket: &str) -> Option<Command> {
     Some(command)
 }
 
+/// The virtual machine sees only the home folder.
+pub fn check_mounts<'a>(paths: impl IntoIterator<Item = &'a str>) -> Result<()> {
+    let user = home()?;
+    let user = user.parent().ok_or("Home directory unavailable.")?;
+    if paths
+        .into_iter()
+        .all(|path| Path::new(path).starts_with(user))
+    {
+        return Ok(());
+    }
+    Err("StackLab Engine can mount folders inside your home folder only. Move the project there, or use a named volume.".into())
+}
+
 fn limactl(home: &Path) -> Command {
     let mut command = Command::new(tools(home).join("lima/bin/limactl"));
     command
@@ -251,10 +264,17 @@ pub fn stop() -> Result<()> {
 
 #[test]
 fn socket_fits_macos_and_selects_only_this_engine() {
+    if std::env::var_os("HOME").is_none() {
+        return; // Windows has no HOME, and never uses this engine.
+    }
     let home = Path::new("/Users/a-rather-long-account-name-here/.stacklab");
     let socket = socket_in(home);
     assert!(socket.trim_start_matches("unix://").len() < 104, "{socket}");
     assert!(docker("unix:///var/run/docker.sock").is_none());
+    let user = std::env::var("HOME").unwrap_or_default();
+    assert!(check_mounts([format!("{user}/project").as_str()]).is_ok());
+    assert!(check_mounts(["/private/var/folders/x"]).is_err());
+    assert!(check_mounts([format!("{user}-other/project").as_str()]).is_err());
     for set in [&INTEL, &APPLE] {
         for item in [&set.lima, &set.docker, &set.compose, &set.buildx] {
             assert!(item.url.starts_with("https://") && item.sha256.len() == 64);

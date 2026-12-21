@@ -313,6 +313,10 @@ impl Docker {
             );
         }
         let mut args = d.arguments()?;
+        #[cfg(target_os = "macos")]
+        if self.engine == Engine::Native {
+            desktop::lima::check_mounts(d.binds.iter().map(|bind| bind.name.as_str()))?;
+        }
         #[cfg(windows)]
         if self.engine == Engine::Native {
             for bind in &d.binds {

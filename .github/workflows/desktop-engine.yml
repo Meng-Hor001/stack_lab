@@ -33,7 +33,14 @@ jobs:
         timeout-minutes: 10
         env:
           STACKLAB_TEST_ENGINE: native
-        run: cargo test --locked --workspace adapters::live_limits -- --ignored --exact --nocapture
+        shell: bash
+        run: |
+          # The macOS virtual machine shares only the home folder.
+          if [ "$RUNNER_OS" = macOS ]; then
+            export TMPDIR="$HOME/stacklab-test"
+            mkdir -p "$TMPDIR"
+          fi
+          cargo test --locked --workspace adapters::live_limits -- --ignored --exact --nocapture
       - name: Show engine details
         if: failure()
         shell: bash

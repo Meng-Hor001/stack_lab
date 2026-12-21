@@ -16,8 +16,9 @@ case "${1:-}" in
   install)
     # Windows programs cannot be started from containers or this distribution.
     printf '[automount]\nenabled=true\noptions=metadata\n[interop]\nenabled=false\nappendWindowsPath=false\n[user]\ndefault=root\n' > /etc/wsl.conf
-    apk add --no-cache docker-engine docker-cli docker-cli-compose docker-cli-buildx iptables >/dev/null
+    apk add --no-cache docker-engine docker-cli docker-cli-compose docker-cli-buildx iptables curl >/dev/null
     /usr/bin/dockerd --version >/dev/null
+    /usr/bin/curl --version >/dev/null
     ;;
   start)
     alive && exit 0

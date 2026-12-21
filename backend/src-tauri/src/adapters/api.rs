@@ -1,13 +1,13 @@
 // Only Rust chooses API paths. No generic HTTP or socket command is exposed to the UI.
 use super::{engine::Engine, Docker};
-#[cfg(unix)]
 use super::{execute, LIMIT};
 use crate::domain::{valid_id, Container, Port, Result};
 use serde::Deserialize;
 use serde_json::Value;
+use std::process::Command;
 use std::time::Duration;
 #[cfg(unix)]
-use std::{io::ErrorKind, path::Path, process::Command};
+use std::{io::ErrorKind, path::Path};
 
 #[derive(Deserialize)]
 struct Info {
@@ -25,6 +25,10 @@ use crate::domain::engine::Connection;
 use std::os::unix::fs::FileTypeExt;
 #[cfg(windows)]
 pub(super) fn get(socket: &str, path: &str) -> Result<String> {
+    use super::desktop::wsl;
+    if socket == wsl::SOCKET {
+        return read(wsl::curl(), wsl::ENDPOINT, path);
+    }
     let mut cmd = super::desktop_cli(socket);
     cmd.args(["system", "dial-stdio"]);
     let request = format!("GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
@@ -37,11 +41,16 @@ pub(super) fn get(socket: &str, path: &str) -> Result<String> {
         .strip_prefix("unix://")
         .ok_or("Local socket required.")?;
     let mut command = Command::new("/usr/bin/curl");
-    command.env_clear().args([
+    command.env_clear();
+    read(command, file, path)
+}
+
+fn read(mut command: Command, file: &str, path: &str) -> Result<String> {
+    command.args([
         "-q",
         "--silent",
         "--write-out",
-        "\n%{http_code}",
+        "%{http_code}",
         "--globoff",
         "--proto",
         "=http",
@@ -60,12 +69,16 @@ pub(super) fn get(socket: &str, path: &str) -> Result<String> {
     api_response(path, &response)
 }
 
-#[cfg(unix)]
 fn api_response(path: &str, raw: &str) -> Result<String> {
-    let (body, status) = raw.rsplit_once('\n').ok_or("Incomplete engine response.")?;
+    // curl appends the three digit status to the body.
+    let (body, status) = raw
+        .len()
+        .checked_sub(3)
+        .and_then(|end| raw.split_at_checked(end))
+        .ok_or("Incomplete engine response.")?;
     let status = status.parse::<u16>().map_err(|_| "Invalid HTTP status.")?;
     match status {
-        200 => Ok(body.to_owned()),
+        200 => Ok(body.trim_end().to_owned()),
         404 if path.starts_with("/containers/") && path.ends_with("/json") => {
             Err(crate::domain::CONTAINER_GONE.into())
         }

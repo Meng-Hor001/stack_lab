@@ -352,6 +352,10 @@ impl Docker {
             return Err("No active service has a build context.".into());
         }
         if up || building {
+            #[cfg(target_os = "macos")]
+            if self.engine == super::Engine::Native {
+                super::desktop::lima::check_mounts(dir.to_str())?;
+            }
             check_paths(dir, &model, building)?;
         }
         let members = || {

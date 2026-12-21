@@ -10,6 +10,8 @@ const DISTRIBUTION: &str = "stacklab-engine";
 /// Not a network address. It selects the private distribution in `desktop_cli`.
 pub const SOCKET: &str = "wsl://stacklab-engine";
 const GUEST: &str = include_str!("guest.sh");
+/// Where Docker listens inside the distribution.
+pub const ENDPOINT: &str = "/run/docker.sock";
 const CONTROL: &str = "/usr/local/bin/stacklab-engine";
 const ROOTFS: Download = Download {
     url: "https://dl-cdn.alpinelinux.org/alpine/v3.25/releases/x86_64/alpine-minirootfs-3.25.1-x86_64.tar.gz",
@@ -36,6 +38,13 @@ fn wsl() -> Command {
 fn guest() -> Command {
     let mut command = wsl();
     command.args(["-d", DISTRIBUTION, "-u", "root", "--cd", "/", "--exec"]);
+    command
+}
+
+/// curl inside the distribution, for reading the Docker API over its private socket.
+pub fn curl() -> Command {
+    let mut command = guest();
+    command.arg("/usr/bin/curl");
     command
 }
 
