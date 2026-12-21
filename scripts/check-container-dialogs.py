@@ -142,7 +142,8 @@ def main():
     binary = Path("target/release/stacklab").resolve()
     if not driver or not binary.is_file() or not os.getenv("DISPLAY"):
         raise SystemExit("Requires WebKitWebDriver, a bundled Linux build and a display.")
-    with tempfile.TemporaryDirectory() as home:
+    # The web view can still be writing its cache here for a moment after it closes.
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as home:
         env = dict(os.environ, HOME=home, TAURI_WEBVIEW_AUTOMATION="true",
                    XDG_CONFIG_HOME=home+"/config", XDG_DATA_HOME=home+"/data",
                    XDG_CACHE_HOME=home+"/cache", XDG_STATE_HOME=home+"/state")

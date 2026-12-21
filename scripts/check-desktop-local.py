@@ -71,7 +71,7 @@ def main(fixture="", compose=False, library_home=None, phase="", preview=False):
             self.end_headers()
             complete.set()
 
-    with (nullcontext(library_home) if library_home else tempfile.TemporaryDirectory()) as home, ThreadingHTTPServer(("127.0.0.1", PORT), Handler) as server:
+    with (nullcontext(library_home) if library_home else tempfile.TemporaryDirectory(ignore_cleanup_errors=True)) as home, ThreadingHTTPServer(("127.0.0.1", PORT), Handler) as server:
         profile = dict(os.environ, HOME=os.environ["HOME"] if fixture else home, XDG_CONFIG_HOME=home+"/config",
                        XDG_CACHE_HOME=home+"/cache", XDG_DATA_HOME=home+"/data",
                        XDG_STATE_HOME=home+"/state")
@@ -132,7 +132,7 @@ if __name__ == "__main__":
         if sys.argv[1:] == ["--preview-response"]:
             main(preview=True)
         elif sys.argv[1:] == ["--library"]:
-            with tempfile.TemporaryDirectory() as home:
+            with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as home:
                 for phase in ("create", "reopen"):
                     main(library_home=home, phase=phase)
         elif sys.argv[1:] == ["--compose"]:
