@@ -4,7 +4,6 @@ pub mod compose;
 mod controls;
 mod create;
 #[cfg(any(test, not(target_os = "linux")))]
-// Tests on Linux compile both engines, but only their own system calls them.
 #[cfg_attr(target_os = "linux", allow(dead_code))]
 pub mod desktop;
 pub mod engine;

@@ -7,7 +7,8 @@ socket=/run/docker.sock
 log=/var/log/stacklab-engine.log
 
 alive() {
-  [ -s "$pid" ] && read -r id < "$pid" && kill -0 "$id" 2>/dev/null &&
+  # Docker writes this file without a line ending, which makes read report failure.
+  id=$(cat "$pid" 2>/dev/null) && [ -n "$id" ] && kill -0 "$id" 2>/dev/null &&
     tr '\0' ' ' < "/proc/$id/cmdline" | grep -q '^/usr/bin/dockerd '
 }
 
@@ -17,7 +18,6 @@ case "${1:-}" in
     printf '[automount]\nenabled=true\noptions=metadata\n[interop]\nenabled=false\nappendWindowsPath=false\n[user]\ndefault=root\n' > /etc/wsl.conf
     apk add --no-cache docker-engine docker-cli docker-cli-compose docker-cli-buildx iptables >/dev/null
     /usr/bin/dockerd --version >/dev/null
-    echo 1 > /etc/stacklab-engine
     ;;
   start)
     alive && exit 0
@@ -29,7 +29,6 @@ case "${1:-}" in
   status) alive && [ -S "$socket" ] ;;
   stop)
     alive || exit 0
-    read -r id < "$pid"
     kill "$id"
     n=0
     while kill -0 "$id" 2>/dev/null; do

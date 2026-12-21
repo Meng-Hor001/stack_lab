@@ -76,13 +76,18 @@ fn available() -> bool {
     finish(command, None, Duration::from_secs(20)).unwrap_or(false)
 }
 
+/// Separate from the app, so removing or updating StackLab keeps containers.
+fn home() -> Result<PathBuf> {
+    std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .map(|path| path.join("dev.stacklab.engine"))
+        .ok_or_else(|| "Local application data directory unavailable.".into())
+}
+
+/// The marker is a Windows file, so checking it does not wake the distribution.
 fn installed() -> bool {
-    if !list(false) {
-        return false;
-    }
-    let mut command = guest();
-    command.args(["/bin/test", "-s", "/etc/stacklab-engine"]);
-    finish(command, None, Duration::from_secs(60)).unwrap_or(false)
+    list(false) && home().is_ok_and(|home| home.join("ready").is_file())
 }
 
 /// The path of a Windows file inside the distribution, such as /mnt/c/Projects.
@@ -161,15 +166,14 @@ pub fn install() -> Result<()> {
             );
         }
     }
+    let home = home()?;
+    if installed() {
+        return Ok(());
+    }
+    std::fs::create_dir_all(&home).map_err(|_| "Cannot create the StackLab Engine directory.")?;
+    let marker = home.join("ready");
+    let _ = std::fs::remove_file(&marker);
     if !list(false) {
-        let home = std::env::var_os("LOCALAPPDATA")
-            .map(PathBuf::from)
-            .filter(|path| path.is_absolute())
-            .ok_or("Local application data directory unavailable.")?
-            // Separate from the app, so removing or updating StackLab keeps containers.
-            .join("dev.stacklab.engine");
-        std::fs::create_dir_all(&home)
-            .map_err(|_| "Cannot create the StackLab Engine directory.")?;
         let archive = home.join("rootfs.tar.gz");
         download(&system("curl.exe"), &ROOTFS, &archive)?;
         import(&home.join("disk"), &archive)?;
@@ -196,7 +200,7 @@ pub fn install() -> Result<()> {
     let mut command = wsl();
     command.args(["--terminate", DISTRIBUTION]);
     finish(command, None, Duration::from_secs(60))?;
-    Ok(())
+    std::fs::write(marker, "1").map_err(|_| "Could not save StackLab Engine setup.".into())
 }
 
 fn import(disk: &Path, archive: &Path) -> Result<()> {

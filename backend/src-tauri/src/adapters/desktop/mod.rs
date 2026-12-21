@@ -1,8 +1,11 @@
 //! StackLab Engine on computers without a Linux kernel. Windows runs Docker in a private
 //! WSL 2 distribution. macOS runs it in a private Lima virtual machine.
+// Tests compile both engines, but only their own system calls them.
 #[cfg(any(test, target_os = "macos"))]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub mod lima;
 #[cfg(any(test, windows))]
+#[cfg_attr(not(windows), allow(dead_code))]
 pub mod wsl;
 #[cfg(target_os = "macos")]
 pub use lima as platform;
