@@ -2,6 +2,7 @@
 
 ## 1.17.0
 
+- Confirm app updates in a StackLab dialog that shows the installed and new versions.
 - Set memory and CPU limits for StackLab Engine on Windows and macOS in **Settings → Engine resources**. On Windows the limits apply to everything in WSL 2.
 - Fix StackLab Engine setup on Windows reporting that WSL 2 was installed after the administrator prompt was declined.
 - Explain when Windows needs a restart before StackLab Engine can be set up.
