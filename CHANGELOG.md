@@ -1,5 +1,14 @@
 # StackLab changes
 
+## 1.17.0
+
+- Set memory and CPU limits for StackLab Engine on Windows and macOS in **Settings → Engine resources**. On Windows the limits apply to everything in WSL 2.
+- Fix StackLab Engine setup on Windows reporting that WSL 2 was installed after the administrator prompt was declined.
+- Explain when Windows needs a restart before StackLab Engine can be set up.
+- Stop waiting when WSL or the macOS virtual machine does not respond, and show what to do next.
+- Wait for Docker to be ready on macOS if StackLab was closed during the first start.
+- Retry engine downloads that stop receiving data.
+
 ## 1.16.0
 
 - Run containers on Windows and macOS without Docker Desktop. StackLab Engine sets up Docker in a private WSL 2 environment on Windows and a private virtual machine on macOS.
