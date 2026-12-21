@@ -50,6 +50,13 @@ export type EngineReport = {
   checks: { name: string; ok: boolean; problem: string | null }[];
 };
 
+/** Memory in MB. `shared` limits also apply to every other WSL environment. */
+export type EngineResources = {
+  memory: number; cpus: number; host_memory: number; host_cpus: number; running: boolean; shared: boolean;
+};
+/** Memory in GB. */
+export type EngineLimits = { memory: number; cpus: number };
+
 export type HealthResponse = { status: string; ms: number; bytes: number; body: string };
 export const label = (s: string) =>
   s === "exited" ? "Stopped" : s[0]?.toUpperCase() + s.slice(1);

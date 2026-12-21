@@ -1,3 +1,4 @@
+import { EngineResources } from "../components/EngineResources";
 import { LocalHttps } from "../components/LocalHttps";
 import { useEffect, useState, type ReactNode } from "react";
 import { multiRuntime, setMultiRuntime, apiCredentials, demo, desktop, disconnect, dockerDesktop, engine, engines, installed, profiles, remote, selectEngine, switchDemo, type Engine } from "../inventory";
@@ -29,7 +30,7 @@ function Section({ title, hint, children }: { title: string; hint: string; child
   return <section className="settings-section"><div><h2>{title}</h2><p>{hint}</p></div><div>{children}</div></section>;
 }
 
-export function Settings({ header, containers, rows=[] }: { header: Session; containers: number; rows?:import("../inventory").Container[] }) {
+export function Settings({ header, containers, engineChanged, rows=[] }: { header: Session; containers: number; engineChanged?: () => void; rows?:import("../inventory").Container[] }) {
   const { current } = useWorkspaces();
   const { enabled, entries, workflows, timelines, error, apply } = useRequestHistory(current?.id);
   const [store, setStore] = useState<Store>(sessionOnly() ? "session" : desktop ? "checking" : "locked");
@@ -69,6 +70,9 @@ export function Settings({ header, containers, rows=[] }: { header: Session; con
           Include other runtimes in inventory (reloads the app)
         </label>}
       </Section>
+      {(demo || dockerDesktop && engine === "native") && <Section title="Engine resources" hint="How much of this computer StackLab Engine can use. All its containers share these limits.">
+        <EngineResources changed={engineChanged}/>
+      </Section>}
       {desktop && <Section title="Local HTTPS · Experimental" hint="Optional Caddy 2 route on loopback. Direct published ports remain available.">
         <LocalHttps rows={rows} workspace={current?.name ?? "local"}/>
       </Section>}

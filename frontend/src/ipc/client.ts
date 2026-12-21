@@ -3,7 +3,7 @@ import { Channel } from "@tauri-apps/api/core";
 import type { HostMetrics } from "../domain/overview";
 import type { Draft as HttpDraft, Reply as HttpReply } from "../domain/requests";
 import type { Engine } from "../state/engine";
-import type { Action, Container, Draft, EngineReport, HealthResponse, Snapshot } from "../domain/containers";
+import type { Action, Container, Draft, EngineLimits, EngineReport, EngineResources, HealthResponse, Snapshot } from "../domain/containers";
 import type { Resources, ResourceAction } from "../domain/resources";
 import type { Sample } from "../domain/history";
 import type { FleetUsage } from "../domain/monitoring";
@@ -123,6 +123,8 @@ export function desktopClient(bridge: ReturnType<typeof desktopBridge>, engine: 
       if (!bridge) throw Error("Engine checks require the desktop app.");
       return call<EngineReport>("engine_report", { engine: target });
     },
+    engineResources: () => call<EngineResources | null>("engine_resources"),
+    setEngineResources: (limits: EngineLimits) => call<void>("set_engine_resources", { limits }),
     async manageStacklab(start: boolean, target: Engine = engine) {
       if (!bridge || (target !== "native" && target !== "stacklab")) throw Error("Select StackLab Engine on desktop.");
       await call<void>("manage_stacklab", { engine: target, start });

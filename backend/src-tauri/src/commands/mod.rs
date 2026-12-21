@@ -158,6 +158,33 @@ pub async fn engine_report(engine: Engine) -> Reply<crate::adapters::engine::Rep
     work(move || engine.report()).await
 }
 
+/// None when StackLab Engine is not installed, or runs directly on Linux without limits.
+#[tauri::command]
+pub async fn engine_resources() -> Reply<Option<crate::adapters::desktop::resources::Resources>> {
+    #[cfg(target_os = "linux")]
+    return Ok(None);
+    #[cfg(not(target_os = "linux"))]
+    work(crate::adapters::desktop::platform::resources).await
+}
+
+#[tauri::command]
+pub async fn set_engine_resources(
+    app: AppHandle,
+    limits: crate::adapters::desktop::resources::Limits,
+) -> Reply<()> {
+    #[cfg(target_os = "linux")]
+    {
+        let _ = (app, limits);
+        Err("StackLab Engine has no separate limits on Linux.".into())
+    }
+    #[cfg(not(target_os = "linux"))]
+    work(move || {
+        app.state::<Session>()
+            .reconfigure_native(|| crate::adapters::desktop::platform::configure(limits))
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn install_runtime(app: AppHandle) -> Reply<()> {
     work(move || crate::adapters::engine::install(|_| {

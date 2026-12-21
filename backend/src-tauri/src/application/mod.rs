@@ -48,6 +48,13 @@ impl<C: Provider> Session<C> {
         *guard = C::manage(target, start)?;
         Ok(())
     }
+    /// Changes the engine while no other operation can start or stop it.
+    #[cfg_attr(target_os = "linux", allow(dead_code))]
+    pub fn reconfigure_native(&self, f: impl FnOnce() -> Result<()>) -> Result<()> {
+        let mut guard = self.native.try_lock().map_err(|_| ENGINE_BUSY)?;
+        *guard = None;
+        f()
+    }
     /// Swaps the remote client while no other remote operation holds it.
     pub fn replace_remote(&self, f: impl FnOnce() -> Result<Option<C>>) -> Result<()> {
         let mut guard = self.remote.try_lock().map_err(|_| BUSY)?;

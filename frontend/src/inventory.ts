@@ -22,7 +22,7 @@ const live = desktopClient(demo ? undefined : bridge, engine);
 const preview = demo ? demoInventory() : undefined;
 export const { inventory, resourceInventory, create, change, configure } = preview ?? live;
 export const { localHttps, sshImport, sshKeys, sshIdentities, apiLibrary, exportCollection, aboutSystem, openProject, checkUpdate, installUpdate, hostMetrics, apiCredentials, requestHistory, requestLogs, protoMethods, grpcCall, streamOpen, streamControl, sendRequest, cancelRequest, recentLogs, health, containerStats, installRuntime, workspace } = live;
-export const { inspectEngine, manageStacklab } = demo ? demoEngine() : live;
+export const { inspectEngine, manageStacklab, engineResources, setEngineResources } = demo ? demoEngine() : live;
 
 export function resetDemo() {
   if (!preview) throw Error("Only the demo workspace can be reset.");

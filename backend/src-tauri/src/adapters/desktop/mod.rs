@@ -4,6 +4,7 @@
 #[cfg(any(test, target_os = "macos"))]
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub mod lima;
+pub mod resources;
 #[cfg(any(test, windows))]
 #[cfg_attr(not(windows), allow(dead_code))]
 pub mod wsl;
@@ -272,10 +273,28 @@ fn live_engine() -> Result<()> {
     platform::stop()?;
     show("stop", since);
     assert_eq!(platform::state().active, Some(false));
+    let limits = resources::Limits { memory: 2, cpus: 1 };
+    platform::configure(limits)?;
+    let found = platform::resources()?.ok_or("Engine missing.")?;
+    assert_eq!((found.memory, found.cpus, found.running), (2048, 1, false));
     let since = Instant::now();
     platform::start()?;
     show("restart", since);
+    let since = Instant::now();
+    platform::configure(resources::Limits { memory: 3, cpus: 2 })?;
+    show("change limits while running", since);
+    let found = platform::resources()?.ok_or("Engine missing.")?;
+    assert_eq!((found.memory, found.cpus, found.running), (3072, 2, true));
     let docker = Docker::connect(Engine::Native)?;
+    // The engine itself must see the new limits, not only the settings file.
+    let seen = run(
+        &docker.socket,
+        &["info", "--format", "{{.NCPU}} {{.MemTotal}}"],
+    )?;
+    let (cpus, memory) = seen.trim().split_once(' ').ok_or("No engine details.")?;
+    assert_eq!(cpus, "2");
+    let memory: u64 = memory.parse().unwrap();
+    assert!((2 << 30..=3 << 30).contains(&memory), "{memory}");
     run(&docker.socket, &["start", &id])?;
     wait(port, "/data/greeting", "a $HOME")?;
     run(&docker.socket, &["rm", "-f", &id, &copy])?;

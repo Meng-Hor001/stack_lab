@@ -1,4 +1,8 @@
-use super::{capture, download, finish, quiet, Download, State};
+use super::{
+    capture, download, finish, quiet,
+    resources::{host, with_limits, wsl_limits, Limits, Resources},
+    Download, State,
+};
 use crate::domain::Result;
 use std::{
     path::{Path, PathBuf},
@@ -292,6 +296,97 @@ pub fn stop() -> Result<()> {
     command.args(["--terminate", DISTRIBUTION]);
     finish(command, None, Duration::from_secs(60))?;
     Ok(())
+}
+
+fn config_path() -> Result<PathBuf> {
+    std::env::var_os("USERPROFILE")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .map(|path| path.join(".wslconfig"))
+        .ok_or_else(|| "User folder unavailable.".into())
+}
+
+fn read_config(path: &Path) -> Result<String> {
+    match std::fs::read(path) {
+        Ok(bytes) => String::from_utf8(bytes).map_err(|_| {
+            "Your .wslconfig is not saved as UTF-8, so StackLab did not change it.".into()
+        }),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        Err(_) => Err("Could not read .wslconfig in your user folder.".into()),
+    }
+}
+
+/// Keeps the first original beside the file, then replaces it in one step.
+fn save_config(path: &Path, before: &str, after: &str) -> Result<()> {
+    use std::io::Write;
+    const FAILED: &str = "Could not save .wslconfig in your user folder.";
+    let backup = path.with_file_name(".wslconfig.stacklab-backup");
+    if !before.is_empty() && !backup.exists() {
+        std::fs::write(&backup, before).map_err(|_| FAILED)?;
+    }
+    let folder = path.parent().ok_or(FAILED)?;
+    let mut file = tempfile::NamedTempFile::new_in(folder).map_err(|_| FAILED)?;
+    file.write_all(after.as_bytes()).map_err(|_| FAILED)?;
+    file.persist(path).map_err(|_| FAILED)?;
+    Ok(())
+}
+
+fn active() -> Result<bool> {
+    Ok(list(true)? && control("status", 30).unwrap_or(false))
+}
+
+pub fn resources() -> Result<Option<Resources>> {
+    if !available()? || !installed()? {
+        return Ok(None);
+    }
+    let host = host()?;
+    let (memory, cpus) = wsl_limits(&read_config(&config_path()?)?, host);
+    Ok(Some(Resources {
+        memory,
+        cpus,
+        host_memory: host.0,
+        host_cpus: host.1,
+        running: active()?,
+        shared: true,
+    }))
+}
+
+/// WSL has one virtual machine for every distribution and reads its limits only when it starts.
+pub fn configure(limits: Limits) -> Result<()> {
+    limits.check(host()?)?;
+    let running = active()?;
+    let path = config_path()?;
+    let before = read_config(&path)?;
+    save_config(&path, &before, &with_limits(&before, limits))?;
+    if running {
+        stop()?;
+    }
+    let mut command = wsl();
+    command.arg("--shutdown");
+    if !finish(command, None, Duration::from_secs(60)).unwrap_or(false) {
+        return Err("The limits are saved, but WSL did not restart. Restart Windows to use them, then start the engine.".into());
+    }
+    if running {
+        start()?;
+    }
+    Ok(())
+}
+
+#[test]
+fn saving_limits_keeps_the_first_original() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join(".wslconfig");
+    let backup = folder.path().join(".wslconfig.stacklab-backup");
+    assert_eq!(read_config(&path).unwrap(), "");
+    save_config(&path, "", "new").unwrap();
+    assert!(!backup.exists());
+    std::fs::write(&path, "mine").unwrap();
+    save_config(&path, "mine", "first").unwrap();
+    save_config(&path, "first", "second").unwrap();
+    assert_eq!(read_config(&path).unwrap(), "second");
+    assert_eq!(std::fs::read_to_string(backup).unwrap(), "mine");
+    std::fs::write(&path, [0xff, 0xfe, b'[', 0]).unwrap();
+    assert!(read_config(&path).is_err());
 }
 
 #[test]

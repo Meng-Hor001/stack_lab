@@ -1,4 +1,8 @@
-use super::{capture, download, finish, Download, State};
+use super::{
+    capture, download, finish,
+    resources::{host, Limits, Resources},
+    Download, State,
+};
 use crate::domain::Result;
 use std::{
     path::{Path, PathBuf},
@@ -281,6 +285,70 @@ pub fn stop() -> Result<()> {
         return Ok(());
     }
     Err("Could not confirm StackLab Engine shutdown. Refresh to check.".into())
+}
+
+/// Lima prints the CPU count and the memory in bytes.
+fn parse_limits(text: &str) -> Option<(u64, u32)> {
+    let (cpus, memory) = text.trim().split_once(' ')?;
+    let memory: u64 = memory.parse().ok()?;
+    Some((memory / 1024 / 1024, cpus.parse().ok()?))
+}
+
+pub fn resources() -> Result<Option<Resources>> {
+    let home = home()?;
+    if !ready(&home) {
+        return Ok(None);
+    }
+    let mut command = limactl(&home);
+    command.args(["list", MACHINE, "--format", "{{.CPUs}} {{.Memory}}"]);
+    let text = capture(command, Duration::from_secs(20))?;
+    let (memory, cpus) = parse_limits(&text).ok_or("Could not read the engine limits.")?;
+    let host = host()?;
+    Ok(Some(Resources {
+        memory,
+        cpus,
+        host_memory: host.0,
+        host_cpus: host.1,
+        running: running(&home)?,
+        shared: false,
+    }))
+}
+
+/// Lima changes a virtual machine only while it is stopped.
+pub fn configure(limits: Limits) -> Result<()> {
+    limits.check(host()?)?;
+    let home = home()?;
+    if !ready(&home) {
+        return Err("Set up StackLab Engine first.".into());
+    }
+    let running = running(&home)?;
+    if running {
+        stop()?;
+    }
+    let mut command = limactl(&home);
+    command.args([
+        "edit",
+        "--tty=false",
+        &format!("--memory={}", limits.memory),
+        &format!("--cpus={}", limits.cpus),
+        MACHINE,
+    ]);
+    let changed = finish(command, None, Duration::from_secs(60)).unwrap_or(false);
+    // Start again even if the change failed, so the engine is left as it was found.
+    if running {
+        start()?;
+    }
+    if changed {
+        return Ok(());
+    }
+    Err("Could not change the engine limits. The previous limits are still in use.".into())
+}
+
+#[test]
+fn limits_are_read_from_lima() {
+    assert_eq!(parse_limits("4 4294967296\n"), Some((4096, 4)));
+    assert_eq!(parse_limits(""), None);
+    assert_eq!(parse_limits("<no value> x"), None);
 }
 
 #[test]

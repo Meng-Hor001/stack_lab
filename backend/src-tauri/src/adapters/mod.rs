@@ -3,7 +3,7 @@ pub mod backup;
 pub mod compose;
 mod controls;
 mod create;
-#[cfg(any(test, not(target_os = "linux")))]
+// Linux uses only the limit types, because every platform has the same commands.
 #[cfg_attr(target_os = "linux", allow(dead_code))]
 pub mod desktop;
 pub mod engine;

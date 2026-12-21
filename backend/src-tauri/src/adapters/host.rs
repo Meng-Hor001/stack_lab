@@ -9,6 +9,12 @@ pub struct Metrics {
     tx: Option<f64>,
 }
 
+#[cfg(any(test, not(target_os = "linux")))]
+pub use desktop::memory;
+#[cfg(all(not(test), target_os = "linux"))]
+pub fn memory() -> Option<u64> {
+    None
+}
 #[cfg(not(target_os = "linux"))]
 pub use desktop::sample;
 
@@ -71,6 +77,13 @@ mod desktop {
         }
         data.cores = Some(system.cpus().len()).filter(|count| *count > 0);
         data
+    }
+
+    /// Memory of this computer in bytes.
+    pub fn memory() -> Option<u64> {
+        let mut system = System::new().ok()?;
+        system.refresh_memory();
+        Some(system.total_memory()).filter(|bytes| *bytes > 0)
     }
 
     pub fn about() -> serde_json::Value {

@@ -20,7 +20,9 @@ fn valid(command: &str, payload: &Value) -> bool {
         return false;
     };
     let fields: &[&str] = match command {
-        "about_system" | "check_update" | "host_metrics" | "install_runtime" => &[],
+        "about_system" | "check_update" | "host_metrics" | "install_runtime"
+        | "engine_resources" => &[],
+        "set_engine_resources" => &["limits"],
         "install_update" => &["version", "output"],
         "open_stacklab_project" => &["releases"],
         "inventory_events" => &["engine", "since"],
@@ -186,6 +188,10 @@ fn valid(command: &str, payload: &Value) -> bool {
         }
         "health" => args["url"].as_str().is_some_and(|url| url.len() <= 128),
         "manage_stacklab" => args["start"].is_boolean(),
+        "set_engine_resources" => serde_json::from_value::<
+            crate::adapters::desktop::resources::Limits,
+        >(args["limits"].clone())
+        .is_ok(),
         "api_credentials" => {
             args["workspace"]
                 .as_str()
@@ -472,6 +478,8 @@ fn released(command: &str) -> bool {
             | "resource_inventory"
             | "resource_action"
             | "engine_report"
+            | "engine_resources"
+            | "set_engine_resources"
             | "install_runtime"
             | "manage_stacklab"
             | "remote_docker"
@@ -710,6 +718,15 @@ mod tests {
         assert!(!valid(
             "check_update",
             &json!({"url":"https://example.org"})
+        ));
+        assert!(valid("engine_resources", &json!({})));
+        let mut limits = json!({"limits":{"memory":2,"cpus":4}});
+        assert!(valid("set_engine_resources", &limits));
+        limits["limits"]["path"] = json!("C:\\");
+        assert!(!valid("set_engine_resources", &limits));
+        assert!(!valid(
+            "set_engine_resources",
+            &json!({"limits":{"memory":-2,"cpus":4}})
         ));
         assert!(valid("install_runtime", &json!({})));
         assert!(!valid("install_runtime", &json!({"packages":["extra"]})));

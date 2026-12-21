@@ -38,6 +38,8 @@ Folders you mount must be on a local drive on Windows and in your home folder on
 
 The engine keeps running after you close StackLab. Choose **Stop engine** to stop it and its containers. Images, containers and volumes are kept. Restarting the computer also stops it. StackLab Engine uses its own images and volumes, so those in Docker Desktop do not appear in it.
 
+To limit the engine, open **Settings → Engine resources**, choose memory and CPUs, then **Apply and restart**. This interrupts running containers. On macOS the limits belong to the StackLab virtual machine. On Windows they are saved in `%USERPROFILE%\.wslconfig` and apply to every WSL 2 environment, including Ubuntu and Docker Desktop, so applying them restarts all of WSL. StackLab keeps your other settings and saves your original file once as `.wslconfig.stacklab-backup`.
+
 Removing StackLab keeps the engine. To delete it **with all its containers and volumes**, run `wsl --unregister stacklab-engine` on Windows. On macOS, stop the engine in StackLab, then run `LIMA_HOME=~/.stacklab/lima ~/.stacklab/tools-1/lima/bin/limactl delete stacklab` and delete `~/.stacklab`.
 
 ### Remote Docker over SSH

@@ -138,7 +138,7 @@ export function App() {
         {page === "Engine Center" && (state.stale && reconnecting && engine !== "remote" ?
           <EnginePicker lost={state.time} reconnect={() => void state.refresh()} dismiss={() => setReconnecting(false)}/> :
           <EngineCenter navigate={navigate} control={control}/>)}
-        {page === "Settings" && <Settings header={header} containers={state.rows.length} rows={state.stale ? [] : state.rows}/>}
+        {page === "Settings" && <Settings engineChanged={() => void control.check()} header={header} containers={state.rows.length} rows={state.stale ? [] : state.rows}/>}
         <Containers links={{groups:inventory?.groups,inspect:(page,key)=>{
           void navigate(page);
           focusResource(key);

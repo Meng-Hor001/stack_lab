@@ -83,6 +83,8 @@ fn main() {
             commands::remote_docker,
             commands::install_runtime,
             commands::engine_report,
+            commands::engine_resources,
+            commands::set_engine_resources,
             commands::resource_inventory,
             commands::resource_action,
             commands::create_container,

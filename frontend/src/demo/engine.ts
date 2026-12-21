@@ -1,8 +1,9 @@
-import type { EngineReport } from "../domain/containers";
+import type { EngineLimits, EngineReport, EngineResources } from "../domain/containers";
 
 /** Sample engine services for the demo. Nothing here starts or stops a process. */
 export function demoEngine() {
   let running = true;
+  let limits: EngineLimits = { memory: 4, cpus: 4 };
   const checks = ["podman", "Rootless networking", "Docker CLI", "User systemd"]
     .map(name => ({ name, ok: true, problem: null }));
   return {
@@ -14,6 +15,10 @@ export function demoEngine() {
       return { ...report, active: false, error: "This sample engine is not running.",
         socket: "$XDG_RUNTIME_DIR/" + (target === "podman" ? "podman/podman.sock" : target === "rootless" ? "docker.sock" : "stacklab/docker.sock") };
     },
+    async engineResources(): Promise<EngineResources | null> {
+      return { memory: limits.memory * 1024, cpus: limits.cpus, host_memory: 16384, host_cpus: 8, running, shared: false };
+    },
+    async setEngineResources(next: EngineLimits) { limits = next; },
     async manageStacklab(start: boolean, target = "native") {
       if (target !== "native") throw Error("The demo only includes StackLab Engine.");
       running = start;
