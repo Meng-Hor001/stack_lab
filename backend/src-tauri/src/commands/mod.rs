@@ -210,6 +210,19 @@ pub async fn check_update(app: AppHandle) -> Reply<Option<crate::adapters::updat
         .map_err(Failure::from)
 }
 
+/// The answer that a verified update is waiting for.
+static UPDATE_ANSWER: std::sync::Mutex<Option<tokio::sync::oneshot::Sender<bool>>> =
+    std::sync::Mutex::new(None);
+
+/// Installs or discards the update that `install_update` downloaded and verified.
+#[tauri::command]
+pub async fn answer_update(install: bool) -> Reply<()> {
+    let waiting = UPDATE_ANSWER.lock().ok().and_then(|mut slot| slot.take());
+    waiting
+        .and_then(|answer| answer.send(install).ok())
+        .ok_or_else(|| "No update is waiting. Check for updates again.".into())
+}
+
 #[tauri::command]
 pub async fn install_update(
     app: AppHandle,
@@ -240,16 +253,22 @@ pub async fn install_update(
         )
         .await
         .map_err(|_| "Download or signature verification failed. Nothing was installed.")?;
+    let (answer, waiting) = tokio::sync::oneshot::channel();
+    *UPDATE_ANSWER
+        .lock()
+        .map_err(|_| "Update confirmation unavailable.")? = Some(answer);
+    // Total 0 asks the window to show its confirmation.
     let _ = output.send((0, Some(0)));
+    let answer = tokio::time::timeout(std::time::Duration::from_secs(600), waiting).await;
+    if !matches!(answer, Ok(Ok(true))) {
+        return Err(Failure::from(CANCELLED.to_owned()));
+    }
     work(move || {
-        let message = format!("StackLab v{version} is verified. Install and restart now? Save your work first. Running terminals will close.");
-        if !confirm(&app, "Install StackLab update", message) {
-            return Err(CANCELLED.into());
-        }
         crate::adapters::updates::install(&app, &update, bytes)?;
         app.request_restart();
         Ok(())
-    }).await
+    })
+    .await
 }
 
 #[tauri::command]

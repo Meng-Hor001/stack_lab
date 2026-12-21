@@ -95,7 +95,7 @@ export function UpdateCard({ updates }: { updates: Updates }) {
     <button className="side-link update-icon" onClick={showAbout} aria-label={name + " is available"} title={name + " is available"}><Icon name="download" size={18}/></button>
     <section className="update-card" aria-label="StackLab update">
       <strong role="status">{progress ? "Updating to v" + latest.version : "New version available"}</strong>
-      <span>{!progress ? "v" + version + " → v" + latest.version : total === 0 ? "Confirm in the system dialog" : total ? Math.round(100 * progress[0] / total) + "% downloaded" : "Downloading…"}</span>
+      <span>{!progress ? "v" + version + " → v" + latest.version : total === 0 ? "Ready to install" : total ? Math.round(100 * progress[0] / total) + "% downloaded" : "Downloading…"}</span>
       {progress ? total !== 0 && <progress aria-label="Update download" max={total ?? 1} value={total ? progress[0] : undefined}/> :
         <div><button className="btn small primary" disabled={busy} onClick={() => { showAbout(); if (latest.installable) void updates.install(); }}>{latest.installable ? "Update now" : "View update"}</button>
           <button className="btn small" onClick={updates.postpone}>Later</button></div>}

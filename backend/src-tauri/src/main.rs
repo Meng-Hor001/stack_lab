@@ -65,6 +65,7 @@ fn main() {
             commands::inventory_events,
             commands::check_update,
             commands::install_update,
+            commands::answer_update,
             commands::host_metrics,
             commands::about_system,
             commands::open_stacklab_project,

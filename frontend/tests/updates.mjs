@@ -23,7 +23,12 @@ test("new versions stay visible and automatic checks respect the saved choice", 
   assert.match(show({ latest: { ...latest, installable: false } }), /View update/);
   assert.match(show({ progress: [50, 200] }), /25% downloaded/);
   assert.doesNotMatch(show({ progress: [50, 200] }), /Update now/);
-  assert.match(show({ postponed: true, progress: [0, 0] }), /Confirm in the system dialog/);
+  assert.match(show({ postponed: true, progress: [0, 0] }), /Ready to install/);
+  const { UpdateConfirm } = await vite.ssrLoadModule("/src/components/About.tsx");
+  const ask = over => renderToStaticMarkup(h(UpdateConfirm, { updates: { latest, ready: true, accepted: false, answer() {}, ...over } }));
+  assert.match(ask(), /Install StackLab update.*v9\.0\.0.*Not now.*Install and restart/s);
+  assert.doesNotMatch(ask({ ready: false }), /Install and restart/);
+  assert.match(ask({ accepted: true }), /<button[^>]*disabled[^>]*>Installing…/);
   let automatic;
   const Probe = () => { automatic = useUpdates(() => true).automatic; return null; };
   for (const [value, expected] of [[undefined, true], ["yes", true], ["no", false]]) {

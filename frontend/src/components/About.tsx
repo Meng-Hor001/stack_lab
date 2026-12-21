@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { SystemDetails } from "../ipc/client";
 import type { Updates } from "../state/useUpdates";
 import { aboutSystem, demo, desktop, openProject } from "../inventory";
+import { ConfirmDialog } from "./ConfirmDialog";
 import { Icon } from "./Icon";
 import { commandError } from "../ipc/errors";
 
@@ -30,6 +31,16 @@ const sample: SystemDetails = { device:"workstation", os:"Arch Linux", processor
   memory:15998753177, disk:[61955203597,255980071322], graphics:"Radeon 680M", desktop:"GNOME", shell:"bash", uptime:22320 };
 const close = () => document.querySelector<HTMLDialogElement>("#about-stacklab")?.close();
 
+/** Asks before a verified update replaces the running app. */
+export function UpdateConfirm({ updates }: { updates: Updates }) {
+  const { latest, ready, accepted, answer } = updates;
+  return <ConfirmDialog open={ready && !!latest} title="Install StackLab update"
+    description="The download is verified. StackLab will install it and restart. Save your work first. Running terminals will close."
+    facts={[["Installed version", "v" + version], ["New version", "v" + latest?.version]]}
+    confirm="Install and restart" cancel="Not now" pending={accepted ? "Installing…" : undefined}
+    onClose={() => void answer(false)} onConfirm={() => void answer(true)}/>;
+}
+
 export function About({ openRuntimes, updates }: { openRuntimes?: () => void; updates: Updates }) {
   const { automatic, message, busy, checkFailed, latest, progress, report, check, install } = updates;
   const [info, setInfo] = useState<SystemDetails>(demo ? sample : {});
@@ -49,7 +60,7 @@ export function About({ openRuntimes, updates }: { openRuntimes?: () => void; up
     if (desktop) void openProject(releases).catch(error => report(commandError(error).message));
     else window.open("https://github.com/Meng-Hor001/stack_lab" + (releases ? "/releases" : ""),"_blank","noopener,noreferrer");
   }
-  return <dialog id="about-stacklab" className="sheet" aria-labelledby="about-title" onCancel={e=>{ if(progress) e.preventDefault(); }} onClose={() => { if (desktop) setInfo({}); }}>
+  return <><dialog id="about-stacklab" className="sheet" aria-labelledby="about-title" onCancel={e=>{ if(progress) e.preventDefault(); }} onClose={() => { if (desktop) setInfo({}); }}>
       <div className="about-head">
         <div><h1 id="about-title"><img src="/stacklab.svg" width="156" alt="StackLab"/></h1><small>Version {version}, by @Meng-Hor001</small></div>
         <form method="dialog"><button disabled={!!progress} aria-label="Close About" className="icon-btn"><Icon name="close" size={16}/></button></form>
@@ -76,7 +87,7 @@ export function About({ openRuntimes, updates }: { openRuntimes?: () => void; up
         {!latest?.installable && !progress && !checkFailed && <button className="btn" onClick={() => visit(true)}>Downloads</button>}
         <button className="btn" onClick={() => visit(false)}>GitHub</button>
       </div>
-    </dialog>;
+    </dialog><UpdateConfirm updates={updates}/></>;
 }
 
 export function showAbout() {

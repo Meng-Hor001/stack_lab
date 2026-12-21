@@ -24,6 +24,7 @@ fn valid(command: &str, payload: &Value) -> bool {
         | "engine_resources" => &[],
         "set_engine_resources" => &["limits"],
         "install_update" => &["version", "output"],
+        "answer_update" => &["install"],
         "open_stacklab_project" => &["releases"],
         "inventory_events" => &["engine", "since"],
         "list_containers" | "engine_report" | "resource_inventory" | "container_usage" => {
@@ -187,6 +188,7 @@ fn valid(command: &str, payload: &Value) -> bool {
                     .is_ok_and(|action| action.valid())
         }
         "health" => args["url"].as_str().is_some_and(|url| url.len() <= 128),
+        "answer_update" => args["install"].is_boolean(),
         "manage_stacklab" => args["start"].is_boolean(),
         "set_engine_resources" => serde_json::from_value::<
             crate::adapters::desktop::resources::Limits,
@@ -466,6 +468,7 @@ fn released(command: &str) -> bool {
             | "inventory_events"
             | "check_update"
             | "install_update"
+            | "answer_update"
             | "host_metrics"
             | "about_system"
             | "open_stacklab_project"
@@ -714,6 +717,12 @@ mod tests {
         assert!(released("install_update") && valid("install_update", &update));
         update["url"] = "https://example.com/update".into();
         assert!(!valid("install_update", &update));
+        assert!(valid("answer_update", &json!({"install":true})));
+        assert!(!valid("answer_update", &json!({"install":"yes"})));
+        assert!(!valid(
+            "answer_update",
+            &json!({"install":true,"version":"1.9.1"})
+        ));
         assert!(released("check_update") && valid("check_update", &json!({})));
         assert!(!valid(
             "check_update",

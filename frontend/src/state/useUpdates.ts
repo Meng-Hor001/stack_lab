@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { checkUpdate, desktop, installUpdate } from "../inventory";
+import { answerUpdate, checkUpdate, desktop, installUpdate } from "../inventory";
 import type { UpdateOffer, UpdateProgress } from "../ipc/client";
 import { commandError } from "../ipc/errors";
 
@@ -15,6 +15,7 @@ export function useUpdates(canUpdate: () => boolean) {
   const [latest, offer] = useState<UpdateOffer | null>(null);
   const [progress, track] = useState<UpdateProgress>();
   const [skipped, skip] = useState("");
+  const [accepted, accept] = useState(false);
   const working = useRef(false);
 
   function start() {
@@ -51,10 +52,11 @@ export function useUpdates(canUpdate: () => boolean) {
     if (!start()) return;
     report("Checking the selected release…");
     track([0, null]);
+    accept(false);
     try {
       await installUpdate(latest.version, ([received, total]) => {
         track([received, total]);
-        report(total === 0 ? "Signature verified. Confirm installation in the system dialog." :
+        report(total === 0 ? "Signature verified. Ready to install." :
           "Downloading · " + (received / 1048576).toFixed(1) + " MiB" + (total ? " of " + (total / 1048576).toFixed(1) + " MiB" : ""));
       });
       report("Restarting StackLab…");
@@ -62,6 +64,13 @@ export function useUpdates(canUpdate: () => boolean) {
       const failure = commandError(error);
       report(failure.code === "cancelled" ? "Update cancelled. Nothing was installed." : failure.message);
     } finally { track(undefined); finish(); }
+  }
+  /** Answers the confirmation shown once the download is verified. */
+  async function answer(yes: boolean) {
+    accept(yes);
+    if (yes) report("Installing StackLab v" + latest?.version + "…");
+    try { await answerUpdate(yes); }
+    catch (error) { track(undefined); report(commandError(error).message); }
   }
   useEffect(() => {
     if (!automatic) return;
@@ -71,7 +80,8 @@ export function useUpdates(canUpdate: () => boolean) {
   }, [automatic]);
 
   return {
-    automatic, message, busy, checkFailed, latest, progress, report, check, install,
+    automatic, message, busy, checkFailed, latest, progress, accepted, report, check, install, answer,
+    ready: progress?.[1] === 0,
     postponed: !!latest && skipped === latest.version,
     postpone: () => skip(latest?.version ?? ""),
     enable(on: boolean) {

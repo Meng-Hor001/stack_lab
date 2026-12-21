@@ -54,6 +54,7 @@ export function desktopClient(bridge: ReturnType<typeof desktopBridge>, engine: 
     checkUpdate: () => call<UpdateOffer | null>("check_update"),
     installUpdate: (version:string, receive:(progress:UpdateProgress)=>void) =>
       call<void>("install_update",{version,output:new Channel<UpdateProgress>(receive)}),
+    answerUpdate: (install: boolean) => call<void>("answer_update", { install }),
     remoteDocker: (action: {kind:"status"} | {kind:"disconnect"} | {kind:"connect"; target:RemoteTarget}) =>
       call<RemoteStatus | null>("remote_docker", { action }),
     hostMetrics: () => call<HostMetrics>("host_metrics"),
