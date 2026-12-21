@@ -4,6 +4,7 @@
 
 - Connect to Docker on another computer over SSH from macOS, as on Linux.
 - See this computer's CPU, memory, disk and network use on macOS and Windows.
+- Fix gRPC calls, protobuf import, WebSocket and server-sent events, which the installed app blocked in earlier versions.
 
 ## 1.14.0
 

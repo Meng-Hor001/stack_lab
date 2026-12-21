@@ -559,6 +559,32 @@ mod tests {
         assert!(!permissions.contains("\"ssh_terminal_open\""));
     }
 
+    // Tauri rejects a registered command that has no permission, even if it is released here.
+    #[test]
+    fn released_commands_have_a_permission() {
+        let quoted = |text: &str| -> std::collections::BTreeSet<String> {
+            text.split('"')
+                .skip(1)
+                .step_by(2)
+                .map(String::from)
+                .collect()
+        };
+        let permissions = include_str!("../permissions/desktop.toml");
+        let allowed = quoted(permissions.split_once("commands.allow").unwrap().1);
+        let handler = include_str!("main.rs")
+            .split_once("generate_handler![")
+            .unwrap()
+            .1;
+        let registered: std::collections::BTreeSet<String> = handler[..handler.find(']').unwrap()]
+            .split(',')
+            .filter_map(|path| path.trim().rsplit("::").next())
+            .filter(|name| !name.is_empty() && released(name))
+            .map(String::from)
+            .collect();
+        assert!(registered.contains("grpc_call") && registered.contains("list_containers"));
+        assert_eq!(registered, allowed);
+    }
+
     #[test]
     fn archive_boundary() {
         let job = uuid::Uuid::new_v4().to_string();
