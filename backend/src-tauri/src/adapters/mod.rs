@@ -14,6 +14,7 @@ pub mod keychain;
 pub mod logs;
 mod ports;
 pub mod proto;
+mod relay;
 #[cfg(unix)]
 pub mod remote;
 pub mod requests;
