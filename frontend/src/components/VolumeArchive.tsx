@@ -1,3 +1,4 @@
+import { recordBackup } from "../state/backupHistory";
 import { useState } from "react";
 import { volumeBackupBlock, type ResourceRow } from "../domain/resources";
 import { isRemote, type Runtime } from "../domain/runtimes";
@@ -8,7 +9,7 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { Select } from "./Select";
 
 export function VolumeArchive({header,active,busy}:{header:Session;active?:ResourceRow;busy:boolean}) {
-  const sources=header.sources?.filter(s=>s.connection?.generation && !isRemote(s)) ?? [];
+  const sources=header.sources?.filter(s=>s.connection?.generation) ?? [];
   const [mode,show]=useState<"save"|"load">();
   const [row,setRow]=useState<ResourceRow>();
   const [runtime,choose]=useState<Runtime>();
@@ -45,6 +46,7 @@ export function VolumeArchive({header,active,busy}:{header:Session;active?:Resou
     try{
       done(await client.volumeArchive(runtime.server,runtime.connection.generation,name,
         row?.target?.kind==="delete_volume"?row.target.created:null,id));
+      recordBackup("Volume", !row, runtime.label+" · "+name);
     }catch(e){
       const problem=commandError(e);
       if(problem.code==="cancelled")show(undefined);
@@ -75,7 +77,8 @@ export function VolumeArchive({header,active,busy}:{header:Session;active?:Resou
           </Select></label>
           <label>New volume name<input disabled={!!job} maxLength={128} placeholder="orders-copy" value={name} onChange={e=>edit(e.target.value)}/></label>
         </>}
-        <p>Requires local alpine:3.21. Keep workloads stopped. Only regular files and directories are supported.</p>
+        {runtime && isRemote(runtime) && <p>Remote Docker · {runtime.server}. Archives stay on this computer. Volume data travels over SSH.</p>}
+        <p>Requires alpine:3.21 on the selected engine. Keep workloads stopped. Only regular files and directories are supported.</p>
         {job && runtime && <button className="btn" onClick={()=>void runtimeClient(runtime.engine).volumeControl(job,true)
           .catch(e=>fail(commandError(e).message))}>Cancel transfer</button>}
       </>}

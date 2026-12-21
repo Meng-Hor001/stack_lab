@@ -1,5 +1,15 @@
 # StackLab changes
 
+## 1.23.0
+
+- Check a local image against its registry tag and confirm pulls separately. Existing containers keep running.
+- Scan images with the optional Trivy CLI and review severity, affected packages and available fixes.
+
+## 1.18.0
+
+- Open Backup Center to back up and restore named volumes and local containers, access Compose schedules and workspace recovery, and review completed operations this session.
+- Transfer named Docker volumes over SSH on Linux and macOS. Confirm the host, follow progress and restore into a new volume.
+
 ## 1.17.0
 
 - Confirm app updates in a StackLab dialog that shows the installed and new versions.

@@ -323,6 +323,24 @@ pub async fn open_stacklab_project(releases: bool) -> Reply<()> {
 }
 
 #[tauri::command]
+pub async fn image_review(
+    app: AppHandle,
+    engine: Engine,
+    server: String,
+    generation: String,
+    request: crate::adapters::image_review::Request,
+) -> Reply<serde_json::Value> {
+    work(move || {
+        let client = app.state::<Session>().reader(engine)?;
+        if client.server != server || client.connection.generation != generation {
+            return Err("Engine changed. Refresh and select the image again.".into());
+        }
+        client.review_image(request)
+    })
+    .await
+}
+
+#[tauri::command]
 pub async fn resource_action(
     app: AppHandle,
     engine: Engine,
@@ -597,7 +615,7 @@ pub async fn volume_archive(
                         "Back up volume",
                         format!(
                             "Save {name} from {} to {}? This unencrypted file may contain secrets.",
-                            engine.label(),
+                            crate::domain::engine::Identity::place(docker),
                             path.display()
                         ),
                     ) {

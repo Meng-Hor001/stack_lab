@@ -30,6 +30,7 @@ fn valid(command: &str, payload: &Value) -> bool {
         "list_containers" | "engine_report" | "resource_inventory" | "container_usage" => {
             &["engine"]
         }
+        "image_review" => &["engine", "server", "generation", "request"],
         "resource_action" => &["engine", "server", "action"],
         "configure_container" => &["engine", "edit"],
         "local_https" => &["action", "route"],
@@ -146,6 +147,16 @@ fn valid(command: &str, payload: &Value) -> bool {
                         .as_str()
                         .is_some_and(|s| !s.is_empty() && s.len() <= 1024)
                 })
+        }
+        "image_review" => {
+            ["server", "generation"].iter().all(|k| {
+                args[*k]
+                    .as_str()
+                    .is_some_and(|s| !s.is_empty() && s.len() <= 1024)
+            }) && serde_json::from_value::<crate::adapters::image_review::Request>(
+                args["request"].clone(),
+            )
+            .is_ok_and(|r| r.valid())
         }
         "resource_action" => {
             args["server"]
@@ -398,9 +409,11 @@ fn valid(command: &str, payload: &Value) -> bool {
 fn remote_ready(command: &str) -> bool {
     matches!(
         command,
-        "list_containers"
+        "volume_archive"
+            | "list_containers"
             | "inventory_events"
             | "resource_inventory"
+            | "image_review"
             | "resource_action"
             | "create_container"
             | "configure_container"
@@ -479,6 +492,7 @@ fn released(command: &str) -> bool {
             | "send_request"
             | "cancel_request"
             | "resource_inventory"
+            | "image_review"
             | "resource_action"
             | "engine_report"
             | "engine_resources"
@@ -639,6 +653,13 @@ mod tests {
             assert!(valid("list_containers", &json!({"engine":engine})));
             assert!(valid("recent_logs", &json!({"engine":engine,"id":id})));
         }
+        let mut volume = json!({"engine":"remote","server":"s","generation":"g",
+            "created":null,"name":"orders","job":uuid::Uuid::new_v4().to_string()});
+        assert!(valid("volume_archive", &volume));
+        volume["created"] = json!("timestamp");
+        assert!(valid("volume_archive", &volume));
+        volume["name"] = json!("../orders");
+        assert!(!valid("volume_archive", &volume));
         let blocked = [
             (
                 "health",
@@ -656,10 +677,6 @@ mod tests {
             (
                 "container_archive",
                 json!({"server":"s","generation":"g","container":null,"name":"orders"}),
-            ),
-            (
-                "volume_archive",
-                json!({"server":"s","generation":"g","created":null,"name":"orders","job":uuid::Uuid::new_v4().to_string()}),
             ),
         ];
         for (command, mut payload) in blocked {

@@ -1,3 +1,4 @@
+import { recordBackup } from "../state/backupHistory";
 import { useEffect, useState } from "react";
 import type { BackupRequest, BackupStatus, Project } from "../domain/compose";
 import type { Runtime } from "../domain/runtimes";
@@ -26,6 +27,8 @@ export function ProjectBackups({source,project,busy,wait,refresh}:Props) {
     wait(request.operation);fail("");
     try {
       const result=await runtimeClient(source.engine).projectArchive(source.server,generation,request);
+      if(["save","schedule","restore"].includes(request.operation))
+        recordBackup("Project", request.operation==="restore", source.label);
       setStatus(result);
       if(request.operation==="save" || request.operation==="schedule")choose(result.history[0]?.file??"");
       else if(!result.history.some(item=>item.file===file))choose("");

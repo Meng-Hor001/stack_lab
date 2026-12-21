@@ -1,3 +1,4 @@
+import { ImageReview } from "../components/ImageReview";
 import {VolumeArchive} from "../components/VolumeArchive";
 import { useEffect, useMemo, useState } from "react";
 import type { ResourceSnapshot } from "../state/useOverview";
@@ -31,6 +32,7 @@ export function ResourceView(props: Props) {
 }
 
 function Browser({ initialKey,page, inventory, header, inspectContainer }: Props) {
+  const [updated, announce] = useState("");
   const [query, search] = useState("");
   const [runtime, choose] = useState("");
   const [usage, filter] = useState<ResourceRow["usage"] | "all">("all");
@@ -88,6 +90,7 @@ function Browser({ initialKey,page, inventory, header, inspectContainer }: Props
         </div>
         {!!failed.length && <div className="banner banner-danger res-note" role="alert"><Icon name="info" size={16}/><div><strong>Could not load {failed.join(", ")}</strong>Refresh to retry.</div></div>}
         {incomplete && <div className="banner banner-amber res-note" role="alert"><Icon name="info" size={16}/><div><strong>Attachment scan incomplete</strong>Unknown usage does not mean unused.</div></div>}
+        {updated && <div className="res-note banner" role="status">{updated}<button className="btn small" onClick={()=>announce("")}>Dismiss</button></div>}
         {bare ? <>
           {builtin && <div className="builtin"><h2>Built-in networks</h2><div>{rows.map(row => <div key={row.key}>
             <span className="glyph"><Icon name="network" size={18}/></span><div><strong>{label(row.cells[1])}</strong>
@@ -147,7 +150,7 @@ function Browser({ initialKey,page, inventory, header, inspectContainer }: Props
           visible.length + " of " + rows.length + " " + (image ? "image entries" : network ? "networks" : "volumes and mounts")}</small>
           {bare && <small>{place}</small>}</div>
       </section>
-      {!bare && active && <Inspector inspectContainer={inspectContainer} actions={actions} page={page} row={active} key={active.key} back={() => select("")}/>}
+      {!bare && active && <Inspector header={header} updated={announce} inspectContainer={inspectContainer} actions={actions} page={page} row={active} key={active.key} back={() => select("")}/>}
     </div>
   </main>;
 }
@@ -168,7 +171,7 @@ function Copy({ value, name }: { value: string; name: string }) {
   </button>;
 }
 
-function Inspector({ page, row, back, actions, inspectContainer }: { inspectContainer: Props["inspectContainer"]; actions: ReturnType<typeof useResourceActions>; page: ResourcePage; row: ResourceRow; back: () => void }) {
+function Inspector({ header, updated, page, row, back, actions, inspectContainer }: { header:Session; updated:(message:string)=>void; inspectContainer: Props["inspectContainer"]; actions: ReturnType<typeof useResourceActions>; page: ResourcePage; row: ResourceRow; back: () => void }) {
   const network = page === "Networks";
   const image = page === "Images";
   const detail = (name: string) => row.details.find(([key]) => key === name)?.[1];
@@ -191,6 +194,8 @@ function Inspector({ page, row, back, actions, inspectContainer }: { inspectCont
           {detail("Gateway") && <code>Gateway {detail("Gateway")}</code>}</div></div> :
         <div className="res-figure"><div><small>{image ? "Size" : "Usage"}</small><span><strong>{unit ? amount : "–"}</strong>{unit}</span></div>
           <div><small>{image ? "Used by" : "Attached to"}</small><span><strong>{linked}</strong>{row.services.length === 1 ? "container" : "containers"}</span></div></div>}</div>
+      {desktop && image && row.target?.kind==="delete_image" && <ImageReview header={header} updated={updated}
+        source={header.sources?.find(s=>s.label===row.runtime && s.server===row.server)} id={row.target.id} tag={row.target.tag}/>}
       <section><h3>Details</h3><dl>
         {fields.map(([name,value],i) => <div key={i} className="contents"><dt>{name}</dt>
           <dd title={value}>{name === "ID" ? <>{value.replace(/^sha256:/, "").slice(0,12)}<Copy name="full ID" value={value}/></> : value}</dd></div>)}

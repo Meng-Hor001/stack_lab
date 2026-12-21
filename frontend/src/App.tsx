@@ -26,6 +26,7 @@ import { Containers } from "./screens/Containers";
 import { EngineCenter } from "./screens/EngineCenter";
 
 
+const BackupCenter = lazy(async () => ({default:(await import("./screens/BackupCenter")).BackupCenter}));
 const ApiClient = lazy(async () => ({default:(await import("./screens/ApiClient")).ApiClient}));
 
 export function App() {
@@ -131,6 +132,7 @@ export function App() {
           header={header} navigate={navigate} inventory={inventory} metrics={metrics} history={history} latest={entries[0]}
           inspect={id => { void navigate("Containers"); state.filter(""); state.search(""); state.select(id); }}
           containers={status => { void navigate("Containers"); state.search(""); state.filter(status); }}/>}
+        {page === "Backup Center" && <Suspense fallback={<p role="status">Opening…</p>}><BackupCenter state={state} inventory={inventory} header={header} navigate={navigate}/></Suspense>}
         {page === "Monitoring" && <Monitoring state={monitoring} connected={!!state.server} busy={state.busy} navigate={navigate}
           inspect={key => { void navigate("Containers"); state.filter(""); state.search(""); state.select(desktop ? key : JSON.parse(key)[2]); }}/>}
         {(page === "Images" || page === "Networks" || page === "Volumes") &&

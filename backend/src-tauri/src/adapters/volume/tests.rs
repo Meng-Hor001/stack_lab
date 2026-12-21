@@ -28,7 +28,10 @@ fn runtime() -> Docker {
 #[test]
 #[ignore = "requires a disposable Linux container runtime with alpine:3.21"]
 fn live_recovery() {
-    let d = runtime();
+    exercise_recovery(runtime());
+}
+
+pub(in crate::adapters) fn exercise_recovery(d: Docker) {
     let src = format!("sl-test-{}", uuid::Uuid::new_v4());
     let dst = format!("{src}-copy");
     let partial = format!("{src}-partial");

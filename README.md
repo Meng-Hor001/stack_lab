@@ -38,7 +38,7 @@ Open [the browser demo](http://127.0.0.1:1420/?demo=1). Select **API client → 
 | Organize API requests into reusable collections | [Postman collections](https://learning.postman.com/docs/collections/collections-overview/) |
 | Follow a local service from its published port to a request, response and logs | StackLab on a supported runtime. On Windows and macOS, set up StackLab Engine or start Docker Desktop with Linux containers. |
 
-See [local tools and limitations](docs/local-tools.md) for Compose, HTTPS, workflows and diagnostics. Check the [release notes](docs/releases/v1.17.0.md) before upgrading.
+See [local tools and limitations](docs/local-tools.md) for Compose, HTTPS, workflows and diagnostics. Check the [release notes](docs/releases/v1.23.0.md) before upgrading.
 
 ## How it works
 
@@ -60,8 +60,8 @@ on Linux, `shasum -a 256` on macOS or `Get-FileHash` in PowerShell.
 
 | Platform | Install | Remove |
 | --- | --- | --- |
-| Arch Linux x86-64 | `sudo pacman -U ./stacklab-1.17.0-1-x86_64.pkg.tar.zst` | `sudo pacman -R stacklab` |
-| Ubuntu x86-64 | `sudo apt install ./StackLab_1.17.0_amd64.deb` | `sudo apt remove stack-lab` |
+| Arch Linux x86-64 | `sudo pacman -U ./stacklab-1.23.0-1-x86_64.pkg.tar.zst` | `sudo pacman -R stacklab` |
+| Ubuntu x86-64 | `sudo apt install ./StackLab_1.23.0_amd64.deb` | `sudo apt remove stack-lab` |
 | Linux AppImage | Grant execute permission and open the file. FUSE 2 may be required. | Delete the AppImage |
 | Windows x64 | Run the unsigned setup executable | Settings → Apps → Installed apps → StackLab → Uninstall |
 | macOS | Drag StackLab from the DMG to Applications. This build is ad hoc signed and may be blocked by Gatekeeper. | Move StackLab from Applications to Trash |
@@ -132,6 +132,10 @@ the uncertainty. Check the container and its logs before retrying.
   closes the live stream and keeps the displayed lines.
   Use **Refresh** to read a new snapshot while paused.
 
+## Image updates and vulnerability scans
+
+Select an image in **Images** to compare its digest with the registry, pull a changed tag or [scan installed packages using Trivy](docs/releases/v1.23.0.md).
+
 ## Backup and restore
 
 1. Stop the container. Open **Containers → More actions → Back up container**. Choose a new `.slbackup` filename. StackLab commits a temporary image and saves it by ID.
@@ -139,7 +143,9 @@ the uncertainty. Check the container and its logs before retrying.
 3. Select **Containers → Restore**, select a connected runtime, enter an unused container name and choose your archive. Restore only files you trust. The SHA-256 checksum detects corruption and cannot establish authorship.
 4. Review the new stopped container. It starts with networking disabled. Reconfigure networks, mounts, ports, restart policies and resource limits separately. Loading an image can leave an image in the destination runtime if creation fails.
 
-### Local volume recovery (v1.6.0)
+### Local and remote volume recovery
+
+Use **Tools → Backup Center** to manage backups and review completed transfers. On Linux and macOS, [move named volumes between Docker hosts over SSH](docs/releases/v1.18.0.md).
 
 1. Make sure the selected runtime has a trusted local `alpine:3.21` image. StackLab runs it without networking and never pulls it automatically.
 2. Shut down every attached workload cleanly and keep it stopped. In **Volumes**, select a local named volume, choose **Back up**, review the attachments and save a new `.slvolume` file. Protect this unencrypted file like the original data.

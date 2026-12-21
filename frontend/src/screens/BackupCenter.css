@@ -1,0 +1,9 @@
+.backup-scroll { overflow: auto; padding: 20px; }
+.backup-scroll > section { background: var(--color-surface); border: 1px solid var(--color-edge); border-radius: 12px; padding: 18px; margin-bottom: 14px; }
+.backup-scroll section > h2, .backup-controls h2 { font-size: 16px; font-weight: 600; }
+.backup-scroll section > p { margin: 6px 0 14px; color: var(--color-soft); max-width: 84ch; }
+.backup-scroll section > small { display: block; margin-top: 10px; color: var(--color-soft); }
+.backup-controls, .backup-entry { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.backup-controls > :first-child { flex: 1 1 230px; min-width: 0; }
+.backup-entry { padding-top: 12px; overflow-wrap: anywhere; }
+.backup-entry time { color: var(--color-muted); font-variant-numeric: tabular-nums; }

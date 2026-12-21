@@ -1,6 +1,6 @@
 // A versioned header, digest over metadata + tar, then a restricted tar stream.
 use super::{backup::valid_name, docker_cli, relay::Relay, run, Docker};
-use crate::domain::{valid_id, Result, CANCELLED};
+use crate::domain::{engine::Identity, valid_id, Result, CANCELLED};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{
@@ -12,13 +12,13 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 
 const IMAGE: &str = "alpine:3.21";
 const MAGIC: &[u8] = b"StackLab volume v1\n";
 const BAD:&str="Invalid or unsupported volume archive. Only ordinary files and directories with safe UTF-8 paths are supported.";
 const IO: &str = "Volume archive I/O failed. Check permissions and free disk space.";
-const UNKNOWN: &str = "Cannot verify local volume or attachments. Refresh the inventory.";
+const UNKNOWN: &str = "Cannot verify volume or attachments. Refresh the inventory.";
 const OFFSET: u64 = 32;
 #[derive(Default)]
 pub struct Job {
@@ -234,7 +234,7 @@ impl Docker {
             options
         };
         let id = run(&self.socket, &args).map_err(|_| {
-            "Cannot create the offline helper. Ensure alpine:3.21 is available locally."
+            "Cannot create the offline helper. Ensure alpine:3.21 is available on the selected engine."
         })?;
         if !valid_id(&id) {
             return Err(UNKNOWN.into());
@@ -365,7 +365,7 @@ impl Docker {
         job.check()?;
         if !confirm(format!(
             "Restore {} (Unix time {}) into new volume {name} on {}? {} files, {} bytes. Only restore trusted archives. Ownership and permissions depend on runtime support.",
-            r.source, r.created, self.engine.label(), r.files, r.bytes
+            r.source, r.created, self.place(), r.files, r.bytes
         )) { return Err(CANCELLED.into()); }
         self.verify()?;
         job.check()?;

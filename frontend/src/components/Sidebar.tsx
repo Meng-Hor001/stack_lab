@@ -6,7 +6,7 @@ import type { HostMetrics } from "../domain/overview";
 import type { Page } from "../domain/resources";
 import type { EngineControl } from "../state/useEngineControl";
 import type { Updates } from "../state/useUpdates";
-import { demo, engine as profile, multiRuntime } from "../inventory";
+import { desktop, demo, engine as profile, multiRuntime } from "../inventory";
 
 // Host metrics always describe this computer, never the remote Docker host.
 const remote = !demo && profile === "remote";
@@ -26,7 +26,7 @@ type Navigation = {
 export const NavigationContext = createContext<Navigation | null>(null);
 
 const glyph = {
-  Overview:"overview", Monitoring:"activity", Containers:"cube", Images:"stacks", Volumes:"volume", Networks:"network",
+  "Backup Center":"folder", Overview:"overview", Monitoring:"activity", Containers:"cube", Images:"stacks", Volumes:"volume", Networks:"network",
   "API client":"api", "Engine Center":"server", Settings:"settings",
 } as const;
 
@@ -123,7 +123,7 @@ export function Sidebar({ page, navigate }: { page: Page; navigate: (page: Page)
       <div className="side-group"><h2>Docker</h2>
         {(["Containers","Images","Volumes","Networks"] as const).map(item)}
       </div>
-      <div className="side-group"><h2>Tools</h2>{item("API client")}</div>
+      <div className="side-group"><h2>Tools</h2>{desktop && item("Backup Center")}{item("API client")}</div>
       <div className="side-spacer"/>
       {info?.updates && <UpdateCard updates={info.updates}/>}
       {info && <RuntimeSummary info={info}/>}

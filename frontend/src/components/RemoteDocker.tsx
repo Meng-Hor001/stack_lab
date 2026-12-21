@@ -114,7 +114,7 @@ export function RemoteDocker({ open }: { open: () => void }) {
     </div>
     <div className="engine-section">
       <h3>On a remote host</h3>
-      <p>Containers, images, volumes, networks, logs, metrics, files and terminals work as usual. Published ports open on the remote host, so requests, health checks and local HTTPS do not reach them. Compose, host directories, and container or volume backups need a local engine.</p>
+      <p>Containers, images, volumes, networks, logs, metrics, files and terminals work as usual. Published ports open on the remote host, so requests, health checks and local HTTPS do not reach them. Compose, host directories, and container backups need a local engine. Named volume backups and restores work over SSH.</p>
     </div>
   </section>;
 }

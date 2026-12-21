@@ -1,3 +1,4 @@
+import { recordBackup } from "../state/backupHistory";
 import { Icon } from "./Icon";
 import { Select } from "./Select";
 import { useRef, useState } from "react";
@@ -9,8 +10,11 @@ export function WorkspacePicker() {
   const [notice, notify] = useState("");
   async function maintain(kind: "restore" | "backup") {
     notify("");
-    if (await run({ kind })) notify(kind === "restore" ?
-      "Recovery finished. Existing IDs and names were kept." : "Local backup verified.");
+    if (await run({ kind })) {
+      recordBackup("Workspace", kind==="restore", "This computer");
+      notify(kind === "restore" ?
+        "Recovery finished. Existing IDs and names were kept." : "Local backup verified.");
+    }
   }
   const dialog = useRef<HTMLDialogElement>(null);
   const [mode, setMode] = useState<"manage" | "create" | "rename" | "delete">("manage");

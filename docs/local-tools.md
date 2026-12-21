@@ -52,7 +52,7 @@ Open **Engine Center → Remote Docker** on Linux or macOS. StackLab runs `/usr/
 
 Saved hosts contain the address, socket path and key name. They stay on this device. StackLab reopens the last host when the app starts or you choose **Reconnect**. It does not retry in the background. **Disconnect** stops this until you connect again or restart the app.
 
-Published ports open on the remote host. The API client, health checks, workflows and local HTTPS do not use them, and a port in use on this computer does not block one on the remote host. CPU, memory and disk on Overview describe this computer. Compose projects, host directories, and container, volume and project backups need a local engine. The server must allow stream-local forwarding. Remote Podman is unsupported because its Docker-compatible API does not keep a stable server identity.
+Published ports open on the remote host. The API client, health checks, workflows and local HTTPS do not use them, and a port in use on this computer does not block one on the remote host. CPU, memory and disk on Overview describe this computer. Compose projects, host directories, and container and project backups need a local engine. Named volumes using the local driver can be backed up and restored over SSH through Backup Center. The server must allow stream-local forwarding. Remote Podman is unsupported because its Docker-compatible API does not keep a stable server identity.
 
 ## Compose
 

@@ -5,6 +5,7 @@ window.addEventListener("load",async()=>{
   let step="startup";
   async function find(selector,text){
     step=text || selector;
+    void fetch("/RESULT_TOKEN",{method:"POST",body:JSON.stringify({progress:step})});
     for(let i=0;i<430;i++){
       const item=[...document.querySelectorAll(selector)].find(el=>!el.disabled && el.getClientRects().length && (!text||el.textContent.trim()===text));
       if(item)return item;
@@ -27,7 +28,10 @@ window.addEventListener("load",async()=>{
     await click('.page-head button','Back up');
     await click('dialog[open] button','Save backup…');
     await click('dialog[open] button','Done');
-    await click('.page-head button','Restore');
+    await click('.side-link[aria-label="Backup Center"]');
+    await find('.backup-entry strong','Volume · Backup');
+    await click('.backup-center section:first-of-type button','Restore');
+    await find('dialog[open] h2','Restore volume');
     const input=await find('dialog[open] input');
     const confirm=document.querySelector('dialog[open] .sheet-actions .primary');
     step="empty name blocked";
@@ -36,6 +40,8 @@ window.addEventListener("load",async()=>{
     input.dispatchEvent(new Event("input",{bubbles:true}));
     await click('dialog[open] button','Choose archive…');
     await click('dialog[open] button','Done');
+    await find('.backup-entry strong','Volume · Restore');
+    await click('.side-link[aria-label="Volumes"]');
     await find('.row-open b','FIXTURE_NAME-copy');
     step="restore closed";
     await report(!document.querySelector("dialog[open]"));

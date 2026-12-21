@@ -87,6 +87,10 @@ export function desktopClient(bridge: ReturnType<typeof desktopBridge>, engine: 
     inventoryEvents: (since:number) => call<[number,boolean]>("inventory_events",{engine,since}),
     inventory: () => call<Snapshot>("list_containers", { engine }),
     resourceInventory: () => call<Resources>("resource_inventory", { engine }),
+    checkImage:(server:string,generation:string,id:string,ref:{host:string;repository:string;tag:string})=>
+      call<import("../domain/imageReview").ImageCheck>("image_review",{engine,server,generation,request:{kind:"check",id,...ref}}),
+    scanImage:(server:string,generation:string,id:string)=>
+      call<import("../domain/imageReview").ScanReport>("image_review",{engine,server,generation,request:{kind:"scan",id}}),
     resourceAction: (server: string, action: ResourceAction) =>
       call<void>("resource_action", { engine, server, action }),
     configure: (edit: import("../domain/containers").Edit) => call<import("../domain/containers").Settings | import("../domain/containers").HistoryEntry[] | null>("configure_container", { engine, edit }),

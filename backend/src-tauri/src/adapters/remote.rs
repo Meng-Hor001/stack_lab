@@ -592,6 +592,12 @@ mod tests {
                 .unwrap()
                 .success()
         };
+        // Opt in only with a disposable Docker socket and a cached alpine:3.21.
+        if let Ok(socket) = std::env::var("STACKLAB_TEST_VOLUME_SOCKET") {
+            let docker = connect(&at("good", &socket)).unwrap();
+            super::super::volume::tests::exercise_recovery(docker);
+            disconnect();
+        }
         for watch in [false, true] {
             if watch {
                 std::env::set_var("STACKLAB_TEST_SSH_WATCH", "1");

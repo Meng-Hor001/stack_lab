@@ -3,7 +3,7 @@ identifier = "desktop-commands"
 description = "Local StackLab desktop operations"
 commands.allow = [
   "project_archive", "compose_workspace", "volume_archive", "volume_control", "container_archive",
-  "check_update", "install_update", "answer_update", "about_system", "open_stacklab_project", "host_metrics", "list_containers", "inventory_events", "resource_inventory", "resource_action", "recent_logs", "follow_logs", "read_logs", "request_logs", "ssh_import", "ssh_keys", "ssh_identities", "ssh_key_open", "local_terminal_open", "terminal_open", "terminal_control", "container_tool", "container_stats", "container_usage", "health",
+  "check_update", "install_update", "answer_update", "about_system", "open_stacklab_project", "host_metrics", "list_containers", "inventory_events", "resource_inventory", "resource_action", "image_review", "recent_logs", "follow_logs", "read_logs", "request_logs", "ssh_import", "ssh_keys", "ssh_identities", "ssh_key_open", "local_terminal_open", "terminal_open", "terminal_control", "container_tool", "container_stats", "container_usage", "health",
   "local_https", "run_workflow", "compose_project", "create_container", "configure_container", "change_container", "manage_stacklab", "remote_docker", "engine_report", "engine_resources", "set_engine_resources",
   "install_runtime", "workspace", "api_library", "request_history", "api_credentials", "export_collection", "send_request", "cancel_request",
   "grpc_call", "proto_methods", "stream_open", "stream_control"

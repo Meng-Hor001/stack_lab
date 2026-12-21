@@ -1,3 +1,4 @@
+import { recordBackup } from "../state/backupHistory";
 import {useState} from "react";
 import type {Container} from "../domain/containers";
 import { isRemote, type Runtime } from "../domain/runtimes";
@@ -25,6 +26,7 @@ export function ContainerArchive({state,backup,close,volumes}:{volumes:()=>void;
     wait(true);state.lock(true);fail("");state.fail("");state.tell("");
     try{
       const message=await runtimeClient(source.engine).archive(source.server,source.connection.generation,backup?.id ?? null,backup?.name ?? name);
+      recordBackup("Container", !backup, source.label+" · "+(backup?.name ?? name));
       dismiss();
       if(!backup){state.filter("");state.search("");}
       state.tell(message);

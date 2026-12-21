@@ -10,6 +10,7 @@ pub mod engine;
 pub mod grpc;
 pub mod host;
 pub mod https;
+pub mod image_review;
 pub mod keychain;
 pub mod logs;
 mod ports;
