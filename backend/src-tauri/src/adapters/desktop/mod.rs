@@ -18,7 +18,7 @@ use std::{
     fs::File,
     io::{Read, Write},
     path::Path,
-    process::{Command, Stdio},
+    process::{Child, Command, ExitStatus, Stdio},
     time::{Duration, Instant},
 };
 
@@ -60,10 +60,33 @@ fn finish(mut command: Command, input: Option<&str>, limit: Duration) -> Result<
         // Every input is a few KB, which fits in a pipe buffer.
         let _ = pipe.write_all(text.as_bytes());
     }
+    Ok(wait(&mut child, limit)?.success())
+}
+
+/// Status checks run whenever the window gains focus, so one that hangs must not stay open.
+fn capture(mut command: Command, limit: Duration) -> Result<String> {
+    let mut child = quiet(&mut command)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|_| "Required local command unavailable.")?;
+    let mut pipe = child.stdout.take().ok_or("Command output unavailable.")?;
+    let reader = std::thread::spawn(move || {
+        let mut text = Vec::new();
+        let _ = pipe.read_to_end(&mut text);
+        text
+    });
+    wait(&mut child, limit)?;
+    let text = reader.join().map_err(|_| "Command output unavailable.")?;
+    Ok(String::from_utf8_lossy(&text).into_owned())
+}
+
+fn wait(child: &mut Child, limit: Duration) -> Result<ExitStatus> {
     let started = Instant::now();
     loop {
         match child.try_wait() {
-            Ok(Some(status)) => return Ok(status.success()),
+            Ok(Some(status)) => return Ok(status),
             Ok(None) if started.elapsed() < limit => std::thread::sleep(Duration::from_millis(100)),
             _ => {
                 let _ = child.kill();
@@ -101,7 +124,9 @@ fn download(curl: &Path, item: &Download, target: &Path) -> Result<()> {
     command
         .args(["-q", "--silent", "--fail", "--location"])
         .args(["--proto", "=https", "--proto-redir", "=https"])
-        .args(["--connect-timeout", "20", "--retry", "2", "--output"])
+        .args(["--connect-timeout", "20", "--retry", "2"])
+        // Give up on a connection that stays open but stops sending data.
+        .args(["--speed-limit", "1000", "--speed-time", "60", "--output"])
         .arg(target)
         .arg(item.url);
     let done = finish(command, None, Duration::from_secs(1800))?;
@@ -115,6 +140,19 @@ fn download(curl: &Path, item: &Download, target: &Path) -> Result<()> {
         "Download failed. Check your internet connection and try again."
     }
     .into())
+}
+
+#[cfg(unix)]
+#[test]
+fn status_checks_return_output_and_stop_when_stuck() {
+    let mut echo = Command::new("echo");
+    echo.arg("Running");
+    assert_eq!(capture(echo, Duration::from_secs(10)).unwrap(), "Running\n");
+    let mut stuck = Command::new("sleep");
+    stuck.arg("30");
+    let started = Instant::now();
+    assert!(capture(stuck, Duration::from_millis(200)).is_err());
+    assert!(started.elapsed() < Duration::from_secs(10));
 }
 
 #[test]

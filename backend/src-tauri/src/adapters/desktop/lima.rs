@@ -1,9 +1,9 @@
-use super::{download, finish, Download, State};
+use super::{capture, download, finish, Download, State};
 use crate::domain::Result;
 use std::{
     path::{Path, PathBuf},
-    process::{Command, Stdio},
-    time::Duration,
+    process::Command,
+    time::{Duration, Instant},
 };
 
 const MACHINE: &str = "stacklab";
@@ -112,12 +112,30 @@ fn ready(home: &Path) -> bool {
         && home.join("lima").join(MACHINE).join("lima.yaml").is_file()
 }
 
-fn running(home: &Path) -> bool {
-    limactl(home)
-        .args(["list", MACHINE, "--format", "{{.Status}}"])
-        .stdin(Stdio::null())
-        .output()
-        .is_ok_and(|out| String::from_utf8_lossy(&out.stdout).trim() == "Running")
+fn running(home: &Path) -> Result<bool> {
+    let mut command = limactl(home);
+    command.args(["list", MACHINE, "--format", "{{.Status}}"]);
+    let status = capture(command, Duration::from_secs(20)).map_err(|_| {
+        "The StackLab Engine virtual machine is not responding. Restart your Mac, then check again."
+    })?;
+    Ok(status.trim() == "Running")
+}
+
+/// The virtual machine counts as running while its first start still installs Docker, which
+/// continues if StackLab closes.
+fn wait_for_docker(home: &Path) -> Result<()> {
+    let started = Instant::now();
+    loop {
+        let mut command = docker(&socket_in(home)).ok_or("Home directory unavailable.")?;
+        command.args(["--host", &socket_in(home), "version"]);
+        if finish(command, None, Duration::from_secs(15)).unwrap_or(false) {
+            return Ok(());
+        }
+        if started.elapsed() > Duration::from_secs(600) {
+            return Err("The StackLab Engine virtual machine is running, but Docker does not answer. Stop the engine in Engine Center, then start it again.".into());
+        }
+        std::thread::sleep(Duration::from_secs(2));
+    }
 }
 
 fn virtualization() -> bool {
@@ -132,7 +150,10 @@ pub fn state() -> State {
     let home = home().ok();
     let ready = home.as_deref().is_some_and(ready);
     State {
-        active: Some(ready && home.as_deref().is_some_and(running)),
+        active: match home.as_deref() {
+            Some(home) if ready => running(home).ok(),
+            _ => Some(false),
+        },
         checks: vec![
             (
                 "Virtualization",
@@ -234,13 +255,13 @@ pub fn start() -> Result<()> {
     if !ready(&home) {
         return Err("Set up StackLab Engine first.".into());
     }
-    if running(&home) {
-        return Ok(());
+    if running(&home)? {
+        return wait_for_docker(&home);
     }
     let mut command = limactl(&home);
     // The first start downloads Linux and Docker inside the virtual machine.
     command.args(["start", "--tty=false", "--timeout=30m", MACHINE]);
-    if finish(command, None, Duration::from_secs(1900))? && running(&home) {
+    if finish(command, None, Duration::from_secs(1900))? && running(&home)? {
         return Ok(());
     }
     Err(
@@ -251,12 +272,12 @@ pub fn start() -> Result<()> {
 
 pub fn stop() -> Result<()> {
     let home = home()?;
-    if !ready(&home) || !running(&home) {
+    if !ready(&home) || !running(&home)? {
         return Ok(());
     }
     let mut command = limactl(&home);
     command.args(["stop", MACHINE]);
-    if finish(command, None, Duration::from_secs(180))? && !running(&home) {
+    if finish(command, None, Duration::from_secs(180))? && !running(&home)? {
         return Ok(());
     }
     Err("Could not confirm StackLab Engine shutdown. Refresh to check.".into())

@@ -1,4 +1,4 @@
-use super::{download, finish, quiet, Download, State};
+use super::{capture, download, finish, quiet, Download, State};
 use crate::domain::Result;
 use std::{
     path::{Path, PathBuf},
@@ -18,6 +18,8 @@ const ROOTFS: Download = Download {
     sha256: "b1382140c8e6c1b83d2aa7a1e2f1ea96d049110e9e75f79ea64af63ec0fa5a53",
 };
 const MISSING: &str = "WSL 2 is not installed.";
+const STUCK: &str =
+    "WSL is not responding. Run wsl --shutdown or restart Windows, then check again.";
 
 fn system(name: &str) -> PathBuf {
     std::env::var_os("SystemRoot")
@@ -67,22 +69,23 @@ fn listed(output: &str) -> bool {
         .any(|line| line.trim().trim_start_matches('\u{feff}') == DISTRIBUTION)
 }
 
-fn list(running: bool) -> bool {
+fn list(running: bool) -> Result<bool> {
     let mut command = wsl();
     command.args(["--list", "--quiet"]);
     if running {
         command.arg("--running");
     }
-    quiet(&mut command)
-        .stdin(Stdio::null())
-        .output()
-        .is_ok_and(|out| listed(&String::from_utf8_lossy(&out.stdout)))
+    let output = capture(command, Duration::from_secs(20)).map_err(|_| STUCK)?;
+    Ok(listed(&output))
 }
 
-fn available() -> bool {
+fn available() -> Result<bool> {
+    if !system("wsl.exe").is_file() {
+        return Ok(false);
+    }
     let mut command = wsl();
     command.arg("--version");
-    finish(command, None, Duration::from_secs(20)).unwrap_or(false)
+    finish(command, None, Duration::from_secs(20)).map_err(|_| STUCK.into())
 }
 
 /// Separate from the app, so removing or updating StackLab keeps containers.
@@ -95,8 +98,8 @@ fn home() -> Result<PathBuf> {
 }
 
 /// The marker is a Windows file, so checking it does not wake the distribution.
-fn installed() -> bool {
-    list(false) && home().is_ok_and(|home| home.join("ready").is_file())
+fn installed() -> Result<bool> {
+    Ok(list(false)? && home()?.join("ready").is_file())
 }
 
 /// The path of a Windows file inside the distribution, such as /mnt/c/Projects.
@@ -132,57 +135,81 @@ pub fn host_path(path: &str) -> Option<String> {
     )
 }
 
-pub fn state() -> State {
-    let wsl = available();
-    let ready = wsl && installed();
+/// Setup is offered only when something is known to be missing, not when WSL fails to answer.
+fn describe(wsl: &Result<bool>, ready: &Result<bool>, active: Option<bool>) -> State {
+    let stuck = wsl.is_err() || ready.is_err();
+    let (wsl, ready) = (*wsl == Ok(true), *ready == Ok(true));
     let mut packages = Vec::new();
-    if !wsl {
+    if !stuck && !wsl {
         packages.push("WSL 2".into());
     }
-    if !ready {
+    if !stuck && !ready {
         packages.push("StackLab Engine".into());
     }
+    let (problem, setup) = if stuck {
+        (STUCK, "Could not check")
+    } else {
+        (MISSING, "Not installed yet")
+    };
     State {
-        active: Some(ready && list(true) && control("status", 30).unwrap_or(false)),
+        active,
         checks: vec![
-            ("WSL 2", wsl, MISSING.into()),
-            ("StackLab Engine", ready, "Not installed yet".into()),
+            ("WSL 2", wsl && !stuck, problem.into()),
+            ("StackLab Engine", ready, setup.into()),
         ],
         packages,
     }
 }
 
+pub fn state() -> State {
+    let wsl = available();
+    let ready = match &wsl {
+        Ok(true) => installed(),
+        other => other.clone(),
+    };
+    let active = match &ready {
+        Ok(true) => list(true)
+            .ok()
+            .map(|running| running && control("status", 30).unwrap_or(false)),
+        Ok(false) => Some(false),
+        Err(_) => None,
+    };
+    describe(&wsl, &ready, active)
+}
+
+/// Runs a Windows system program after the administrator prompt. The arguments are fixed.
+fn elevated(program: &str, arguments: &str) -> Command {
+    let mut command = Command::new(
+        system("WindowsPowerShell")
+            .join("v1.0")
+            .join("powershell.exe"),
+    );
+    command.args(["-NoProfile", "-NonInteractive", "-Command"]);
+    // Without Stop, PowerShell continues after a declined prompt and reports success.
+    command.arg(format!(
+        "$ErrorActionPreference = 'Stop'; $p = Start-Process -FilePath \"$env:SystemRoot\\System32\\{program}\" -ArgumentList {arguments} -Verb RunAs -Wait -PassThru; exit $p.ExitCode"
+    ));
+    command
+}
+
 pub fn install() -> Result<()> {
-    if !available() {
-        let mut command = Command::new(
-            system("WindowsPowerShell")
-                .join("v1.0")
-                .join("powershell.exe"),
-        );
-        // Windows asks for administrator approval. The arguments are fixed.
-        command.args([
-            "-NoProfile",
-            "-NonInteractive",
-            "-Command",
-            "$p = Start-Process -FilePath \"$env:SystemRoot\\System32\\wsl.exe\" -ArgumentList '--install','--no-distribution' -Verb RunAs -Wait -PassThru; exit $p.ExitCode",
-        ]);
+    if !available()? {
+        let command = elevated("wsl.exe", "'--install','--no-distribution'");
         if !finish(command, None, Duration::from_secs(1800))? {
             return Err("WSL 2 was not installed. Approve the Windows prompt, or run wsl --install --no-distribution in an administrator terminal.".into());
         }
-        if !available() {
-            return Err(
-                "WSL 2 is installed. Restart Windows, then set up StackLab Engine again.".into(),
-            );
+        if !available()? {
+            return Err("Windows needs a restart to finish installing WSL 2. Restart, then set up StackLab Engine again. If you see this again, run wsl --update in an administrator terminal.".into());
         }
     }
     let home = home()?;
-    if installed() {
+    if installed()? {
         return Ok(());
     }
     std::fs::create_dir_all(&home).map_err(|_| "Cannot create the StackLab Engine directory.")?;
     let marker = home.join("ready");
     let _ = std::fs::remove_file(&marker);
-    if !list(false) {
+    if !list(false)? {
         let archive = home.join("rootfs.tar.gz");
         download(&system("curl.exe"), &ROOTFS, &archive)?;
         import(&home.join("disk"), &archive)?;
@@ -219,18 +246,19 @@ fn import(disk: &Path, archive: &Path) -> Result<()> {
         .arg(disk)
         .arg(archive)
         .args(["--version", "2"]);
-    if finish(command, None, Duration::from_secs(600))? && list(false) {
+    if finish(command, None, Duration::from_secs(600))? && list(false)? {
         return Ok(());
     }
-    Err("Windows could not create the WSL 2 environment. Turn on virtualization in the BIOS and Virtual Machine Platform in Windows features, then try again.".into())
+    Err("Windows could not create the WSL 2 environment. If WSL was just installed, restart Windows and try again. Otherwise turn on virtualization in the BIOS and Virtual Machine Platform in Windows features, then try again.".into())
 }
 
 /// The wsl.exe process stays open because WSL stops a distribution that has none.
 pub fn start() -> Result<()> {
-    if !installed() {
+    if !installed()? {
         return Err("Set up StackLab Engine first.".into());
     }
-    if control("status", 60)? {
+    // A slow answer is not a failure. The engine script refuses to start twice.
+    if control("status", 60).unwrap_or(false) {
         return Ok(());
     }
     let mut command = guest();
@@ -246,7 +274,7 @@ pub fn start() -> Result<()> {
         if !matches!(child.try_wait(), Ok(None)) {
             break;
         }
-        if control("status", 30)? {
+        if control("status", 30).unwrap_or(false) {
             return Ok(());
         }
     }
@@ -254,7 +282,7 @@ pub fn start() -> Result<()> {
 }
 
 pub fn stop() -> Result<()> {
-    if !list(true) {
+    if !list(true)? {
         return Ok(());
     }
     if !control("stop", 90)? {
@@ -282,6 +310,34 @@ fn paths_convert_between_windows_and_the_distribution() {
     for path in ["/var/lib/data", "/mnt/cd/x", "/mnt/c", r"/mnt/c/a\b"] {
         assert!(host_path(path).is_none(), "{path}");
     }
+}
+
+#[test]
+fn setup_is_not_offered_while_wsl_is_stuck() {
+    let stuck: Result<bool> = Err(STUCK.into());
+    for state in [
+        describe(&stuck, &stuck, None),
+        describe(&Ok(true), &stuck, None),
+    ] {
+        assert!(state.packages.is_empty());
+        assert!(state.checks.iter().all(|check| !check.1));
+        assert_eq!(state.checks[0].2, STUCK);
+    }
+    let missing = describe(&Ok(false), &Ok(false), Some(false));
+    assert_eq!(missing.packages, ["WSL 2", "StackLab Engine"]);
+    assert_eq!(missing.checks[0].2, MISSING);
+    let new = describe(&Ok(true), &Ok(false), Some(false));
+    assert_eq!(new.packages, ["StackLab Engine"]);
+    let ready = describe(&Ok(true), &Ok(true), Some(true));
+    assert!(ready.packages.is_empty() && ready.checks.iter().all(|check| check.1));
+}
+
+/// A program that cannot start fails like a declined prompt, but shows no prompt.
+#[cfg(windows)]
+#[test]
+fn a_failed_administrator_request_is_not_success() {
+    let command = elevated("stacklab-missing-program.exe", "'--none'");
+    assert_eq!(finish(command, None, Duration::from_secs(60)), Ok(false));
 }
 
 #[test]
