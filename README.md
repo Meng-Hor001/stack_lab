@@ -7,7 +7,7 @@
 
 **Inspect a local container, test its API and read the service logs in one desktop workspace.** StackLab runs on Linux, Windows and macOS. It uses Rust, Tauri and React.
 
-[Download](https://github.com/Meng-Hor001/stack_lab/releases/latest) · [Installation](#install-or-remove-stacklab) · [Roadmap](docs/roadmap.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
+[Download](https://github.com/Meng-Hor001/stack_lab/releases/latest) · [Installation](#install-or-remove-stacklab) · [Roadmap](docs/roadmap.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Code signing policy](CODE_SIGNING.md) · [Privacy policy](PRIVACY.md)
 
 ![StackLab demo showing an Orders API health check, a 200 OK response and the service logs](site/images/api.png)
 

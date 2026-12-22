@@ -28,8 +28,17 @@ python3 scripts/sign-updates.py "$out" "$version" "$notes"
 unset TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD
 (cd "$out" && sha256sum -- * > SHA256SUMS && sha256sum -c SHA256SUMS)
 if [[ ${2:-} == --check ]]; then exit 0; fi
+# Keep publication links out of the signed update feed and release assets.
+assets=("$out"/*)
+cp "$notes" "$out/release-notes.md"
+notes="$out/release-notes.md"
+policy_base="https://github.com/Meng-Hor001/stack_lab/blob/Main"
+grep -Fq "$policy_base/CODE_SIGNING.md" "$notes" ||
+  printf '\n[Code signing policy](%s/CODE_SIGNING.md)\n' "$policy_base" >> "$notes"
+grep -Fq "$policy_base/PRIVACY.md" "$notes" ||
+  printf '\n[Privacy policy](%s/PRIVACY.md)\n' "$policy_base" >> "$notes"
 tag="v$version"
 git push origin "HEAD:refs/tags/$tag"
 flags=()
 if [[ $version == 0.9.* ]]; then flags+=(--prerelease --latest=false); fi
-gh release create "$tag" "${flags[@]}" --verify-tag --title "StackLab $tag" --notes-file "$notes" "$out"/*
+gh release create "$tag" "${flags[@]}" --verify-tag --title "StackLab $tag" --notes-file "$notes" "${assets[@]}"
