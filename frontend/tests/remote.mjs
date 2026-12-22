@@ -73,7 +73,7 @@ test("a failed connection is not saved", async () => {
 test("remote ports are separate from this computer and never become local services", async () => {
   const row = { id: "a", name: "api", image: "api", state: "running", created: "", health: "", networks: [], mounts: [],
     ports: [{ ip: "127.0.0.1", host: "8080", target: "80/tcp" }] };
-  const fleet = await collect(["local", "remote"], engines, async engine => ({ server: engine, images: [], rows: [row],
+  const fleet = await collect(["local", "remote"], engines, [], async engine => ({ server: engine, images: [], rows: [row],
     connection: { socket: "/" + engine, version: "1", ...(engine === "remote" ? { host: "deploy@build" } : {}) } }));
   const [local, remote] = fleet.sources;
   assert.equal(remote.label, "Remote Docker · deploy@build");

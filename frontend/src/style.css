@@ -283,6 +283,14 @@ body:has(.window-title) { padding-top: 36px; }
 .shell-tab { display: flex; align-items: center; border-radius: 6px; }
 .shell-tab button { height: 28px; padding: 0 8px; border: 0; background: transparent; font-size: 13px; color: inherit; }
 .shell-tab[data-active=true] { background: var(--color-mint-dim); color: var(--color-mint); }
+.shell-dock .shell-tabs { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.shell-tab button[role=tab] { display: inline-flex; align-items: center; gap: 6px; max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
+.shell-tab button:last-child { padding: 0 6px; opacity: .7; }
+.shell-tab button:last-child:hover { opacity: 1; }
+.shell-tab-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--color-soft); }
+.shell-tab-dot[data-tone=live] { background: var(--color-mint); }
+.shell-tab-dot[data-tone=wait] { background: var(--color-amber); }
+.shell-tab-name { width: 140px; height: 28px; padding: 0 8px; font-size: 13px; }
 .shell-pane { flex: 1; }
 .shell-screen { min-height: 0; flex: 1; padding: 10px 8px 4px 16px; overflow: hidden; }
 .shell-screen .xterm { height: 100%; }
@@ -291,7 +299,6 @@ body:has(.window-title) { padding-top: 36px; }
 .shell-controls { font-size: 13px; padding-block: 4px; gap: 3px; }
 .shell-controls > span { min-width: 80px; max-width: min(36vw,440px); }
 .shell-controls small { margin: 0 10px; font-size: 13px; max-width: 30vw; text-overflow: ellipsis; overflow: hidden; }
-.shell-controls input { margin-left: auto; height: 30px; width: 150px; }
 .shell-controls button { height: 30px; }
 @media (max-width: 990px) {
   .shell-controls small { display:none; }

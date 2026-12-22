@@ -11,9 +11,28 @@ pub struct Metrics {
 
 #[cfg(any(test, not(target_os = "linux")))]
 pub use desktop::memory;
+/// Memory of this computer in bytes, from the kernel's `MemTotal` in kB.
 #[cfg(all(not(test), target_os = "linux"))]
 pub fn memory() -> Option<u64> {
-    None
+    total_memory(&std::fs::read_to_string("/proc/meminfo").ok()?)
+}
+#[cfg(target_os = "linux")]
+fn total_memory(meminfo: &str) -> Option<u64> {
+    let line = meminfo
+        .lines()
+        .find_map(|line| line.strip_prefix("MemTotal:"))?;
+    let kib = line.trim().strip_suffix("kB")?.trim().parse::<u64>().ok()?;
+    Some(kib * 1024).filter(|bytes| *bytes > 0)
+}
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn total_memory_reads_meminfo() {
+    assert_eq!(
+        total_memory("MemTotal:       16178656 kB\nMemFree: 1 kB"),
+        Some(16178656 * 1024)
+    );
+    assert_eq!(total_memory("MemFree: 1 kB"), None);
+    assert_eq!(total_memory("MemTotal: 0 kB"), None);
 }
 #[cfg(not(target_os = "linux"))]
 pub use desktop::sample;

@@ -31,21 +31,25 @@ export function ResourceLimits({ current, draft, busy, edit, apply }: {
 }) {
   const { memory, cpus } = chosen(current, draft);
   const changed = Object.keys(draft).length > 0;
+  // On Linux the highest position removes the limit.
+  const open = (value: number, max: number, text: string) => current.live && value >= max ? "No limit" : text;
   return <>
+    {current.live && <div className="banner"><Icon name="info" size={18}/>
+      <div><strong>Shared by all Podman containers</strong>These limits also cover containers you start with podman yourself. The highest setting means no limit.</div></div>}
     {current.shared && <div className="banner banner-amber"><Icon name="info" size={18}/>
       <div><strong>Shared by everything in WSL 2</strong>Windows applies these limits to all WSL environments, including Ubuntu and Docker Desktop. StackLab saves them in .wslconfig and keeps your other settings.</div></div>}
     <div className="limits">
       <div className="limits-body">
-        <Limit name="Memory limit" value={memory} max={most(current)} disabled={busy} ends={["1 GB", most(current) + " GB"]}
-          text={draft.memory === undefined ? gigabytes(current.memory) : draft.memory + " GB"} change={value => edit({ ...draft, memory: value })}/>
-        <Limit name="CPU limit" value={cpus} max={current.host_cpus} disabled={busy} ends={["1", String(current.host_cpus)]}
-          text={String(cpus)} change={value => edit({ ...draft, cpus: value })}/>
+        <Limit name="Memory limit" value={memory} max={most(current)} disabled={busy} ends={["1 GB", current.live ? "No limit" : most(current) + " GB"]}
+          text={open(memory, most(current), draft.memory === undefined ? gigabytes(current.memory) : draft.memory + " GB")} change={value => edit({ ...draft, memory: value })}/>
+        <Limit name="CPU limit" value={cpus} max={current.host_cpus} disabled={busy} ends={["1", current.live ? "No limit" : String(current.host_cpus)]}
+          text={open(cpus, current.host_cpus, String(cpus))} change={value => edit({ ...draft, cpus: value })}/>
       </div>
       <div className="limits-foot">
         <p role="status">{!changed ? current.running ? "These limits are in use." : "These limits apply when the engine starts."
-          : current.shared ? "Restart WSL to use the new limits." : current.running ? "Restart the engine to use the new limits." : "The new limits apply when the engine starts."}</p>
+          : current.live ? "The new limits apply right away. Running containers keep running." : current.shared ? "Restart WSL to use the new limits." : current.running ? "Restart the engine to use the new limits." : "The new limits apply when the engine starts."}</p>
         <button className="btn" disabled={!changed || busy} onClick={() => edit({})}>Reset</button>
-        <button className="btn primary" disabled={!changed || busy} onClick={apply}>{current.running || current.shared ? "Apply and restart" : "Apply"}</button>
+        <button className="btn primary" disabled={!changed || busy} onClick={apply}>{!current.live && (current.running || current.shared) ? "Apply and restart" : "Apply"}</button>
       </div>
     </div>
   </>;
@@ -82,15 +86,19 @@ export function EngineResources({ changed }: { changed?: () => void }) {
       changed?.();
     }
   }
-  const was = gigabytes(current.memory), will = next.memory + " GB";
+  const none = (limited: boolean, text: string) => current.live && !limited ? "No limit" : text;
+  const was = none(Math.floor(current.memory / 1024) < most(current), gigabytes(current.memory)), will = none(next.memory < most(current), next.memory + " GB");
+  const cpusWere = none(current.cpus < current.host_cpus, String(current.cpus)), cpusWill = none(next.cpus < current.host_cpus, String(next.cpus));
+  const restart = !current.live && (current.running || current.shared);
   return <>
     <ResourceLimits current={current} draft={draft} busy={busy} edit={edit} apply={() => { fail(""); ask(true); }}/>
     {error && !asking && <div className="banner banner-danger" role="alert"><Icon name="info" size={16}/>{error}</div>}
-    <ConfirmDialog open={asking} danger={current.shared} error={error} pending={busy ? current.running || current.shared ? "Restarting…" : "Applying…" : undefined}
-      title={current.shared ? "Restart WSL" : current.running ? "Restart StackLab Engine" : "Change engine limits"}
+    <ConfirmDialog open={asking} danger={current.shared} error={error} pending={busy ? restart ? "Restarting…" : "Applying…" : undefined}
+      title={current.shared ? "Restart WSL" : restart ? "Restart StackLab Engine" : "Change engine limits"}
       description={current.shared ? "This stops every WSL environment, including Ubuntu and Docker Desktop. Save your work in them first."
+        : current.live ? "Applies right away to all Podman containers. A container that needs more memory than the new limit can be stopped by the system."
         : current.running ? "This interrupts its running containers. Stored data is retained." : "The new limits apply the next time the engine starts."}
-      facts={[["Memory limit", was === will ? was : was + " → " + will], ["CPU limit", current.cpus === next.cpus ? String(next.cpus) : current.cpus + " → " + next.cpus]]}
-      confirm={current.running || current.shared ? "Apply and restart" : "Apply"} onClose={() => { ask(false); fail(""); }} onConfirm={() => void save()}/>
+      facts={[["Memory limit", was === will ? was : was + " → " + will], ["CPU limit", cpusWere === cpusWill ? cpusWill : cpusWere + " → " + cpusWill]]}
+      confirm={restart ? "Apply and restart" : "Apply"} onClose={() => { ask(false); fail(""); }} onConfirm={() => void save()}/>
   </>;
 }

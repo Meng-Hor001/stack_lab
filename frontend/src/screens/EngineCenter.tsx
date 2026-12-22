@@ -81,7 +81,7 @@ export function EngineCenter({ navigate, control }: { navigate: (page: Page) => 
             <span><b>{engines[key]}</b>{available && engine === key && <small>Setup default</small>}</span>
             <em>{descriptions[key]}</em>
           </button>)}
-        <p>Enable other runtimes in Settings to combine inventories. Shared sockets appear once.</p>
+        <p>{multiRuntime ? "Containers from Docker and Podman on this computer also appear when they are running." : "Each profile is read separately."}</p>
       </section>
       {remote ? <RemoteDocker open={() => navigate("Containers")}/> : <section aria-label={engines[target]} className="engine-detail">
         <div className="engine-head">

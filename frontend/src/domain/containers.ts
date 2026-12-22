@@ -13,6 +13,8 @@ export interface Container {
   state: string;
   created: string;
   startup_issue?: string | null;
+  /** Why a stopped container failed, when the engine's facts point to a cause. */
+  diagnosis?: { short: string; title: string; detail: string } | null;
   compose_project?: string | null;
   compose_service?: string | null;
   started?: string;
@@ -53,6 +55,8 @@ export type EngineReport = {
 /** Memory in MB. `shared` limits also apply to every other WSL environment. */
 export type EngineResources = {
   memory: number; cpus: number; host_memory: number; host_cpus: number; running: boolean; shared: boolean;
+  /** New limits apply at once, without a restart (Linux). */
+  live?: boolean;
 };
 /** Memory in GB. */
 export type EngineLimits = { memory: number; cpus: number };

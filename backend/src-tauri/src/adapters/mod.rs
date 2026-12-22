@@ -626,9 +626,15 @@ mod live {
         };
         let docker = Docker::connect(engine)?;
         docker.verify()?;
+        // Podman lists images by their fully qualified name.
+        let image = docker
+            .images()?
+            .into_iter()
+            .find(|s| s == "nginx:alpine" || s == "docker.io/library/nginx:alpine")
+            .ok_or("Pull nginx:alpine")?;
         let draft = Draft {
             name: format!("stacklab-smoke-{}", std::process::id()),
-            image: "nginx:alpine".into(),
+            image,
             host: None,
             target: None,
             ..Default::default()

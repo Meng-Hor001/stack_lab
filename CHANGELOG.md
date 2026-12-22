@@ -1,5 +1,14 @@
 # StackLab changes
 
+## 1.24.0
+
+- Explain why a container stopped, such as an empty mounted folder, running out of memory or a privileged container on an engine without root.
+- Open up to six terminal tabs per container, rename them, see whether each shell is live and switch with keyboard shortcuts. Hidden terminals keep running.
+- On Linux, show the containers of every running local runtime through StackLab Engine without choosing an engine profile.
+- Reorganize Settings into General, Resources, Network and Privacy and history.
+- Set memory and CPU limits for StackLab Engine on Linux. They apply right away to all rootless Podman containers.
+- Fix the Errors and Warnings log filters for Podman logs with a time zone offset and for apps that print their own timestamp.
+
 ## 1.23.0
 
 - Check a local image against its registry tag and confirm pulls separately. Existing containers keep running.

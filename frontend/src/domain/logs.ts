@@ -1,20 +1,41 @@
 import { matchesRequestId } from "./requests.ts";
 
-const pattern = /^(?:(\d{4}-\d\d-\d\dT)?(\d\d:\d\d:\d\d(?:[.,]\d+)?)Z?\s+)?(?:\[?(TRACE|DEBUG|INFO|NOTICE|WARN(?:ING)?|ERROR|FATAL|CRITICAL)\]?:?\s+)?(.*)$/is;
+// The runtime's stamp. Docker writes UTC ("Z"); Podman writes the local offset, such as "+07:00".
+const runtimeStamp = /^(?:(\d{4}-\d\d-\d\dT)?(\d\d:\d\d:\d\d(?:[.,]\d+)?)(Z|[+-]\d\d:?\d\d)?\s+)?/;
+// Many programs print their own stamp before the level: Log4j "[2026-12-17 12:56:35,377] ERROR",
+// Spring "2026-12-17T12:56:50.310Z ERROR 1 ---" and PostgreSQL "2026-12-22 03:44:09.633 UTC [48] FATAL:".
+const levelled = /^(\[?\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(?:[.,]\d+)?(?:Z|[+-]\d\d:?\d\d)?(?: (?:UTC|GMT|[+-]\d\d))?\]?\s+(?:\[\d+\]\s+)?)?\[?(TRACE|DEBUG|INFO|NOTICE|WARN(?:ING)?|ERROR|FATAL|CRITICAL|PANIC|LOG)\]?:?\s+/i;
+
+/** The log panel shows UTC, so convert stamps that carry another offset. */
+function utc(date:string|undefined, time:string, zone:string|undefined) {
+  if (!date || !zone || zone === "Z" || /^[+-]00:?00$/.test(zone)) return time;
+  const [whole, fraction] = time.split(/[.,]/);
+  const at = Date.parse(date + whole + zone.slice(0,3) + ":" + zone.slice(-2));
+  return Number.isNaN(at) ? time : new Date(at).toISOString().slice(11,19) + (fraction ? "." + fraction : "");
+}
+
+function classify(line:string) {
+  const text = line.replace(/ ?\[(?:stdout|stderr)\]$/, "");
+  const stamp = runtimeStamp.exec(text)!;
+  const body = text.slice(stamp[0].length);
+  const [head = "", own = "", level] = levelled.exec(body) ?? [];
+  // PostgreSQL writes LOG in capitals; a message that merely starts with "log" has no level.
+  const name = level && !(level.toUpperCase() === "LOG" && level !== "LOG") ? level.toUpperCase() : undefined;
+  const severity = !name ? "unknown" : /ERROR|FATAL|CRITICAL|PANIC/.test(name) ? "error" :
+    /WARN/.test(name) ? "warn" : /DEBUG|TRACE/.test(name) ? "debug" : "info";
+  return {stamp, name, severity, body, head, own};
+}
 
 export function parseLog(line:string) {
-  const text = line.replace(/ ?\[(?:stdout|stderr)\]$/, "");
-  const [, , time, level, message] = pattern.exec(text) ?? [];
-  const name = level?.toUpperCase();
-  const severity = !name ? "unknown" : /ERROR|FATAL|CRITICAL/.test(name) ? "error" :
-    /WARN/.test(name) ? "warn" : /DEBUG|TRACE/.test(name) ? "debug" : "info";
-  return {time,name,severity,message:message ?? text};
+  const {stamp:[, date, time, zone], name, severity, body, head, own} = classify(line);
+  // Only the runtime stamp and the level move out; the program's own stamp stays in the message.
+  return {time: time && utc(date, time, zone), name, severity, message: name ? own + body.slice(head.length) : body};
 }
 
 export function filterLogs(lines:string[], search:string, stream:string, severity:string) {
   const query = search.trim().toLowerCase();
   return lines.filter(line => (!stream || line.endsWith("["+stream+"]")) &&
-    (!severity || parseLog(line).severity === severity) &&
+    (!severity || classify(line).severity === severity) &&
     (!query || line.toLowerCase().includes(query)));
 }
 

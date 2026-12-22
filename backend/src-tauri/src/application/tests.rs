@@ -50,6 +50,7 @@ impl Lifecycle for Fake {
             name: if self.renamed.get() { "another" } else { "web" }.into(),
             image: "web:local".into(),
             startup_issue: None,
+            diagnosis: None,
             compose_project: None,
             compose_service: None,
             state: "running".into(),

@@ -12,7 +12,7 @@ function snapshot(socket, server = "daemon") {
 }
 
 test("Private Docker and a shared Docker socket produce one row, other sockets stay distinct", async () => {
-  const fleet = await collect(["stacklab","local","native","rootless"], engines, async profile => {
+  const fleet = await collect(["stacklab","local","native","rootless"], engines, [], async profile => {
     if (profile === "rootless") throw Error("not installed");
     return snapshot(profile === "native" ? "/run/stacklab.sock" : "/run/shared/docker.sock");
   });
@@ -21,9 +21,9 @@ test("Private Docker and a shared Docker socket produce one row, other sockets s
   assert.equal(fleet.rows[0].runtime.label, "Private Docker");
   assert.notEqual(rowKey(fleet.rows[0]), rowKey(fleet.rows[1]));
   assert.deepEqual(fleet.failures, ["Rootless Docker"]);
-  const changed = await collect(["stacklab"], engines, async () => snapshot("/run/shared/docker.sock","new"));
+  const changed = await collect(["stacklab"], engines, [], async () => snapshot("/run/shared/docker.sock","new"));
   assert.notEqual(rowKey(fleet.rows[0]), rowKey(changed.rows[0]));
-  await assert.rejects(collect(["local"], engines, async () => { throw Error("down"); }), /Local Docker · down/);
+  await assert.rejects(collect(["local"], engines, [], async () => { throw Error("down"); }), /Local Docker · down/);
 });
 
 test("same ID on two runtimes routes commands to the owning profile with an unmodified ID", async () => {
@@ -88,7 +88,7 @@ test("retired runtime preferences trigger setup without a silent connection", ()
 });
 
 test("empty runtimes keep network names and unknown scans separate", async () => {
-  const result = await collect(["native","local"], engines, async engine => ({
+  const result = await collect(["native","local"], engines, [], async engine => ({
     ...snapshot("/run/" + engine), rows: [],
     network_names: engine === "native" ? ["dev-net"] : null,
   }));
@@ -98,7 +98,7 @@ test("empty runtimes keep network names and unknown scans separate", async () =>
 
 test("names are runtime-local and loopback TCP ports are shared across runtimes", async () => {
   const { checkConflicts } = await import("../src/domain/containers.ts");
-  const { rows, sources } = await collect(["native", "local"], engines,
+  const { rows, sources } = await collect(["native", "local"], engines, [],
     async profile => snapshot("/run/" + profile));
   rows[1].name = "other";
   rows[0].ports = [{ ip: "0.0.0.0", host: "8080", target: "80/tcp" }];
@@ -109,13 +109,13 @@ test("names are runtime-local and loopback TCP ports are shared across runtimes"
   assert.equal(checkConflicts(rows, "web", "8080", sources[1]), "");
 });
 
-test("default collection cannot fall back from a missing selected runtime",async()=>{
+test("Linux reads every local runtime and reports only StackLab Engine when all are down",async()=>{
   const calls=[];
   globalThis.window={location:{search:""},localStorage:{getItem:k=>k==="stacklab.engine"?"rootless":null},
     __TAURI__:{core:{invoke:async (_,args)=>{calls.push(args.engine);throw Error("offline");}}}};
   const api=await import("../src/inventory.ts?pinned");
-  await assert.rejects(api.allContainers(),/offline/);
-  assert.deepEqual(calls,["rootless"]);
+  await assert.rejects(api.allContainers(),error => error.message === "StackLab Engine · offline");
+  assert.deepEqual(calls.sort(),["local","native","podman","rootless","stacklab"]);
 });
 
 test("interrupted and partial inventory reads preserve unprocessed Docker events", async () => {
@@ -127,4 +127,15 @@ test("interrupted and partial inventory reads preserve unprocessed Docker events
   assert.deepEqual([...cursors.values()],[3,2]);
   acknowledgeEvents(cursors,events,null);
   assert.deepEqual([...cursors.values()],[3,4]);
+});
+
+test("runtimes that are not running are skipped without a message", async () => {
+  const read = async engine => {
+    if (engine !== "native") throw Error("socket missing");
+    return {server:"native",images:[],rows:[]};
+  };
+  const fleet = await collect(["native","local","podman","remote"], engines, ["local","podman"], read);
+  assert.deepEqual(fleet.sources.map(s => s.engine), ["native"]);
+  assert.deepEqual(fleet.failures, [engines.remote]);
+  await assert.rejects(collect(["local"], engines, ["local"], read), /No runtime is available/);
 });

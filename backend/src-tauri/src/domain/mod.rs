@@ -1,6 +1,7 @@
 mod configuration;
 pub mod library;
 pub use configuration::*;
+pub mod diagnosis;
 pub mod engine;
 pub mod requests;
 pub mod resources;
@@ -32,6 +33,8 @@ pub struct Container {
     pub name: String,
     pub image: String,
     pub startup_issue: Option<String>,
+    /// Why a stopped container failed, when the facts point to a cause.
+    pub diagnosis: Option<diagnosis::Diagnosis>,
     pub compose_project: Option<String>,
     pub compose_service: Option<String>,
     pub state: String,

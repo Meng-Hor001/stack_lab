@@ -311,6 +311,7 @@ pub fn resources() -> Result<Option<Resources>> {
         host_cpus: host.1,
         running: running(&home)?,
         shared: false,
+        live: false,
     }))
 }
 

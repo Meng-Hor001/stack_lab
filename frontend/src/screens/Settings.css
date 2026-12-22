@@ -1,5 +1,12 @@
-.settings-body { flex: 1; min-height: 0; overflow: auto; }
-.settings-section { display: grid; grid-template-columns: 280px minmax(0, 768px); gap: 96px; min-height: 153px; padding: 32px 24px 36px; border-bottom: 1px solid var(--color-line); }
+/* Docker Desktop style: a fixed menu on the left and one page of sections on the right. */
+.settings-layout { flex: 1; min-height: 0; display: flex; }
+.settings-nav { flex: none; display: flex; flex-direction: column; gap: 2px; width: 220px; padding: 16px 12px; border-right: 1px solid var(--color-line); overflow-y: auto; }
+.settings-nav button { display: flex; align-items: center; justify-content: flex-start; gap: 12px; height: 40px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: var(--color-soft); font: 500 14px/20px var(--font-sans); text-align: left; cursor: pointer; }
+.settings-nav button:hover { background: var(--color-raised); color: inherit; }
+.settings-nav button[aria-current=page] { background: var(--color-mint-dim); color: var(--color-mint); }
+.settings-nav svg { flex: none; }
+.settings-body { flex: 1; min-width: 0; min-height: 0; overflow: auto; }
+.settings-section { display: grid; gap: 16px; max-width: 820px; padding: 28px 32px 32px; border-bottom: 1px solid var(--color-line); }
 .settings-section h2 { font: 600 16px/23px var(--font-sans); }
 .settings-section p { margin: 5px 0 0; font-size: 13px; line-height: 19px; color: var(--color-muted); }
 .settings-section > div:last-child { display: flex; flex-direction: column; align-items: flex-start; gap: 16px; min-width: 0; }
@@ -11,7 +18,8 @@
 .settings-card strong { display: block; font: 600 14px/20px var(--font-sans); }
 .settings-card small { display: block; margin-top: 4px; font-size: 13px; line-height: 19px; color: var(--color-muted); overflow-wrap: anywhere; }
 .settings-preview { margin-top: 20px; padding: 16px; border: 1px solid var(--color-line); border-radius: 8px; background: var(--color-field); font-size: 13px; line-height: 26px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
-@media (max-width: 1239px) { .settings-section { gap: 32px; grid-template-columns: 220px minmax(0, 1fr); } }
+.settings-engine .field strong { display: block; margin-top: 6px; font: 500 15px/22px var(--font-sans); }
+@media (max-width: 760px) { .settings-nav { width: 64px; } .settings-nav button { justify-content: center; font-size: 0; gap: 0; } }
 .limits { width: 100%; border: 1px solid var(--color-line); border-radius: 14px; background: var(--color-surface); overflow: hidden; }
 .limits-body { display: grid; gap: 28px; padding: 20px 20px 24px; }
 .limits-foot { display: flex; align-items: center; gap: 8px; padding: 15px 20px; background: var(--color-raised); }

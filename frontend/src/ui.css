@@ -150,3 +150,5 @@ dialog.sheet::backdrop { background: var(--scrim); backdrop-filter: none; }
 dialog.sheet[data-wide=true] { width: 520px; }
 .sheet-note { margin-top: 14px; font-size: 12px; line-height: 17px; color: var(--color-muted); }
 .app-main > .ssh-workspace { flex: 1 1 0; }
+.diagnosis > div { display: grid; gap: 4px; overflow-wrap: anywhere; }
+.diagnosis .link { justify-self: start; margin-top: 4px; padding: 0; color: var(--color-danger); }

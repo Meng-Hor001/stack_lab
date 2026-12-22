@@ -37,6 +37,11 @@ export function ContainerDetails({ row, busy, focus, metrics, test, show, tell, 
       <div><h3 title={row.name}>{row.name}</h3><span><Status state={row.state}/>{row.health}</span></div>
     </div>
     {row.startup_issue && <div role="alert" className="banner banner-danger"><Icon name="info" size={16}/>{row.startup_issue}</div>}
+    {!row.startup_issue && row.diagnosis && <div role="alert" className="banner banner-danger diagnosis">
+      <Icon name="info" size={16}/>
+      <div><strong>{row.diagnosis.title}</strong>{row.diagnosis.detail}
+        <button className="link" disabled={busy} onClick={focus}>View logs</button></div>
+    </div>}
     <div className="detail-tools">
       <button className="btn" aria-label="View logs" disabled={busy} onClick={focus}>Logs</button>
       <button className="btn" disabled={busy || !active} title={active ? "" : "Start the container to see metrics"} onClick={metrics}>Metrics</button>

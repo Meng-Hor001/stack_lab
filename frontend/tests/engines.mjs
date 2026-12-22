@@ -11,7 +11,7 @@ test("browser is disconnected by default and never supplies fixtures", async () 
   assert.throws(api.resetDemo, /demo workspace/);
 });
 
-test("desktop always requests the selected engine and preserves empty results", async () => {
+test("each runtime client requests its own engine and preserves empty results", async () => {
   for (const engine of ["local", "rootless", "stacklab", "native", "podman"]) {
     const calls = [];
     let selected = engine;
@@ -27,20 +27,22 @@ test("desktop always requests the selected engine and preserves empty results", 
     };
     const api = await import("../src/inventory.ts?desktop=" + engine);
     assert.equal(api.demo, false);
-    assert.deepEqual((await api.inventory()).rows, []);
-    await assert.rejects(api.resourceInventory(), /Socket unavailable/);
-    await api.create({name:"example"});
-    await api.change({id:"id", name:"example"}, "stop");
-    await api.recentLogs("id");
-    await api.health("id", "http://127.0.0.1:8080/health");
-    await api.containerStats("id");
+    assert.equal(api.engine, "native", "Linux always uses StackLab Engine");
+    const client = api.runtimeClient(engine);
+    assert.deepEqual((await client.inventory()).rows, []);
+    await assert.rejects(client.resourceInventory(), /Socket unavailable/);
+    await client.create({name:"example"});
+    await client.change({id:"id", name:"example"}, "stop");
+    await client.recentLogs("id");
+    await client.health("id", "http://127.0.0.1:8080/health");
+    await client.containerStats("id");
     assert.deepEqual(calls.slice(-3).map(([name]) => name), ["recent_logs","health","container_stats"]);
     assert.equal(calls.length, 7);
     assert(calls.every(([,args]) => args.engine === engine));
     if (engine === "stacklab" || engine === "native") {
-      await api.manageStacklab(true);
+      await client.manageStacklab(true);
       assert.deepEqual(calls.at(-1), ["manage_stacklab",{engine,start:true}]);
-    } else await assert.rejects(api.manageStacklab(false), /Select StackLab/);
+    } else await assert.rejects(client.manageStacklab(false), /Select StackLab/);
     api.selectEngine("local");
     assert.equal(selected,"local");
     assert.equal(reloads,1);
@@ -122,7 +124,7 @@ test("macOS offers Remote Docker and Windows does not", async () => {
   }
 });
 
-test("Linux desktop asks once and remembers the engine across sessions", async () => {
+test("Linux desktop asks once, then always uses StackLab Engine with every local runtime", async () => {
   let saved = null;
   globalThis.window = {
     __TAURI__: { core: {} },
@@ -131,10 +133,12 @@ test("Linux desktop asks once and remembers the engine across sessions", async (
   };
   const initial = await import("../src/inventory.ts?first");
   assert.equal(initial.firstLaunch, true);
+  assert.deepEqual(initial.profiles, ["native"]);
   initial.selectEngine("local");
   const next = await import("../src/inventory.ts?next");
-  assert.equal(next.firstLaunch, false);
-  assert.equal(next.engine, "local");
+  assert.equal(next.firstLaunch, false, "an engine saved by an older version still counts as set up");
+  assert.equal(next.engine, "native");
+  assert.equal(next.multiRuntime, true);
 });
 
 test("setup is opt-in, sends no package names, and opens Engine Center once", async () => {

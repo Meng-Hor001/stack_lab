@@ -20,9 +20,11 @@ export function rowKey(row: Pick<Container, "id" | "runtime">) {
   return row.runtime ? JSON.stringify([row.runtime.engine, row.runtime.server, row.id]) : row.id;
 }
 
+/** Reads every profile. A failure of a `quiet` profile is dropped instead of reported. */
 export async function collect(
   profiles: Profile[],
   labels: Record<Profile, string>,
+  quiet: Profile[],
   read: (engine: Profile) => Promise<Snapshot>,
 ): Promise<Fleet> {
   const results = await Promise.allSettled(profiles.map(read));
@@ -32,6 +34,7 @@ export async function collect(
   results.forEach((result, i) => {
     const engine = profiles[i];
     if (result.status === "rejected") {
+      if (quiet.includes(engine)) return;
       fleet.failures.push(labels[engine]);
       const reason = result.reason instanceof Error ? result.reason.message : "Connection failed";
       problems.push(labels[engine] + " · " + reason);
@@ -46,7 +49,7 @@ export async function collect(
     fleet.sources.push(runtime);
     fleet.rows.push(...rows.map(row => ({ ...row, runtime })));
   });
-  if (!fleet.sources.length) throw Error(problems.join("\n"));
+  if (!fleet.sources.length) throw Error(problems.join("\n") || "No runtime is available.");
   return fleet;
 }
 

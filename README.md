@@ -60,8 +60,8 @@ on Linux, `shasum -a 256` on macOS or `Get-FileHash` in PowerShell.
 
 | Platform | Install | Remove |
 | --- | --- | --- |
-| Arch Linux x86-64 | `sudo pacman -U ./stacklab-1.23.0-1-x86_64.pkg.tar.zst` | `sudo pacman -R stacklab` |
-| Ubuntu x86-64 | `sudo apt install ./StackLab_1.23.0_amd64.deb` | `sudo apt remove stack-lab` |
+| Arch Linux x86-64 | `sudo pacman -U ./stacklab-1.24.0-1-x86_64.pkg.tar.zst` | `sudo pacman -R stacklab` |
+| Ubuntu x86-64 | `sudo apt install ./StackLab_1.24.0_amd64.deb` | `sudo apt remove stack-lab` |
 | Linux AppImage | Grant execute permission and open the file. FUSE 2 may be required. | Delete the AppImage |
 | Windows x64 | Run the unsigned setup executable | Settings → Apps → Installed apps → StackLab → Uninstall |
 | macOS | Drag StackLab from the DMG to Applications. This build is ad hoc signed and may be blocked by Gatekeeper. | Move StackLab from Applications to Trash |
@@ -86,7 +86,7 @@ Open **Monitoring** to compare CPU, memory, network and disk use across running 
 
 Open **Containers** for the full list. Compose projects are grouped in it; choose **Compose** in the status menu to show only those.
 Press Ctrl+K to find containers. Use the refresh icon on the inventory page for a new snapshot.
-Open **Settings** to manage workspaces, the engine profile, credentials and request history.
+Open **Settings** to manage workspaces, appearance, engine resources, local HTTPS, credentials and request history. Choose a page in the menu on the left.
 Use the arrow on the sidebar's edge to collapse it to icons and to expand it again.
 StackLab remembers your choice on this device.
 On desktop, open **Engine Center** from the same sidebar to troubleshoot a connection.
@@ -194,9 +194,10 @@ See [volume recovery checks and format limits](docs/releases/v1.6.0.md).
 
 - Find containers by name, image, port or status and inspect their configuration.
 - Create a stopped container from a local image, then start, stop, restart or remove it.
+- When a container stops with an error, the list shows a short reason and Container details explains it: an empty or missing mounted folder, running out of memory, an image for another CPU, a missing or non-executable command, or a privileged container on an engine without root. StackLab checks mounted folders only on this computer.
 - Select a container to load its latest 200 log lines. Search, wrap, filter streams or copy matching lines. Metrics shows CPU, memory, network and disk activity.
 - Create supports NAME=value environment lines and named volumes such as app-data:/data or app-config:/etc/app:ro. The engine may create missing volumes. Avoid secrets in environment variables. On Windows, StackLab writes overrides to a temporary plaintext file under `%LOCALAPPDATA%` and removes it when Docker returns. A forced shutdown can leave a `stacklab-<UUID>.env` file there.
-- On **Containers**, click **Terminal** at the bottom right with no selection to open your default local shell in your home directory. It runs as your desktop user, even when Docker is offline. Select a running container first to open a shell inside it. Choose **View logs** in Container details to see logs. The first container tab uses `/bin/sh`. Select `/bin/bash` and click **+** after the last tab for Bash if installed. Up to four tabs share the selected container. Drag the splitter to resize the terminal. Click **×** on a tab to close it or **×** at the far right to close all terminal sessions. Ctrl+Shift+F searches the terminal. Ctrl+Shift+C copies a selection.
+- On **Containers**, click **Terminal** at the bottom right with no selection to open your default local shell in your home directory. It runs as your desktop user, even when Docker is offline. Select a running container first to open a shell inside it. Choose **View logs** in Container details to see logs. The first container tab uses `/bin/sh`. Select `/bin/bash` and click **+** after the last tab for Bash if installed. Up to six tabs share the selected container. A dot on each tab shows whether its shell is live, connecting or ended. Double-click a tab to rename it and middle-click to close it. Ctrl+Shift+T opens a tab, Ctrl+Shift+W closes it and Ctrl+PageDown or Ctrl+PageUp switches tabs. Drag the splitter to resize the terminal. Click the arrow at the top right to hide the terminal while its shells keep running. Click **×** on a tab to close it or **×** at the far right to close all terminal sessions. Ctrl+Shift+C copies a selection.
 - Container terminal commands run inside the selected container with its configured permissions. Use `exit` to end the shell. Changing containers or leaving Containers closes local sessions. Closing a tab does not guarantee that processes started in the container stop. On Linux, **External** opens a separate terminal emulator.
 - **Files** lists directories and previews up to 64 KiB of text using `/bin/sh` and `head` in a running container.
 - Select containers or a Compose group. Stop targets running members. Delete targets only eligible stopped members. Review names, runtimes and IDs. Desktop confirms each removal and stops the batch on cancellation or error. Already removed containers cannot be restored. Named volumes remain.
@@ -372,7 +373,8 @@ The browser demo simulates responses without network traffic.
 </details>
 
 StackLab Engine, Local Docker, Rootless Docker, Rootless Podman and Private Docker are
-supported on Linux. Redirects into unsupported runtime sockets are rejected.
+supported on Linux. On Linux, StackLab connects to StackLab Engine and also lists the
+containers of the other runtimes that are running. Runtimes that are not running are skipped. Redirects into unsupported runtime sockets are rejected.
 Removing a runtime profile from the app does not uninstall system services.
 
 ## Workspaces
@@ -492,7 +494,7 @@ and Rust targets the selected server through the Docker API and CLI. A separate
 StackLab Engine service is optional. On Linux, run Docker Engine and check
 `docker --host unix:///var/run/docker.sock info` for Local Docker or
 `docker --host "unix://$XDG_RUNTIME_DIR/docker.sock" info` for Rootless Docker.
-Use **Settings → Engine** to check the connection, refresh
+Use **Settings → Resources** to check the connection, refresh
 Containers and choose the Docker runtime when creating resources. On macOS
 and Windows start Docker Desktop with Linux containers. Each runtime has
 independent storage. Changing Docker CLI contexts does not move resources.

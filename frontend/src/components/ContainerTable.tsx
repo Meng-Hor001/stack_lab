@@ -127,7 +127,7 @@ export function ContainerTable({ visible, row, busy, select, action, checked, ch
                   <small>{r.compose_service ? "Service " + r.compose_service : r.runtime?.label || "Local Docker"}</small></span>
               </span>
               <span className="row-state"><Status state={r.state}/>
-                {r.startup_issue ? <small>Port conflict</small> : r.health === "unhealthy" && <small>Unhealthy</small>}</span>
+                {r.startup_issue ? <small>Port conflict</small> : r.diagnosis ? <small className="text-danger" title={r.diagnosis.title}>{r.diagnosis.short}</small> : r.health === "unhealthy" && <small>Unhealthy</small>}</span>
               <code className="col-image" title={r.image}>{r.image}</code>
               <span className="col-ports row-ports" title={ports.map(p => p.host + " to " + p.target).join(", ")}>
                 {ports[0] && <>{ports[0].host}<Icon name="arrow" size={14}/><i>{ports[0].target.split("/")[0]}</i></>}

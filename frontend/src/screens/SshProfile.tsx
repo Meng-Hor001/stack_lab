@@ -3,6 +3,7 @@ import { desktop, sshIdentities } from "../inventory";
 import { Keychain } from "../components/Keychain";
 import { Icon } from "../components/Icon";
 import type { SshTarget, SshIdentity } from "../ipc/client";
+import { TAB_LIMIT } from "../ipc/terminal";
 
 const ShellPane = lazy(() => import("../components/ShellPane"));
 const blank = {identity:"", id:"", name:"", group:"", host:"", user:"", port:"", folder:""};
@@ -111,7 +112,7 @@ export function SshProfile({workspace,workspaceId,visible=true}:Props) {
     <div className="flex min-h-0 min-w-0 flex-col">
       <div className="flex min-h-12 items-center gap-2 border-b border-edge bg-panel px-3">
         <span className="text-sm text-soft">{section==="hosts"?(saved?.name||draft.name||"Hosts"):"Keychain"}</span>
-        {saved && section==="hosts" && !editor && <button className="primary ml-3" disabled={!desktop||tabs.length>=4} onClick={()=>submit(true)}>Connect SSH</button>}
+        {saved && section==="hosts" && !editor && <button className="primary ml-3" disabled={!desktop||tabs.length>=TAB_LIMIT} onClick={()=>submit(true)}>Connect SSH</button>}
         <span className="flex-1"/>
         <button className="plain" aria-label="Search hosts" onClick={()=>{hostsPage();requestAnimationFrame(()=>document.querySelector<HTMLInputElement>('input[aria-label="Search hosts"]')?.focus());}}><Icon name="search"/></button>
       </div>
@@ -134,7 +135,7 @@ export function SshProfile({workspace,workspaceId,visible=true}:Props) {
       {!active && section==="hosts" && !editor && saved ? <div className="mx-auto w-full max-w-[1100px] overflow-auto p-6 xl:p-10">
         <div className="mb-8 flex flex-wrap items-start justify-between gap-4">
           <div><p className="m-0 text-sm text-soft">{saved.group||"Ungrouped"} · SSH host</p><h2 className="mt-2 mb-1 text-3xl font-semibold">{saved.name||saved.host}</h2><p className="m-0 font-mono">{address(saved)}</p></div>
-          <div className="flex gap-2"><button onClick={()=>setEditor(true)}>Edit host</button><button className="primary" disabled={!desktop||tabs.length>=4} onClick={()=>submit(true)}>Connect SSH</button></div>
+          <div className="flex gap-2"><button onClick={()=>setEditor(true)}>Edit host</button><button className="primary" disabled={!desktop||tabs.length>=TAB_LIMIT} onClick={()=>submit(true)}>Connect SSH</button></div>
         </div>
         <section className="rounded-xl border border-edge bg-panel">
           <h3 className="border-b border-edge px-5 py-3 text-sm font-semibold">Connection</h3>
@@ -190,7 +191,7 @@ export function SshProfile({workspace,workspaceId,visible=true}:Props) {
             }}>{deleting?"Confirm delete":"Delete"}</button>}
             {(dirty||deleting) && <button type="button" className="plain" onClick={()=>choose(saved??blank,true)}>{deleting?"Cancel":"Discard"}</button>}
             <button disabled={!hosts || !dirty} value="save">Save host</button>
-            <button className="primary" value="connect" disabled={!desktop||!draft.host||tabs.length>=4}>{saved?"Connect SSH":"Connect"}</button>
+            <button className="primary" value="connect" disabled={!desktop||!draft.host||tabs.length>=TAB_LIMIT}>{saved?"Connect SSH":"Connect"}</button>
           </div>
         </form>
       </div>}

@@ -1,4 +1,4 @@
-//! Memory and CPU limits for StackLab Engine on Windows and macOS.
+//! Memory and CPU limits for StackLab Engine on Windows, macOS and Linux.
 use crate::domain::Result;
 use serde::{Deserialize, Serialize};
 
@@ -22,6 +22,8 @@ pub struct Resources {
     pub running: bool,
     /// The limits also apply to every other WSL environment.
     pub shared: bool,
+    /// New limits apply at once, without restarting the engine.
+    pub live: bool,
 }
 
 /// Memory in MB and logical processors of this computer.
@@ -134,6 +136,123 @@ pub fn with_limits(config: &str, limits: Limits) -> String {
         text.push_str(&chosen);
     }
     text
+}
+
+/// On Linux every rootless Podman container, including StackLab Engine's, runs in the
+/// user manager's `user.slice`. Its systemd limits cap them together, like a VM would,
+/// and take effect at once. The highest choice removes the limit.
+#[cfg(target_os = "linux")]
+pub mod linux {
+    use super::{host, Limits, Resources, MIB};
+    use crate::domain::Result;
+    use std::{process::Command, time::Duration};
+
+    const SLICE: &str = "user.slice";
+
+    fn systemctl(args: &[&str]) -> Result<String> {
+        let mut command = Command::new("/usr/bin/systemctl");
+        command.args(["--user"]).args(args);
+        crate::adapters::execute(command, false, Duration::from_secs(10))
+            .map_err(|_| "Could not reach the systemd user manager.".into())
+    }
+
+    /// Reads `MemoryMax` in bytes and `CPUQuotaPerSecUSec` such as `2s` or `1.500000s`.
+    pub fn parse(text: &str, (memory, cpus): (u64, u32)) -> (u64, u32) {
+        let mut limits = (memory, cpus);
+        for line in text.lines() {
+            match line.split_once('=') {
+                Some(("MemoryMax", value)) => {
+                    if let Ok(bytes) = value.trim().parse::<u64>() {
+                        limits.0 = (bytes / MIB).min(memory);
+                    }
+                }
+                Some(("CPUQuotaPerSecUSec", value)) => {
+                    if let Some(seconds) = value
+                        .trim()
+                        .strip_suffix('s')
+                        .and_then(|v| v.parse::<f64>().ok())
+                    {
+                        limits.1 = (seconds.round() as u32).clamp(1, cpus);
+                    }
+                }
+                _ => {}
+            }
+        }
+        limits
+    }
+
+    /// The `systemctl set-property` assignments for a choice. The highest choice is no limit.
+    pub fn properties(limits: Limits, (memory, cpus): (u64, u32)) -> [String; 2] {
+        let most = (memory / 1024).max(1);
+        [
+            if u64::from(limits.memory) >= most {
+                "MemoryMax=infinity".into()
+            } else {
+                format!("MemoryMax={}M", u64::from(limits.memory) * 1024)
+            },
+            if limits.cpus >= cpus {
+                "CPUQuota=".into()
+            } else {
+                format!("CPUQuota={}%", limits.cpus * 100)
+            },
+        ]
+    }
+
+    pub fn resources() -> Result<Option<Resources>> {
+        let machine = host()?;
+        let text = systemctl(&[
+            "show",
+            SLICE,
+            "--property=MemoryMax",
+            "--property=CPUQuotaPerSecUSec",
+        ])?;
+        let (memory, cpus) = parse(&text, machine);
+        Ok(Some(Resources {
+            memory,
+            cpus,
+            host_memory: machine.0,
+            host_cpus: machine.1,
+            running: true,
+            shared: false,
+            live: true,
+        }))
+    }
+
+    pub fn configure(limits: Limits) -> Result<()> {
+        let machine = host()?;
+        limits.check(machine)?;
+        let [memory, cpu] = properties(limits, machine);
+        systemctl(&["set-property", SLICE, &memory, &cpu]).map(drop)
+    }
+
+    #[test]
+    fn limits_round_trip_and_the_highest_choice_is_unlimited() {
+        let machine = (16 * 1024, 8);
+        assert_eq!(
+            parse("MemoryMax=infinity\nCPUQuotaPerSecUSec=infinity\n", machine),
+            machine
+        );
+        assert_eq!(
+            parse("MemoryMax=4294967296\nCPUQuotaPerSecUSec=2s\n", machine),
+            (4096, 2)
+        );
+        assert_eq!(parse("CPUQuotaPerSecUSec=1.500000s", machine).1, 2);
+        assert_eq!(parse("MemoryMax=99999999999999", machine).0, machine.0);
+        assert_eq!(
+            properties(Limits { memory: 4, cpus: 2 }, machine),
+            ["MemoryMax=4096M", "CPUQuota=200%"]
+        );
+        assert_eq!(
+            properties(
+                Limits {
+                    memory: 16,
+                    cpus: 8
+                },
+                machine
+            ),
+            ["MemoryMax=infinity", "CPUQuota="]
+        );
+    }
 }
 
 #[cfg(test)]

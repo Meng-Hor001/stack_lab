@@ -42,3 +42,26 @@ test("filtered log exports freeze the preview and redact common sensitive values
   }
   assert.ok(logDocument(["界".repeat(1500000)],"txt").tooLarge);
 });
+
+test("levels and UTC times are read from Podman stamps with a local offset", async ()=>{
+  const {parseLog}=await import("../src/domain/logs.ts");
+  const podman="2026-12-17T19:56:35.411529000+07:00 ERROR keystore missing [stderr]";
+  assert.deepEqual(parseLog(podman),{time:"12:56:35.411529000",name:"ERROR",severity:"error",message:"keystore missing"});
+  assert.equal(parseLog("2026-12-31T20:00:00-0500 WARN late [stdout]").time,"01:00:00");
+  assert.equal(parseLog("2026-12-17T12:56:35.4Z INFO ok [stdout]").time,"12:56:35.4");
+  assert.deepEqual(filterLogs([podman,"2026-12-17T19:56:35+07:00 INFO fine [stdout]"],"","","error"),[podman]);
+});
+
+test("levels are found after a program's own timestamp", async ()=>{
+  const {parseLog}=await import("../src/domain/logs.ts");
+  const at="2026-12-17T12:56:35.411Z ";
+  const kafka=parseLog(at+"[2026-12-17 12:56:35,377] ERROR keystore missing [stderr]");
+  assert.deepEqual([kafka.severity,kafka.message],["error","[2026-12-17 12:56:35,377] keystore missing"]);
+  assert.equal(parseLog(at+"[2026-12-17 12:56:34,691] WARN [RaftManager id=1] retry [stderr]").severity,"warn");
+  assert.equal(parseLog(at+"2026-12-17T12:56:50.310Z ERROR 1 --- [main] boom [stderr]").severity,"error");
+  assert.equal(parseLog(at+"2026-12-22 03:44:09.633 UTC [48] FATAL:  role \"root\" does not exist [stderr]").severity,"error");
+  assert.equal(parseLog(at+"2026-12-22 03:44:09.633 UTC [53] LOG:  starting PostgreSQL [stderr]").severity,"info");
+  assert.deepEqual(parseLog(at+"log rotated [stdout]"),{time:"12:56:35.411",name:undefined,severity:"unknown",message:"log rotated"});
+  assert.equal(parseLog(at+"no ERROR here [stdout]").severity,"unknown");
+  assert.equal(parseLog("plain text").message,"plain text");
+});

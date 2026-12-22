@@ -348,6 +348,7 @@ pub fn resources() -> Result<Option<Resources>> {
         host_cpus: host.1,
         running: active()?,
         shared: true,
+        live: false,
     }))
 }
 

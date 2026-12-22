@@ -11,6 +11,12 @@ pub enum Engine {
 }
 
 impl Engine {
+    /// Runs without root, so privileged containers get no real root on the host.
+    pub fn rootless(self) -> bool {
+        matches!(self, Self::Rootless | Self::Stacklab | Self::Podman)
+            || self == Self::Native && cfg!(target_os = "linux")
+    }
+
     pub fn is_podman(self) -> bool {
         // StackLab Engine is rootless Podman on Linux and Docker elsewhere.
         self == Self::Podman || self == Self::Native && cfg!(target_os = "linux")

@@ -247,7 +247,48 @@ fn tags(raw: &str) -> Result<Vec<String>> {
     Ok(names)
 }
 
+/// What the inspection needs from the engine: whether it runs without root and how
+/// to look at a mounted host folder. Remote engines cannot see this computer's folders.
+pub(super) struct Context<'a> {
+    pub rootless: bool,
+    pub folder: &'a dyn Fn(&str) -> crate::domain::diagnosis::Folder,
+}
+
+/// A mounted host folder as seen on this computer. Unreadable folders count as fine.
+fn local_folder(path: &str) -> crate::domain::diagnosis::Folder {
+    use crate::domain::diagnosis::Folder;
+    let path = std::path::Path::new(path);
+    let Ok(meta) = path.metadata() else {
+        return if path.symlink_metadata().is_err() {
+            Folder::Missing
+        } else {
+            Folder::Fine
+        };
+    };
+    if !meta.is_dir() || !std::fs::read_dir(path).is_ok_and(|mut entries| entries.next().is_none())
+    {
+        return Folder::Fine;
+    }
+    #[cfg(unix)]
+    let root_owned = std::os::unix::fs::MetadataExt::uid(&meta) == 0;
+    #[cfg(not(unix))]
+    let root_owned = false;
+    Folder::Empty { root_owned }
+}
+
+#[cfg(test)]
 fn inspect_row(id: &str, raw: &str) -> Result<Container> {
+    inspect_with(
+        id,
+        raw,
+        &Context {
+            rootless: false,
+            folder: &|_| crate::domain::diagnosis::Folder::Fine,
+        },
+    )
+}
+
+fn inspect_with(id: &str, raw: &str, context: &Context) -> Result<Container> {
     let v: Value = serde_json::from_str(raw).map_err(|_| "Invalid Docker inspection.")?;
     if !valid_id(id) || v["Id"].as_str() != Some(id) {
         return Err("Container identity changed. Refresh.".into());
@@ -293,7 +334,32 @@ fn inspect_row(id: &str, raw: &str) -> Result<Container> {
             .filter(|s| !s.is_empty() && s.len() <= 255 && !s.chars().any(char::is_control))
             .map(str::to_owned)
     };
+    let diagnosis = (state == "exited")
+        .then(|| {
+            use crate::domain::diagnosis::{diagnose, seconds_between, Facts};
+            let binds = v["Mounts"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|m| m["Type"] == "bind")
+                .filter_map(|m| Some((m["Source"].as_str()?, m["Destination"].as_str()?)))
+                .map(|(host, target)| (host, target, (context.folder)(host)))
+                .collect();
+            diagnose(&Facts {
+                state: &state,
+                exit_code: v["State"]["ExitCode"].as_i64().unwrap_or_default(),
+                oom_killed: v["State"]["OOMKilled"] == true,
+                error: v["State"]["Error"].as_str().unwrap_or_default(),
+                privileged: v["HostConfig"]["Privileged"] == true,
+                rootless: context.rootless,
+                quick: seconds_between(&text("/State/StartedAt"), &text("/State/FinishedAt"))
+                    .is_some_and(|s| s < 5.0),
+                binds,
+            })
+        })
+        .flatten();
     Ok(Container {
+        diagnosis,
         startup_issue: if state == "running" {
             None
         } else {
@@ -425,7 +491,18 @@ impl Docker {
                 if !valid_id(id) {
                     return Err("Invalid container ID.".into());
                 }
-                inspect_row(id, &get(&self.socket, &format!("/containers/{id}/json"))?)
+                inspect_with(
+                    id,
+                    &get(&self.socket, &format!("/containers/{id}/json"))?,
+                    &Context {
+                        rootless: self.engine.rootless(),
+                        folder: if self.engine == Engine::Remote {
+                            &|_| crate::domain::diagnosis::Folder::Fine
+                        } else {
+                            &local_folder
+                        },
+                    },
+                )
             })
             .collect()
     }

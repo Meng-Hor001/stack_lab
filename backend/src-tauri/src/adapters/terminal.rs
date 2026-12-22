@@ -115,6 +115,9 @@ pub struct Terminals(Arc<Mutex<HashMap<String, Live>>>);
 
 const CLOSED: &str = "The terminal session has closed.";
 const FAILED: &str = "Cannot open the terminal. Check that the shell is available.";
+// Shared by every surface (container dock, local dock, SSH, key tasks), so it
+// must exceed any single surface's tab limit.
+const MAX_SESSIONS: usize = 16;
 
 impl Terminals {
     pub fn clear(&self) {
@@ -190,8 +193,8 @@ impl Terminals {
         send: impl Fn(Option<Vec<u8>>) -> bool + Send + 'static,
     ) -> Result<String> {
         let mut sessions = self.0.lock().map_err(|_| CLOSED)?;
-        if sessions.len() >= 4 {
-            return Err("Close a terminal before opening another.".into());
+        if sessions.len() >= MAX_SESSIONS {
+            return Err("Too many terminals are open. Close one before opening another.".into());
         }
         let pair = native_pty_system()
             .openpty(dimensions)

@@ -13,13 +13,18 @@ export function engineSession(win: Window, ipc: boolean) {
   const dockerDesktop = ipc && /Windows|Macintosh/.test(win.navigator?.userAgent ?? "");
   const platform: "windows" | "macos" | "linux" = !dockerDesktop ? "linux" : /Windows/.test(win.navigator?.userAgent ?? "") ? "windows" : "macos";
   // Windows OpenSSH cannot forward the Docker socket to a private local endpoint.
-  const profiles: Engine[] = !dockerDesktop ? Object.keys(engines) as Engine[] :
+  // On the Linux desktop StackLab Engine is the only profile. It also reads every other
+  // runtime on this computer and a configured remote host, so there is nothing to choose.
+  const unified = ipc && !dockerDesktop;
+  const profiles: Engine[] = unified ? ["native"] : !dockerDesktop ? Object.keys(engines) as Engine[] :
     platform === "windows" ? ["native", "local"] : ["native", "local", "remote"];
   const key = "stacklab.engine";
   const saved = win.localStorage?.getItem(key) ?? win.sessionStorage?.getItem(key);
   const simulated = ipc && win.sessionStorage?.getItem("stacklab.simulated") === "yes";
-  const firstLaunch = ipc && !simulated && !(saved && profiles.includes(saved as Engine));
-  const engine: Engine = saved && profiles.includes(saved as Engine)
+  // A profile saved before unification still means setup is done.
+  const known = !!saved && Object.hasOwn(engines, saved) && (unified || profiles.includes(saved as Engine));
+  const firstLaunch = ipc && !simulated && !known;
+  const engine: Engine = unified ? "native" : known
     ? saved as Engine
     : dockerDesktop ? "local" : "native";
   const desktop = ipc && !simulated;
@@ -39,7 +44,7 @@ export function engineSession(win: Window, ipc: boolean) {
     win.location.reload();
   }
 
-  return { engine, firstLaunch, desktop, dockerDesktop, platform, profiles, demo, engineLabel, selectEngine, disconnect };
+  return { engine, firstLaunch, desktop, dockerDesktop, platform, profiles, demo, engineLabel, unified, selectEngine, disconnect };
 }
 
 export function engineState(report: EngineReport) {

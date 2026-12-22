@@ -9,7 +9,7 @@ export * from "./domain/containers.ts";
 export { engines, engineState, type Engine } from "./state/engine.ts";
 
 const bridge = desktopBridge(window);
-export const { engine, desktop, demo, firstLaunch, dockerDesktop, platform, profiles, engineLabel, selectEngine, disconnect } =
+export const { engine, desktop, demo, firstLaunch, dockerDesktop, platform, profiles, engineLabel, unified, selectEngine, disconnect } =
   engineSession(window, Boolean(bridge));
 export const installed = Boolean(bridge);
 export function switchDemo(enabled:boolean) {
@@ -47,11 +47,8 @@ export function runtimeClient(target: Engine) {
   return { ...client, ...actions };
 }
 
-export const multiRuntime = desktop && !dockerDesktop && window.localStorage?.getItem("stacklab.multiRuntime")==="enabled";
-export function setMultiRuntime(enabled:boolean) {
-  window.localStorage.setItem("stacklab.multiRuntime",enabled?"enabled":"disabled");
-  window.location.reload();
-}
+/** StackLab Engine on Linux lists the containers of every runtime on this computer. */
+export const multiRuntime = desktop && unified;
 
 /** `resume` reopens a saved SSH host. Background polling never starts a connection. */
 export async function allContainers(resume = false): Promise<Fleet> {
@@ -59,9 +56,10 @@ export async function allContainers(resume = false): Promise<Fleet> {
     const snapshot = await inventory();
     return { rows: snapshot.rows, failures: [], sources: [{ ...snapshot, label: engineLabel, engine }] };
   }
-  const local: Engine[] = ["native", "local", "rootless", "stacklab", "podman"];
-  const targets = multiRuntime ? [...local, ...(engine === "remote" || remote.available() ? ["remote" as const] : [])] : [engine];
-  return collect(targets, engines, async target => {
+  const others: Engine[] = ["local", "rootless", "stacklab", "podman"];
+  const targets = multiRuntime ? ["native" as const, ...others, ...(remote.available() ? ["remote" as const] : [])] : [engine];
+  // Runtimes that are not installed or not running are skipped without a message.
+  return collect(targets, engines, others, async target => {
     if (target === "remote" && resume) await remote.resume();
     return runtimeClient(target).inventory();
   });

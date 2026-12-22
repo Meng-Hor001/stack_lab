@@ -5,6 +5,26 @@ type Client = Pick<ReturnType<typeof desktopClient>, "terminalOpen" | "terminalC
 type Spec = Parameters<Client["terminalOpen"]>[1];
 type Action = Parameters<Client["terminalControl"]>[1];
 
+/** Tabs one terminal panel may hold. The desktop backend allows 16 sessions in all. */
+export const TAB_LIMIT = 6;
+
+export type TabShortcut = "new" | "close" | "next" | "previous";
+
+/** Lowest positive number not already used, so tab labels stay short after closing tabs. */
+export function freeNumber(used: number[]) {
+  let n = 1;
+  while (used.includes(n)) n++;
+  return n;
+}
+
+/** Maps a key press in a terminal to a tab command, or null to let the shell have it. */
+export function tabShortcut(e: {ctrlKey:boolean; metaKey:boolean; shiftKey:boolean; altKey:boolean; code:string}): TabShortcut | null {
+  if (e.altKey) return null;
+  if ((e.ctrlKey || e.metaKey) && e.shiftKey) return e.code === "KeyT" ? "new" : e.code === "KeyW" ? "close" : null;
+  if (e.ctrlKey && !e.shiftKey && !e.metaKey) return e.code === "PageDown" ? "next" : e.code === "PageUp" ? "previous" : null;
+  return null;
+}
+
 // A tab can be closed while Docker is still starting, or the first prompt can
 // arrive before the command resolves. Keep both cases local to this connection.
 export function connectShell(client: Client, id: string, spec: Spec, events: {

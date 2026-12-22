@@ -9,11 +9,16 @@ import { commandError } from "../ipc/errors";
 import { example, fixtureService } from "../demo/requests";
 import { demo, desktop, runtimeClient, engine, type Container } from "../inventory";
 import { Select } from "./Select";
+import { TAB_LIMIT, freeNumber, type TabShortcut } from "../ipc/terminal";
 
 type Props = { row: Container; visible: boolean; offline: boolean; open: number; summary?: string; metrics?: () => void; start?: () => void };
 
 const ShellPane = lazy(() => import("./ShellPane"));
-type Tab = { key: number; shell: "sh" | "bash" };
+type Tab = { key: number; shell: "sh" | "bash"; number: number; name: string };
+
+function tone(status = "Connecting…") {
+  return status === "Connected" ? "live" : status === "Connecting…" ? "wait" : "ended";
+}
 
 function TerminalBar({ hint, title, onClick, count = 0, place }: {
   hint: string; title: string; onClick?: () => void; count?: number; place?: string;
@@ -36,11 +41,31 @@ export function Dock(props: Omit<Props, "row"> & { row: Container | null; place?
   const lastTab = useRef(0);
   const previousOpen = useRef(open);
   const [showLogs, setShowLogs] = useState(false);
+  const [states, setStates] = useState<Record<number, string>>({});
+  const [renaming, rename] = useState(0);
+  const label = (tab: Tab) => tab.name || (row ? tab.shell : "Local") + " " + tab.number;
   function add() {
-    if (!enabled || tabs.length >= 4) return;
+    if (!enabled || tabs.length >= TAB_LIMIT) return;
     const key = next.current++;
-    setTabs([...tabs, {key, shell}]);
+    setTabs([...tabs, {key, shell, number: freeNumber(tabs.map(t => t.number)), name: ""}]);
     activate(key);
+  }
+  function cycle(step: number) {
+    const i = tabs.findIndex(tab => tab.key === current);
+    if (i >= 0 && tabs.length > 1) activate(tabs[(i + step + tabs.length) % tabs.length].key);
+  }
+  function shortcut(command: TabShortcut, key: number) {
+    if (command === "new") add();
+    else if (command === "close") close(key);
+    else cycle(command === "next" ? 1 : -1);
+  }
+  function saveName(key: number, value: string) {
+    rename(0);
+    setTabs(list => list.map(tab => {
+      if (tab.key !== key) return tab;
+      const name = value.trim().slice(0, 32);
+      return {...tab, name: name === label({...tab, name: ""}) ? "" : name};
+    }));
   }
   function connect() {
     if (!enabled) { setShowLogs(false); block(true); return; }
@@ -87,29 +112,42 @@ export function Dock(props: Omit<Props, "row"> & { row: Container | null; place?
         <button className="btn primary" disabled={offline || !start} onClick={start}>Start container</button> :
         <button className="btn" onClick={() => { block(false); setShowLogs(true); }}>View logs</button>}>
         {stopped ? "Start " + row.name + " before opening a shell." : hint + "."}</PageState>
-      <div className="dock-foot"><span>Runs inside the container with its configured permissions</span><span>Ctrl Shift F to search</span></div>
+      <div className="dock-foot"><span>Runs inside the container with its configured permissions</span><span>Ctrl Shift C to copy</span></div>
     </section>}
     {!current && showLogs && row && <Logs key={JSON.stringify([row.runtime?.engine,row.runtime?.connection?.generation,row.id,row.started])} {...props} row={row} close={minimize} terminal={connect}/>}
     {tabs.length > 0 && <section aria-label={row ? "Container terminal" : "Local terminal"} hidden={!current}
       className="dock shell-dock">
       <div className="dock-head">
         <Icon name="ssh" size={16}/><h2>{row ? "Container terminal" : "Local terminal"}</h2>{row && <code>{row.name}</code>}
-        {tabs.length > 1 && tabs.map(tab => <div key={tab.key} className="shell-tab" data-active={tab.key === current}>
-          <button aria-pressed={tab.key === current} onClick={() => activate(tab.key)}>
-            {row ? tab.shell : "Local"} {tab.key}
-          </button>
-          <button aria-label={"Close terminal " + tab.key} onClick={() => close(tab.key)}><Icon name="close" size={12}/></button>
-        </div>)}
-        <button className="icon-btn" aria-label="New terminal" title="New terminal" disabled={tabs.length >= 4} onClick={add}><Icon name="plus" size={16}/></button>
+        <div className="shell-tabs" role="tablist" aria-label="Terminal tabs">
+          {tabs.map(tab => <div key={tab.key} className="shell-tab" data-active={tab.key === current}>
+            {renaming === tab.key ? <input className="shell-tab-name" aria-label="Terminal name" maxLength={32} autoFocus
+              defaultValue={label(tab)} onFocus={e => e.currentTarget.select()} onBlur={e => saveName(tab.key, e.currentTarget.value)}
+              onKeyDown={e => {
+                if (e.key === "Escape") e.currentTarget.value = label(tab);
+                if (e.key === "Enter" || e.key === "Escape") e.currentTarget.blur();
+              }}/> :
+            <button role="tab" aria-selected={tab.key === current} title={label(tab) + " · " + (states[tab.key] ?? "Connecting…") + "\nDouble-click to rename, middle-click to close"}
+              onClick={() => activate(tab.key)} onDoubleClick={() => rename(tab.key)}
+              onAuxClick={e => { if (e.button === 1) close(tab.key); }}>
+              <i className="shell-tab-dot" data-tone={tone(states[tab.key])}/>{label(tab)}
+            </button>}
+            <button aria-label={"Close " + label(tab)} title="Close terminal (Ctrl+Shift+W)" onClick={() => close(tab.key)}><Icon name="close" size={12}/></button>
+          </div>)}
+        </div>
+        <button className="icon-btn" aria-label="New terminal" disabled={!enabled || tabs.length >= TAB_LIMIT} onClick={add}
+          title={tabs.length >= TAB_LIMIT ? "Up to " + TAB_LIMIT + " terminals per panel" : "New terminal (Ctrl+Shift+T)"}><Icon name="plus" size={16}/></button>
         <div className="spacer"/>
         {row && <Select aria-label="Shell for new terminal" value={shell} onChange={e => choose(e.target.value as Tab["shell"])}>
           <option value="sh">/bin/sh</option><option value="bash">/bin/bash</option>
         </Select>}
-        <button className="btn ghost" title="Keep the shell running and close this panel" onClick={minimize}>Hide</button>
+        <button className="icon-btn" aria-label="Hide terminal" title="Hide (shells keep running)" onClick={minimize}><Icon name="chevronDown" size={16}/></button>
         <button className="icon-btn" aria-label="Close all terminals" title="Close all terminals" onClick={closeAll}><Icon name="close" size={16}/></button>
       </div>
       {tabs.map(tab => <Suspense key={tab.key} fallback={<p>Loading terminal…</p>}>
-        <ShellPane row={row} shell={tab.shell} active={current === tab.key && visible}/>
+        <ShellPane row={row} shell={tab.shell} active={current === tab.key && visible}
+          onShortcut={command => shortcut(command, tab.key)}
+          onStatus={status => setStates(all => all[tab.key] === status ? all : {...all, [tab.key]: status})}/>
       </Suspense>)}
     </section>}
   </>;

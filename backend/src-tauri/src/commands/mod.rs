@@ -162,7 +162,7 @@ pub async fn engine_report(engine: Engine) -> Reply<crate::adapters::engine::Rep
 #[tauri::command]
 pub async fn engine_resources() -> Reply<Option<crate::adapters::desktop::resources::Resources>> {
     #[cfg(target_os = "linux")]
-    return Ok(None);
+    return work(crate::adapters::desktop::resources::linux::resources).await;
     #[cfg(not(target_os = "linux"))]
     work(crate::adapters::desktop::platform::resources).await
 }
@@ -174,8 +174,8 @@ pub async fn set_engine_resources(
 ) -> Reply<()> {
     #[cfg(target_os = "linux")]
     {
-        let _ = (app, limits);
-        Err("StackLab Engine has no separate limits on Linux.".into())
+        let _ = app;
+        work(move || crate::adapters::desktop::resources::linux::configure(limits)).await
     }
     #[cfg(not(target_os = "linux"))]
     work(move || {
