@@ -146,7 +146,74 @@ impl Inventory {
     }
 }
 
+// Collect every approval before mutating this runtime. Keep native dialogs short
+// enough to review even when the user selects an entire inventory.
+fn confirm_deletions(
+    location: &str,
+    prompts: &[String],
+    mut confirm: impl FnMut(String) -> bool,
+) -> Result<()> {
+    let mut start = 0;
+    while start < prompts.len() {
+        let mut end = start + 1;
+        let mut size = prompts[start].len();
+        while end < prompts.len() && end - start < 8 && size + prompts[end].len() <= 900 {
+            size += prompts[end].len();
+            end += 1;
+        }
+        let total = prompts.len();
+        let heading = if end < total {
+            format!(
+                "Review {}–{end} of {total} on {location}. Continue to the next group?",
+                start + 1
+            )
+        } else if start > 0 {
+            format!(
+                "Last group ({}–{end}). Delete all {total} reviewed items on {location}?",
+                start + 1
+            )
+        } else {
+            format!("Delete {total} selected on {location}?")
+        };
+        if !confirm(format!("{heading}\n\n{}", prompts[start..end].join("\n"))) {
+            return Err(CANCELLED.into());
+        }
+        start = end;
+    }
+    Ok(())
+}
+
 impl Docker {
+    pub fn delete_resources(
+        &self,
+        actions: &[ResourceAction],
+        confirm: impl FnMut(String) -> bool,
+    ) -> Result<()> {
+        if actions.is_empty() {
+            return Err("Select resources to delete.".into());
+        }
+        let before = self.inventory()?;
+        let prompts = actions
+            .iter()
+            .map(|action| {
+                action.validate()?;
+                before.deletion(action)
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let location = format!(
+            "{} · {}",
+            crate::domain::engine::Identity::place(self),
+            self.server
+        );
+        confirm_deletions(&location, &prompts, confirm)?;
+        for (index, (action, prompt)) in actions.iter().zip(prompts).enumerate() {
+            self.apply_confirmed(action, &prompt).map_err(|error| {
+                format!("Verified {index} of {} deletions. {error}", actions.len())
+            })?;
+        }
+        Ok(())
+    }
+
     pub fn resource_action(
         &self,
         action: &ResourceAction,
@@ -184,6 +251,10 @@ impl Docker {
         )) {
             return Err(CANCELLED.into());
         }
+        self.apply_confirmed(action, &prompt)
+    }
+
+    fn apply_confirmed(&self, action: &ResourceAction, prompt: &str) -> Result<()> {
         self.verify()?;
         let args: Vec<&str> = match action {
             TagImage { id, reference } => vec!["image", "tag", "--", id, reference],
@@ -311,6 +382,23 @@ mod tests {
     use super::*;
     use crate::domain::engine::Engine;
     use serde_json::json;
+
+    #[test]
+    fn large_deletion_requires_every_confirmation() {
+        let prompts = (0..18)
+            .map(|i| format!("Delete volume vol-{i}?"))
+            .collect::<Vec<_>>();
+        let mut pages = Vec::new();
+        let result = confirm_deletions("local", &prompts, |page| {
+            pages.push(page);
+            pages.len() < 3
+        });
+        assert_eq!(result.unwrap_err(), CANCELLED);
+        assert!(pages[2].contains("Delete all 18"));
+        for prompt in prompts {
+            assert_eq!(pages.join("\n").matches(&prompt).count(), 1);
+        }
+    }
 
     pub(super) fn sample() -> Inventory {
         let image: Image = serde_json::from_value(json!({"id":"sha256:aaa","size":42,"tags":["example:v1"],"os":"linux","architecture":"amd64"})).unwrap();

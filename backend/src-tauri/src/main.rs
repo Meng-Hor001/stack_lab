@@ -88,6 +88,7 @@ fn main() {
             commands::set_engine_resources,
             commands::resource_inventory,
             commands::resource_action,
+            commands::delete_resources,
             commands::image_review,
             commands::create_container,
             commands::configure_container,

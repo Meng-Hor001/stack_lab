@@ -5,9 +5,9 @@
 .res-inventory .page-head { padding-inline: 20px; }
 .res-note { margin: 12px 20px 0; }
 .res-inventory .terminal-bar { flex: none; }
-.res-grid { display: grid; align-items: center; gap: 12px; padding: 0 20px; grid-template-columns: minmax(0,1fr) 128px 176px 96px 32px; }
+.res-grid { min-width: 540px; display: grid; align-items: center; gap: 12px; padding: 0 20px; grid-template-columns: 18px minmax(0,1fr) 128px 176px 96px 32px; }
 .res-grid > .icon-btn { justify-self: end; color: var(--color-muted); }
-.res-grid .row-open { grid-column: 1 / 5; }
+.res-grid .row-open { grid-column: 2 / 6; }
 .res-grid code { font-size: 13px; color: var(--color-soft); overflow: hidden; text-overflow: ellipsis; }
 .res-size { gap: 12px; }
 .res-size > i { flex: none; width: 100px; height: 4px; border-radius: 2px; background: var(--color-line); }
@@ -59,7 +59,7 @@ dialog.sheet[data-wide=true]:has(.sheet-logs) { width: 720px; }
 .builtin strong { display: block; font: 500 14px/20px var(--font-sans); }
 .builtin small { font-size: 13px; color: var(--color-muted); }
 @container (max-width: 700px) {
-  .res-grid { grid-template-columns: minmax(0,1fr) 90px 108px 70px 32px; }
+  .res-grid { grid-template-columns: 18px minmax(0,1fr) 90px 108px 70px 32px; }
   .res-size > i { display: none; }
   .builtin > div { grid-template-columns: 1fr; gap: 10px; }
 }

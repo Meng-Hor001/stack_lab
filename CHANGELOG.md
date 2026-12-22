@@ -1,5 +1,10 @@
 # StackLab changes
 
+## 1.25.0
+
+- Select individual images, volumes and networks or all eligible items matching a filter, then review and delete them by runtime.
+- Keep resource column headings visible when the inspector opens.
+
 ## 1.24.0
 
 - Explain why a container stopped, such as an empty mounted folder, running out of memory or a privileged container on an engine without root.

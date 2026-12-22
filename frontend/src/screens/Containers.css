@@ -121,7 +121,7 @@
 @container (max-width: 800px) {
   .container-grid { grid-template-columns: 16px minmax(0,1fr) 88px 118px 104px; }
   .row-open { grid-column: 2 / 5; }
-  .col-image, .container-heading > :nth-child(4) { display: none; }
+  .col-image, .container-heading.container-grid > :nth-child(4) { display: none; }
   .compose-toggle small:not(.compose-count) { display: none; }
 }
 @container (max-width: 610px) {

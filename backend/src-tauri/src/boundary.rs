@@ -31,6 +31,7 @@ fn valid(command: &str, payload: &Value) -> bool {
             &["engine"]
         }
         "image_review" => &["engine", "server", "generation", "request"],
+        "delete_resources" => &["engine", "server", "actions"],
         "resource_action" => &["engine", "server", "action"],
         "configure_container" => &["engine", "edit"],
         "local_https" => &["action", "route"],
@@ -157,6 +158,28 @@ fn valid(command: &str, payload: &Value) -> bool {
                 args["request"].clone(),
             )
             .is_ok_and(|r| r.valid())
+        }
+        "delete_resources" => {
+            use domain::resources::ResourceAction;
+            args["server"]
+                .as_str()
+                .is_some_and(|s| !s.is_empty() && s.len() <= 1024)
+                && args["actions"].as_array().is_some_and(|items| {
+                    !items.is_empty()
+                        && items.iter().all(|item| {
+                            item.to_string().len() <= 2048
+                                && serde_json::from_value::<ResourceAction>(item.clone()).is_ok_and(
+                                    |action| {
+                                        matches!(
+                                            action,
+                                            ResourceAction::DeleteNetwork { .. }
+                                                | ResourceAction::DeleteVolume { .. }
+                                                | ResourceAction::DeleteImage { .. }
+                                        ) && action.validate().is_ok()
+                                    },
+                                )
+                        })
+                })
         }
         "resource_action" => {
             args["server"]
@@ -415,6 +438,7 @@ fn remote_ready(command: &str) -> bool {
             | "resource_inventory"
             | "image_review"
             | "resource_action"
+            | "delete_resources"
             | "create_container"
             | "configure_container"
             | "change_container"
@@ -494,6 +518,7 @@ fn released(command: &str) -> bool {
             | "resource_inventory"
             | "image_review"
             | "resource_action"
+            | "delete_resources"
             | "engine_report"
             | "engine_resources"
             | "set_engine_resources"
@@ -790,6 +815,17 @@ fn resource_commands_are_strictly_typed() {
             &json!({"engine":"native","server":"daemon","action":action}),
         )
     };
+    let batch = |actions: Value| {
+        valid(
+            "delete_resources",
+            &json!({"engine":"native","server":"daemon","actions":actions}),
+        )
+    };
+    assert!(batch(
+        json!([{"kind":"delete_network","name":"net","id":"a".repeat(64)}])
+    ));
+    assert!(!batch(json!([])));
+    assert!(!batch(json!([{"kind":"create_volume","name":"data"}])));
     assert!(released("resource_action"));
     assert!(released("inventory_events"));
     assert!(valid(

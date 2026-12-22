@@ -341,6 +341,24 @@ pub async fn image_review(
 }
 
 #[tauri::command]
+pub async fn delete_resources(
+    app: AppHandle,
+    engine: Engine,
+    server: String,
+    actions: Vec<resources::ResourceAction>,
+) -> Reply<()> {
+    work(move || {
+        app.state::<Session>().access(engine, |client| {
+            if client.server != server {
+                return Err("Runtime changed. Refresh before continuing.".into());
+            }
+            client.delete_resources(&actions, |msg| confirm(&app, "StackLab", msg))
+        })
+    })
+    .await
+}
+
+#[tauri::command]
 pub async fn resource_action(
     app: AppHandle,
     engine: Engine,

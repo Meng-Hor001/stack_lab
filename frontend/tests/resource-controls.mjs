@@ -29,6 +29,11 @@ test("desktop shows resource creation, protected deletion and attached container
   for (const page of ["Images","Volumes","Networks"]) {
     assert.doesNotMatch(show(page,{},false),/res-inspector|data-detail="true"|data-selected="true"/,page);
     assert.match(show(page),/res-inspector/,page);
+    const title = "Select all deletable " + page.toLowerCase() + " matching filters";
+    const master = html => html.match(/<input[^>]*>/g).find(input => input.includes(title));
+    assert.match(master(show(page,{references:null})), /disabled/, page);
+    assert.doesNotMatch(master(show(page,{references:[]})), /disabled/, page);
+    assert.doesNotMatch(show(page), /Delete selected \(/, page);
   }
   const images = show("Images");
   for (const text of ["Pull image","Add tag","Run container","Stop","Restart","View logs","Actions for","Delete image","Open container stacklab-qa-api"]) {

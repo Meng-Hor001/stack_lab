@@ -135,6 +135,36 @@ export function useResourceActions(page: ResourcePage, sources: Runtime[], busy:
     <button className="btn primary" disabled={disabled || blocked}>{name}</button></div>;
   const pull = page === "Images" && panel?.type === "create";
   return {
+    deleteSelected: (rows: ResourceRow[], clear: () => void) => execute("Deleting selected " + page.toLowerCase(), async () => {
+      const batches = new Map<Runtime, ResourceRow[]>();
+      for (const row of rows) {
+        const source = sourceOf(row);
+        if (!source || deletionBlock(row)) throw Error("Refresh before deleting.");
+        if (!batches.has(source)) batches.set(source, []);
+        batches.get(source)!.push(row);
+      }
+      let deleted = 0;
+      for (const [source, batch] of batches) {
+        const client = runtimeClient(source.engine);
+        const targets = batch.map(row => row.target!);
+        if (demo) {
+          if (!window.confirm("Delete from " + source.label + "?\n" + batch.map(row => row.title).join("\n"))) break;
+          for (const target of targets) await client.resourceAction(source.server, target);
+        } else {
+          try {
+            await client.deleteResources(source.server, targets);
+          } catch (error) {
+            const failure = commandError(error);
+            if (failure.code === "cancelled") break;
+            const previous = deleted ? "Deleted " + deleted + " on previous runtimes. " : "";
+            throw Error(previous + source.label + ". " + failure.message);
+          }
+        }
+        deleted += batch.length;
+      }
+      if (deleted === rows.length) clear();
+      return deleted ? "Deleted " + deleted + " of " + rows.length + " selected." : "";
+    }),
     pending, buttons, controls, detach, createLabel,
     create: (runtime: string) => open({type:"create",runtime}),
     menu: (row: ResourceRow) => open({type:"menu",row}),

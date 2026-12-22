@@ -5,7 +5,7 @@ import type { ResourceSnapshot } from "../state/useOverview";
 import { useResourceActions } from "../components/ResourceActions";
 import { Icon } from "../components/Icon";
 import { demo, desktop, label } from "../inventory";
-import { compareResources, matchesResource, resourceRows, type Page, type ResourcePage,
+import { deletionBlock, compareResources, matchesResource, resourceRows, type Page, type ResourcePage,
   type ResourceRow, type ResourceSort } from "../domain/resources";
 import type { Session } from "../state/session";
 import { PageState, ProgressLine } from "../components/PageState";
@@ -29,6 +29,11 @@ type Props = {
 
 export function ResourceView(props: Props) {
   return <Browser key={props.page} {...props}/>;
+}
+
+// Include the creation time so a replacement volume never inherits a check.
+function selectionKey(row: ResourceRow) {
+  return JSON.stringify([row.key, row.target]);
 }
 
 function Browser({ initialKey,page, inventory, header, inspectContainer }: Props) {
@@ -59,6 +64,15 @@ function Browser({ initialKey,page, inventory, header, inspectContainer }: Props
   const applied = usage === "unknown" && !incomplete ? "all" : usage;
   const visible = applied === "all" ? matching : matching.filter(row => row.usage === applied);
   if (sort) visible.sort((a,b) => compareResources(a,b,sort.field,sort.direction));
+  const [checked, check] = useState(new Set<string>());
+  const eligible = new Set(visible.filter(row => !deletionBlock(row) &&
+    header.sources?.some(source => source.label === row.runtime && source.server === row.server))
+    .map(selectionKey));
+  const chosen = visible.filter(row => eligible.has(selectionKey(row)) && checked.has(selectionKey(row)));
+  const all = eligible.size > 0 && chosen.length === eligible.size;
+  useEffect(() => {
+    if (chosen.length !== checked.size) check(new Set(chosen.map(selectionKey)));
+  }, [checked, chosen]);
   const active = visible.find(r => r.key === selected);
   const icon = image ? "stacks" : network ? "network" : "volume";
   const place = header.sources?.length === 1 ? header.sources[0].label : (header.sources?.length ?? 0) + " runtimes";
@@ -120,6 +134,10 @@ function Browser({ initialKey,page, inventory, header, inspectContainer }: Props
           </div>
           <div className="inventory-scroll">
             <div className="container-heading res-grid">
+              <input type="checkbox" className="sl-check" checked={all}
+                aria-label={"Select all deletable " + page.toLowerCase() + " matching filters"}
+                ref={node => { if (node) node.indeterminate = !!chosen.length && !all; }}
+                disabled={busy || !eligible.size} onChange={() => check(all ? new Set() : eligible)}/>
               {columns.map(([field, title]) => {
                 const direction = sort?.field === field ? sort.direction : 0;
                 return <button key={field} data-sorted={!!direction} aria-label={`Sort by ${title}${direction ? direction > 0 ? ", ascending" : ", descending" : ""}`}
@@ -129,6 +147,15 @@ function Browser({ initialKey,page, inventory, header, inspectContainer }: Props
               })}<span/>
             </div>
             {visible.map(row => <div className="inventory-row res-grid" data-selected={active === row} key={row.key}>
+              <input type="checkbox" className="sl-check" aria-label={"Select " + row.title + " on " + row.runtime}
+                title={deletionBlock(row) || "Select for deletion"} disabled={busy || !eligible.has(selectionKey(row))}
+                checked={eligible.has(selectionKey(row)) && checked.has(selectionKey(row))}
+                onChange={event => {
+                  const next = new Set(checked);
+                  if (event.target.checked) next.add(selectionKey(row));
+                  else next.delete(selectionKey(row));
+                  check(next);
+                }}/>
               <button className="row-open" aria-pressed={active === row} onClick={() => select(row.key)}>
                 <span className="row-name"><span className="glyph"><Icon name={icon} size={18}/></span>
                   <span><b title={row.title}>{row.cells[0]}</b><small title={row.runtime}>{row.runtime}</small></span></span>
@@ -148,6 +175,10 @@ function Browser({ initialKey,page, inventory, header, inspectContainer }: Props
         </>}
         <div className="terminal-bar" role="status"><small>{builtin ? rows.length + " built-in networks" : bare ? "0 entries" :
           visible.length + " of " + rows.length + " " + (image ? "image entries" : network ? "networks" : "volumes and mounts")}</small>
+          {!!chosen.length && <button className="btn small danger" disabled={busy}
+            onClick={() => void actions.deleteSelected(chosen, () => check(new Set()))}>
+            Delete selected ({chosen.length})
+          </button>}
           {bare && <small>{place}</small>}</div>
       </section>
       {!bare && active && <Inspector header={header} updated={announce} inspectContainer={inspectContainer} actions={actions} page={page} row={active} key={active.key} back={() => select("")}/>}

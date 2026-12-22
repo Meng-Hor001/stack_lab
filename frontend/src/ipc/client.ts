@@ -4,7 +4,7 @@ import type { HostMetrics } from "../domain/overview";
 import type { Draft as HttpDraft, Reply as HttpReply } from "../domain/requests";
 import type { Engine } from "../state/engine";
 import type { Action, Container, Draft, EngineLimits, EngineReport, EngineResources, HealthResponse, Snapshot } from "../domain/containers";
-import type { Resources, ResourceAction } from "../domain/resources";
+import type { Resources, DeleteResource, ResourceAction } from "../domain/resources";
 import type { Sample } from "../domain/history";
 import type { FleetUsage } from "../domain/monitoring";
 import type { RemoteStatus, RemoteTarget } from "../domain/remote";
@@ -91,6 +91,8 @@ export function desktopClient(bridge: ReturnType<typeof desktopBridge>, engine: 
       call<import("../domain/imageReview").ImageCheck>("image_review",{engine,server,generation,request:{kind:"check",id,...ref}}),
     scanImage:(server:string,generation:string,id:string)=>
       call<import("../domain/imageReview").ScanReport>("image_review",{engine,server,generation,request:{kind:"scan",id}}),
+    deleteResources: (server: string, actions: DeleteResource[]) =>
+      call<void>("delete_resources", { engine, server, actions }),
     resourceAction: (server: string, action: ResourceAction) =>
       call<void>("resource_action", { engine, server, action }),
     configure: (edit: import("../domain/containers").Edit) => call<import("../domain/containers").Settings | import("../domain/containers").HistoryEntry[] | null>("configure_container", { engine, edit }),
