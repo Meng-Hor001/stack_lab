@@ -262,11 +262,12 @@ fn signed_feed() {
     use tauri_plugin_updater::UpdaterExt;
     let dir = std::path::PathBuf::from(std::env::var_os("STACKLAB_UPDATE_FIXTURE").unwrap());
     let public = std::fs::read_to_string(dir.join("test.key.pub")).unwrap();
+    let feed = std::env::var("STACKLAB_UPDATE_FEED").unwrap();
     let manifest: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(dir.join("latest.json")).unwrap()).unwrap();
+        serde_json::from_slice(&std::fs::read(dir.join(feed)).unwrap()).unwrap();
     let mut context = tauri::test::mock_context(tauri::test::noop_assets());
     context.config_mut().plugins.0.insert("updater".into(),serde_json::json!({
-        "pubkey":public.trim(),"requireSignedVersion":true,"endpoints":["https://example.test/latest.json"]
+        "pubkey":public.trim(),"requireSignedVersion":true,"endpoints":["https://example.test/updates.json"]
     }));
     let app = tauri::test::mock_builder()
         .plugin(tauri_plugin_updater::Builder::new().build())

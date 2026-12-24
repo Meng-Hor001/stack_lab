@@ -86,3 +86,10 @@ test("install commands and file names match the release", () => {
   }
   assert.ok(windows.includes("_x64-setup"));
 });
+
+test("new copies and copies up to 1.25.0 read different update feeds", () => {
+  const read = path => readFileSync(join(root, path), "utf8");
+  assert.deepEqual(JSON.parse(read("backend/src-tauri/tauri.conf.json")).plugins.updater.endpoints, [base + "latest/download/updates.json"]);
+  assert.match(read("scripts/sign-updates.py"), /BRIDGE = "1\.26\.0"/);
+  assert.match(read("scripts/publish-release.sh"), /bridge=v1\.26\.0/);
+});

@@ -11,7 +11,7 @@
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEI5OEQ1RkRGNEIyMDY2NjYKUldSbVppQkwzMStOdWF3VUM1T3dkNFhWM3BOVDlOcXcxYkRmdHVjMGg5MFVCMENVcEs4bmlWTnAK",
       "requireSignedVersion": true,
-      "endpoints": ["https://github.com/Meng-Hor001/stack_lab/releases/latest/download/latest.json"],
+      "endpoints": ["https://github.com/Meng-Hor001/stack_lab/releases/latest/download/updates.json"],
       "windows": { "installMode": "passive" }
     }
   },

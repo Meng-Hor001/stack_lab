@@ -18,9 +18,13 @@ Run `bash scripts/setup-updater.sh --github` with repository administrator acces
 
 Alternatively use a private GitHub Codespace with access to this checkout. Run the local setup command in that environment and back up the private key securely **before** deleting the Codespace. Use the GitHub CLI command above if your Codespace has permission to manage Actions secrets. Otherwise use the repository's **Settings → Secrets and variables → Actions → New repository secret**. Set `TAURI_SIGNING_PRIVATE_KEY` to the entire private key file content. For a pre-existing password-protected Tauri key also set `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` and place its matching public key in the config. Do not generate a fresh key per release. Losing the key prevents existing clients from accepting subsequent signatures.
 
+## Restarted version numbers
+
+Version numbers restarted at 0.1.0 after 1.25.0. Installed copies up to 1.25.0 read `latest.json` and accept only higher versions. The v1.26.0 release offers them the 0.1.0 packages, signed as 1.26.0. Copies from 0.1.0 onward read `updates.json`. Keep the v1.26.0 release and its tag. Each later release copies its `latest.json`, so old copies move to 0.1.0 first and then update normally.
+
 ## Release verification
 
-Install minisign and run `python3 scripts/check-updater.py`. It exercises the locked Tauri CLI with a throwaway key, five synthetic packages and six update targets. The release job signs the final installers and macOS application archive using the exact app version. It verifies every signature against the configured public key before writing `latest.json`, checksums and the GitHub tag. Missing keys or mismatched artifacts block publication. This process is separate from Windows Authenticode and Apple notarization.
+Install minisign and run `python3 scripts/check-updater.py`. It exercises the locked Tauri CLI with a throwaway key, five synthetic packages and six update targets. The release job signs the final installers and macOS application archive using the exact app version. It verifies every signature against the configured public key before writing `updates.json`, checksums and the GitHub tag. Missing keys or mismatched artifacts block publication. This process is separate from Windows Authenticode and Apple notarization.
 
 Before publishing, exercise two successive signed builds on disposable machines. Verify that cancellation leaves the initial build and workspace intact, the signed upgrade reopens the workspace, and a mismatched package fails verification. Test Debian privilege cancellation and AppImage write permissions. Do not run an upgrade against a working profile during development.
 

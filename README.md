@@ -729,7 +729,7 @@ that its ID disappeared. Cleanup targets only the ID returned by creation.
 Develop on `Main`. Update the desktop manifest and lockfile, About version,
 Arch PKGBUILD and `docs/releases/vX.Y.Z.md`. Use the exact commit title
 `Release StackLab vX.Y.Z`. Once all three platform jobs pass, GitHub Actions
-checks the five desktop packages, verifies the macOS checksum, signs updater assets, generates latest.json and
+checks the five desktop packages, verifies the macOS checksum, signs updater assets, generates updates.json and
 SHA256SUMS, tags the commit and publishes the release. Other commits build
 test artifacts without publishing.
 
