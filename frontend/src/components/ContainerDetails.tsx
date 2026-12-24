@@ -1,22 +1,32 @@
-import type { ReactNode } from "react";
-import { removable } from "../domain/containers";
-import { ContainerTools } from "./ContainerTools";
-import { healthPort, type Action, type Container } from "../inventory";
+import { useEffect, useState, type ReactNode } from "react";
+import { example, fixtureService } from "../demo/requests";
+import { bytes, currentUsage, percent, seriesKey, type Series } from "../domain/monitoring";
+import { parseLog } from "../domain/logs";
 import { isRemote } from "../domain/runtimes";
+import { demo, desktop, engine, healthPort, localHttps, openLocalPort, runtimeClient, type Container } from "../inventory";
+import { commandError } from "../ipc/errors";
+import { ContainerFiles } from "./ContainerFiles";
 import { Icon } from "./Icon";
 import { Status } from "./Status";
+import { Sparkline, UsageChart } from "./UsageChart";
 
 type Props = {
   row: Container;
   busy: boolean;
-  focus: () => void;
+  series?: Map<string, Series>;
+  /** Opens the full log panel. */
+  logs: () => void;
+  terminal: () => void;
   metrics: () => void;
   test: (port: string) => void;
-  show: (action: Action | "resume") => void;
+  close: () => void;
   tell: (message: string) => void;
   fail: (message: string) => void;
   children?: ReactNode;
 };
+const tabs = ["Overview", "Logs", "Stats", "Terminal", "Files"] as const;
+const size = (value: number | null | undefined) => bytes(value).join(" ").trim();
+const rate = (value: number | null | undefined) => value == null ? "–" : size(value) + "/s";
 
 function Timestamp({ value }: {value: string}) {
   const date = new Date(value);
@@ -24,73 +34,117 @@ function Timestamp({ value }: {value: string}) {
     date.toLocaleString(undefined, {dateStyle:"medium", timeStyle:"short"})}</time>;
 }
 
-export function ContainerDetails({ row, busy, focus, metrics, test, show, tell, fail, children }: Props) {
+/** The newest lines, read once. The full panel follows the log live. */
+function RecentLogs({ row, count, open, busy }: { row: Container; count: number; open: () => void; busy: boolean }) {
+  const [lines, show] = useState<string[] | undefined>(demo ? fixtureService(row) ? example : [] : undefined);
+  const [error, fail] = useState("");
+  useEffect(() => {
+    if (!desktop) return;
+    let live = true;
+    runtimeClient(row.runtime?.engine ?? engine).recentLogs(row.id)
+      .then(next => { if (live) show(next); }, reason => { if (live) fail(commandError(reason).message); });
+    return () => { live = false; };
+  }, [row.id, row.started, row.state]);
+  return <section className="recent-logs"><h3>Recent logs<button className="link" disabled={busy} onClick={open}>Open logs</button></h3>
+    {error ? <p>{error}</p> : !lines ? <p role="status">{desktop ? "Loading logs…" : "Logs require the desktop app"}</p> : !lines.length ? <p>No recent logs</p> :
+      lines.slice(-count).reverse().map((line, i) => {
+        const { time, message, severity } = parseLog(line.replace(/ ?\[(?:stdout|stderr)\]$/, ""));
+        const failed = severity === "error" || / 5\d\d(?:\s|$)/.test(message);
+        return <div key={i} data-tone={failed ? "danger" : severity === "warn" || / 4\d\d(?:\s|$)/.test(message) ? "amber" : undefined}>
+          {time && <time>{time.slice(0, 8)}</time>}<span title={message}>{message}</span></div>;
+      })}
+  </section>;
+}
+
+export function ContainerDetails({ row, busy, series, logs, terminal, metrics, test, close, tell, fail, children }: Props) {
+  const [tab, open] = useState<typeof tabs[number]>("Overview");
+  const [routes, route] = useState<string[]>([]);
   const active = row.state === "running";
+  const remote = isRemote(row.runtime);
+  useEffect(() => {
+    if (!desktop || !active || remote) return;
+    let live = true;
+    // Local HTTPS is optional, so a missing route is not an error here.
+    localHttps(`container:${row.id}`).then(next => { if (live) route(next); }, () => {});
+    return () => { live = false; };
+  }, [row.id, active]);
   async function copy(value: string, label: string) {
     try { await navigator.clipboard.writeText(value); tell(label + " copied."); }
     catch { fail("Clipboard unavailable."); }
   }
   const started = row.started && !row.started.startsWith("0001");
+  const history = row.runtime ? series?.get(seriesKey(row.runtime, row.id)) : series && [...series.values()].find(({ id }) => id === row.id);
+  const now = history?.points.at(-1)?.time ?? 0;
+  const used = series && currentUsage(series, row, Date.now());
+  const web = active && !remote ? row.ports.filter(healthPort) : [];
   return <div className="container-details">
-    <div className="container-identity">
-      <span className="glyph" data-running={active}><Icon name="cube" size={22}/></span>
-      <div><h3 title={row.name}>{row.name}</h3><span><Status state={row.state}/>{row.health}</span></div>
+    <div className="inspector-top">
+      <div><span className="glyph" data-running={active}><Icon name="cube" size={16}/></span>
+        <div><h2 title={row.name}>{row.name}</h2><button className="plain" title={"Copy image name " + row.image} aria-label="Copy image name" onClick={() => copy(row.image, "Image name")}>{row.image}</button></div>
+        <Status state={row.state} failed={!active && !!(row.diagnosis || row.startup_issue)}/>
+        <button className="icon-btn" aria-label="Close container details" disabled={busy} onClick={close}><Icon name="close" size={16}/></button></div>
+      <div className="text-tabs" role="group" aria-label="Container details">{tabs.map(name => <button key={name} aria-pressed={tab === name}
+        disabled={busy && name === "Terminal"} onClick={() => name === "Terminal" ? terminal() : open(name)}>{name}</button>)}</div>
     </div>
-    {row.startup_issue && <div role="alert" className="banner banner-danger"><Icon name="info" size={16}/>{row.startup_issue}</div>}
-    {!row.startup_issue && row.diagnosis && <div role="alert" className="banner banner-danger diagnosis">
-      <Icon name="info" size={16}/>
-      <div><strong>{row.diagnosis.title}</strong>{row.diagnosis.detail}
-        <button className="link" disabled={busy} onClick={focus}>View logs</button></div>
-    </div>}
-    <div className="detail-tools">
-      <button className="btn" aria-label="View logs" disabled={busy} onClick={focus}>Logs</button>
-      <button className="btn" disabled={busy || !active} title={active ? "" : "Start the container to see metrics"} onClick={metrics}>Metrics</button>
-      <ContainerTools key={JSON.stringify([row.runtime?.server, row.runtime?.engine, row.id, row.state, row.started])}
-        row={row} busy={busy}/>
-    </div>
-    <div className="port-cards" role="group" aria-label="Published ports">
-      {row.ports.map((p,i) => {
-        const open = active && !isRemote(row.runtime) && healthPort(p);
-        return <div className="port-mapping" key={i}>
-          <button disabled={!open || busy} title={open ? "Test this port here" : undefined} aria-label={"Test port " + p.host} onClick={() => test(p.host)}>
-            <span><small>Host</small><b>{p.host}</b></span><i/><Icon name="arrow" size={16}/>
-            <span><small>Container</small><b>{p.target.replace("/tcp", "")}</b></span>
-          </button>
-          <div><small>Bound to {p.ip || "all interfaces"}{isRemote(row.runtime) && " on the remote host"}</small></div>
-        </div>;
-      })}
-      {!row.ports.length && <p>No published ports</p>}
-    </div>
-    <section><h3>Configuration</h3><dl>
-      <dt>Runtime</dt><dd>{row.runtime?.label ?? "Local Docker"}</dd>
-      {row.compose_project && <><dt>Project</dt><dd>{row.compose_project}</dd></>}
-      {row.compose_service && <><dt>Service</dt><dd>{row.compose_service}</dd></>}
-      <dt>Image</dt><dd><button aria-label="Copy image name" title="Copy image name" onClick={() => copy(row.image, "Image name")}>{row.image}<Icon name="copy" size={12}/></button></dd>
-      <dt>Container ID</dt><dd><button aria-label="Copy full ID" title={row.id} onClick={() => copy(row.id, "ID")}>{row.id.slice(0,12)}<Icon name="copy" size={12}/></button></dd>
-      <dt>Created</dt><dd><Timestamp value={row.created}/></dd>
-      <dt>Last start</dt><dd>{started ? <Timestamp value={row.started!}/> : "Not started"}</dd>
-    </dl></section>
-    <section><h3>Network and storage</h3><dl>
-      <dt>Networks</dt><dd>{row.networks.join(", ") || "None"}</dd>
-      <dt>Mounts</dt><dd>{row.mounts.join(", ") || "None"}</dd>
-    </dl></section>
-    <details><summary>Limits and restart policy<Icon name="chevron" size={14}/></summary><dl>
-      <dt>CPU limit</dt><dd>{row.limits?.cpu ? row.limits.cpu / 1000 + " cores" : "Unlimited"}</dd>
-      <dt>Memory limit</dt><dd>{row.limits?.memory ? row.limits.memory + " MiB" : "Unlimited"}</dd>
-      <dt>CPU affinity</dt><dd>{row.limits?.affinity??"All available"}</dd>
-      <dt>PID limit</dt><dd>{row.limits?.pids??"Engine default"}</dd>
-      <dt>RAM + swap</dt><dd>{row.limits?.swap ? row.limits.swap+" MiB":"Engine default"}</dd>
-      <dt>Restart policy</dt><dd>{row.limits?.restart ?? "no"}</dd>
-      {row.restarts != null && <><dt>Restarts</dt><dd>{row.restarts}</dd></>}
-    </dl></details>
-    {children}
-    <div className="detail-lifecycle">
-      {active ? <>
-        <button className="btn" disabled={busy} onClick={() => show("restart")}>Restart</button>
-        <button className="btn danger" disabled={busy} onClick={() => show("stop")}>Stop</button>
-      </> : row.state === "paused" ? <button className="btn primary" disabled={busy} onClick={() => show("resume")}>Resume</button> : <>
-        <button className="btn primary" disabled={busy || !["created","exited"].includes(row.state)} onClick={() => show("start")}>Start</button>
-        <button className="btn danger" disabled={busy || !removable(row)} onClick={() => show("remove")}>Remove</button>
+    <div className="inspector-scroll">
+    {tab === "Overview" ? <>
+      {row.startup_issue && <div role="alert" className="banner banner-danger"><Icon name="info" size={16}/>{row.startup_issue}</div>}
+      {!row.startup_issue && row.diagnosis && <div role="alert" className="banner banner-danger diagnosis">
+        <Icon name="info" size={16}/>
+        <div><strong>{row.diagnosis.title}</strong>{row.diagnosis.detail}
+          <button className="link" disabled={busy} onClick={logs}>View logs</button></div>
+      </div>}
+      <section className="open-at" aria-label="Published ports"><h3>Open at</h3>
+        {routes.map(url => <div key={url} data-route><code title={url}>{url.replace("https://", "")}</code>
+          <button className="icon-btn" aria-label={"Copy " + url} title="Copy address" onClick={() => copy(url, "Address")}><Icon name="copy" size={14}/></button></div>)}
+        {row.ports.map((port, i) => {
+          const address = (port.ip === "" || port.ip === "0.0.0.0" || port.ip === "::" ? "127.0.0.1" : port.ip.includes(":") ? "[" + port.ip + "]" : port.ip) + ":" + port.host;
+          return <div key={i}><code title={remote ? "On the remote host" : active ? address : "Opens when the container runs"}>{remote ? "Remote port " + port.host : address}</code>
+            <small>to {port.target}</small>
+            {web.length > 1 && web.includes(port) && <button className="icon-btn" disabled={busy} aria-label={"Test port " + port.host} title={"Test port " + port.host + " in API client"} onClick={() => test(port.host)}><Icon name="api" size={14}/></button>}
+            <button className="icon-btn" aria-label={"Copy " + address} title="Copy address" onClick={() => copy(address, "Address")}><Icon name="copy" size={14}/></button></div>;
+        })}
+        {!row.ports.length && <p>No published ports</p>}
+        {row.ports.length > 0 && <div className="open-actions">
+          <button className="btn small" disabled={busy || !web.length || !desktop} title={demo ? "Demo containers have no real address" : !web.length ? "Needs a running container with a published TCP port" : undefined}
+            onClick={() => openLocalPort(Number(web[0].host)).catch(reason => fail(commandError(reason).message))}>Open in browser</button>
+          <button className="btn small" disabled={busy || !web.length} onClick={() => test(web[0].host)}>Test in API client</button>
+        </div>}
+      </section>
+      {active && <section className="usage-now">
+        {([["CPU", "cpu", percent(used?.cpu)], ["Memory", "memory", size(used?.memory)]] as const).map(([name, measure, text]) => <div key={name}>
+          <h3>{name}</h3><b>{text}</b>{history && <Sparkline points={history.points} measure={measure} now={now}/>}</div>)}
+      </section>}
+      <section><dl>
+        <dt>Container ID</dt><dd title={row.id}>{row.id.slice(0,12)}<button className="icon-btn" aria-label="Copy full ID" title="Copy full ID" onClick={() => copy(row.id, "ID")}><Icon name="copy" size={14}/></button></dd>
+        <dt>Network</dt><dd>{row.networks.join(", ") || "None"}</dd>
+        <dt>Mounts</dt><dd>{row.mounts.join(", ") || "None"}</dd>
+        <dt>Restart</dt><dd>{row.limits?.restart ?? "no"}</dd>
+      </dl></section>
+      <RecentLogs row={row} count={4} open={logs} busy={busy}/>
+      <details><summary>More details<Icon name="chevron" size={14}/></summary><dl>
+        <dt>Runtime</dt><dd>{row.runtime?.label ?? "Local Docker"}</dd>
+        {row.compose_project && <><dt>Project</dt><dd>{row.compose_project}</dd></>}
+        {row.compose_service && <><dt>Service</dt><dd>{row.compose_service}</dd></>}
+        <dt>Health</dt><dd>{row.health}</dd>
+        <dt>Created</dt><dd><Timestamp value={row.created}/></dd>
+        <dt>Last start</dt><dd>{started ? <Timestamp value={row.started!}/> : "Not started"}</dd>
+        <dt>CPU limit</dt><dd>{row.limits?.cpu ? row.limits.cpu / 1000 + " cores" : "Unlimited"}</dd>
+        <dt>Memory limit</dt><dd>{row.limits?.memory ? row.limits.memory + " MiB" : "Unlimited"}</dd>
+        <dt>CPU affinity</dt><dd>{row.limits?.affinity ?? "All available"}</dd>
+        <dt>PID limit</dt><dd>{row.limits?.pids ?? "Engine default"}</dd>
+        <dt>RAM + swap</dt><dd>{row.limits?.swap ? row.limits.swap + " MiB" : "Engine default"}</dd>
+        {row.restarts != null && <><dt>Restarts</dt><dd>{row.restarts}</dd></>}
+      </dl></details>
+      {children}
+    </> : tab === "Logs" ? <RecentLogs row={row} count={100} open={logs} busy={busy}/> :
+      tab === "Files" ? <ContainerFiles key={JSON.stringify([row.runtime?.server, row.runtime?.engine, row.id, row.state, row.started])} row={row} busy={busy}/> :
+      !active || !history ? <p className="inspector-note">{active ? "Waiting for the first reading…" : "Start the container to see its usage."}</p> : <>
+        <UsageChart title="CPU" points={history.points} range={300000} now={now} format={percent} lines={[{ measure: "cpu", name: "CPU", tone: "mint" }]}/>
+        <UsageChart title="Memory" binary points={history.points} range={300000} now={now} format={size} lines={[{ measure: "memory", name: "Memory", tone: "mint" }]}/>
+        <UsageChart title="Network" binary points={history.points} range={300000} now={now} format={rate}
+          lines={[{ measure: "rx", name: "Received", tone: "mint" }, { measure: "tx", name: "Sent", tone: "blue" }]}/>
+        <p className="inspector-note"><button className="link" disabled={busy} onClick={metrics}>Open live metrics</button></p>
       </>}
     </div>
   </div>;

@@ -1,8 +1,7 @@
 import { ResponseComparison } from "./ResponseComparison";
-import { checkProblem, emptyChecks, evaluateChecks, type Checks } from "../domain/responseChecks";
 import { jsonSyntax } from "./JsonSyntax";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { findOffsets, statusText, statusTone, type Reply } from "../domain/requests";
+import { findOffsets, statusText, statusTone, type Reply, type Timing } from "../domain/requests";
 import { Facts } from "./ConfirmDialog";
 import { Icon } from "./Icon";
 
@@ -32,15 +31,16 @@ function remark(reply: Reply) {
     return reply.headers.some(([name,value]) => name.toLowerCase() === "content-type" && /\bjson\b/i.test(value)) ?
       ["Invalid JSON", "View the raw body to inspect the server response."] : undefined;
   }
-  if (reply.status < 400) return;
+  const failures = (data as {errors?:{message?:unknown}[]} | null)?.errors;
+  if (reply.status < 400) return Array.isArray(failures) && typeof failures[0]?.message === "string" && !Object.hasOwn(data as object,"status") ?
+    ["The response contains errors", failures[0].message.slice(0,160)] : undefined;
   const { detail, error, message } = (data && typeof data === "object" ? data : {}) as Record<string,unknown>;
   const text = [detail, message, error].find(v => typeof v === "string" && v) as string | undefined;
   return [text?.slice(0,160) ?? statusText(reply.status), "The server returned this HTTP response."];
 }
 
-export function HttpResponse({ baseline,pin,checks = emptyChecks, setChecks, prior, result, pending, error, waiting, changed, hint, importSchema }: {
+export function HttpResponse({ baseline,pin,prior, result, pending, error, waiting, changed, hint, importSchema }: {
   baseline?:Reply; pin:(value?:Reply)=>void;
-  checks?:Checks; setChecks?:(next:Checks)=>void;
   prior?:Reply; result?:Reply; pending:boolean; error:string;
   /** Host shown while the request is running. */
   waiting?:string;
@@ -48,8 +48,6 @@ export function HttpResponse({ baseline,pin,checks = emptyChecks, setChecks, pri
   changed?:boolean; hint?:string; importSchema?:(reply:Reply)=>void;
 }) {
   const [tab, select] = useState("Body");
-  const problem=checkProblem(checks);
-  const outcomes = useMemo(() => result && !changed ? evaluateChecks(result,checks) : [], [result,changed,checks]);
   const [pretty, format] = useState(true);
   const [copied, report] = useState("");
   const json = useMemo(() => {
@@ -82,16 +80,13 @@ export function HttpResponse({ baseline,pin,checks = emptyChecks, setChecks, pri
   const schema = useMemo(() => !!result && !result.binary && !result.truncated && /"openapi"\s*:\s*"3\./.test(result.body.slice(0,4000)), [result]);
   const failed = error ? failure(error) : undefined;
   const note = result && tab === "Body" ? remark(result) : undefined;
+  const status = failed ? <span className="api-status" role="status"><b data-tone={failed.tone}>{failed.label}</b></span> :
+    result && !pending && <span className="api-status" role="status" title={result.bytes.toLocaleString() + " B"}>
+      {changed ? <b>Previous, {statusText(result.status)}</b> : <b data-tone={statusTone(result.status)}>{statusText(result.status)}</b>}
+      <i>{result.ms} ms</i></span>;
+  const tools = tab === "Body" || tab === "Headers";
   return <section className="api-response">
-    <div className="api-bar">
-      <h2>Response</h2>
-      {prior && <PreviousResponse reply={prior}/>}
-      {failed ? <span className="api-status" role="status"><b data-tone={failed.tone}>{failed.label}</b></span> :
-      result && !pending && <span className="api-status" role="status">
-        {changed ? <b>Previous, {statusText(result.status)}</b> : <b data-tone={statusTone(result.status)}>{statusText(result.status)}</b>}
-        <i>{result.ms} ms</i><i>{result.bytes.toLocaleString()} B</i>
-      </span>}
-    </div>
+    {(!result || pending || failed) && <div className="api-bar"><h2>Response</h2>{status}</div>}
     {failed ? <div className="api-notes"><div className={"banner banner-" + failed.tone} role="alert"><Icon name="info" size={18}/>
         <div><strong>{failed.title}</strong>{failed.hint}</div></div></div> :
       pending ? <>
@@ -99,12 +94,12 @@ export function HttpResponse({ baseline,pin,checks = emptyChecks, setChecks, pri
         <p className="api-hint" role="status">{waiting ? "Waiting for " + waiting : "Sending request…"}</p></> :
       result ? <>
         <div className="text-tabs api-tabset">
-          {["Body","Headers","Checks","Compare"].map(t => <button key={t} aria-pressed={t === tab} onClick={() => { select(t); jump(0); }}>
-            {t}{t === "Headers" ? <small>{result.headers.length}</small> : t === "Checks" ? outcomes.length > 0 &&
-              <small data-tone={outcomes.every(o => o.passed) ? "mint" : "danger"}>{outcomes.filter(o => o.passed).length}/{outcomes.length}</small>
-              : t==="Body" && json && <small>JSON</small>}
+          {["Body","Headers","Timing","Compare"].map(t => <button key={t} aria-pressed={t === tab} onClick={() => { select(t); jump(0); }}>
+            {t}{t === "Headers" && <small>{result.headers.length}</small>}
           </button>)}
-          <div className="api-tools" hidden={tab === "Checks" || tab === "Compare"}>
+          {status}
+        </div>
+        <div className="api-tools" hidden={!tools}>
             {schema && importSchema && <button className="btn ghost small" onClick={() => importSchema(result)}>Import</button>}
             {tab === "Body" && json && <button className="btn ghost small" onClick={() => format(!pretty)}>{pretty ? "Raw" : "Pretty"}</button>}
             {!binary && text && <button className="icon-btn" aria-label="Find in response" title="Find in response"
@@ -112,26 +107,13 @@ export function HttpResponse({ baseline,pin,checks = emptyChecks, setChecks, pri
             {!binary && text && <button className="icon-btn" aria-label="Copy response" title={copied || "Copy response"} onClick={copy}>
               <Icon name={copied === "Copied" ? "check" : "copy"} size={16}/></button>}
             <span className="sr-only" role="status">{copied}</span>
-          </div>
         </div>
         {tab === "Compare" ? prior ?
           <ResponseComparison previous={baseline??prior} current={result} pinned={!!baseline}
-            toggle={()=>pin(baseline?undefined:prior)}/> :
+            toggle={()=>pin(baseline?undefined:prior)} full={<PreviousResponse reply={baseline??prior}/>}/> :
           <div className="response-diff"><p>Send again in this tab to compare responses.</p>
             <button className="btn small" onClick={()=>pin(baseline?undefined:result)}>{baseline?"Unpin":"Pin this response"}</button></div>
-        : tab === "Checks" ? <div className="response-checks">
-          <p>Checks run on each response in this tab. Leave unused fields blank. Save the request to keep checks. Expected values are stored in plain text.</p>
-          {(["status","milliseconds","header","pointer","expected"] as const).map((key,i) =>
-            <label className="field" key={key}>{["Expected status","Maximum time (ms)","Required header","JSON pointer","Expected JSON scalar"][i]}
-              <input autoComplete="off" maxLength={512} spellCheck={false} value={checks[key]}
-                placeholder={["200","500","Content-Type","/orders/0/status",'"ready"'][i]}
-                onChange={e => setChecks?.({...checks,[key]:e.target.value})}/>
-            </label>)}
-          {problem && <p role="alert" data-tone="danger">{problem}</p>}
-          <div role="status">{changed ? "Send the edited request to run checks." : outcomes.map(o =>
-            <p key={o.label} data-tone={o.passed ? "mint" : "danger"}>{o.passed ? "Pass" : "Fail"} · {o.label}</p>)}</div>
-          <button className="btn small" onClick={() => setChecks?.(emptyChecks)}>Clear checks</button>
-        </div> : <>
+        : tab === "Timing" ? <TimingBars timing={result.timing} total={result.ms}/> : <>
         {finding && !binary && <div className="api-find">
           <input autoFocus type="search" aria-label="Search response" placeholder="Find in response" maxLength={128}
             value={query} onChange={e => { search(e.target.value); jump(0); }}
@@ -151,6 +133,19 @@ export function HttpResponse({ baseline,pin,checks = emptyChecks, setChecks, pri
         </>}
       </> : <p className="api-hint">{hint ?? "Send a request to see the response"}</p>}
   </section>;
+}
+
+function TimingBars({ timing, total }: { timing?:Timing|null; total:number }) {
+  if (!timing) return <p className="api-hint">No timing details for this response. It took {total} ms.</p>;
+  const steps = ([["Find address",timing.lookup],["Connect",timing.connect],["Secure connection",timing.tls],["Wait for server",timing.wait],["Download",timing.download]] as const)
+    .filter((step):step is readonly [typeof step[0],number] => step[1] !== null);
+  const sum = steps.reduce((all,[,ms]) => all + ms,0) || 1;
+  let start = 0;
+  return <div className="api-timing">{steps.map(([name,ms]) => {
+    const left = start;
+    start += ms;
+    return <div key={name}><span>{name}</span><div aria-hidden="true"><i data-wait={name === "Wait for server"} style={{left:100*left/sum + "%",width:100*ms/sum + "%"}}/></div><b>{+ms.toFixed(1)} ms</b></div>;
+  })}<div><span>Total</span><div/><b>{+sum.toFixed(1)} ms</b></div></div>;
 }
 
 /** Keeps the last reply of this tab available beside the current one. */

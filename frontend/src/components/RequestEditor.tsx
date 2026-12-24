@@ -1,3 +1,7 @@
+import { capture } from "../domain/captures";
+import { readGraphql, writeGraphql, type GraphqlBody } from "../domain/graphql";
+import { CopyCode } from "./RequestCode";
+import { checkCount, outcomes, RequestChecks } from "./RequestChecks";
 import { useVariableSuggestions } from "./VariableSuggestions";
 import {renewSession,type Session as OAuthSession} from "../domain/oauthClient";
 import { emptyChecks } from "../domain/responseChecks";
@@ -6,7 +10,7 @@ import { simulateHttp, fixtureService } from "../demo/requests";
 import { variableIssues, destination, included, interpolate, resolveRequest, templateOf, type Saved, type Template } from "../domain/apiLibrary";
 import type { OperationDraft } from "../domain/openapi";
 import { activity, type Activity } from "../domain/overview";
-import { fillPath, methods, originOf, pathNames, pathShape, pathValue, statusText, type Auth, type HistoryEntry, type Method, type Pair, type Reply } from "../domain/requests";
+import { fillPath, methods, originOf, pathNames, pathShape, pathValue, statusText, type Auth, type Draft, type HistoryEntry, type Method, type Pair, type Reply } from "../domain/requests";
 import { publishedServices, reviewedService, targetKey, type Target } from "../domain/serviceLink";
 import { cancelRequest, demo, desktop, sendRequest, type Container } from "../inventory";
 import { commandError } from "../ipc/errors";
@@ -26,9 +30,11 @@ import { RequestLogs, type Evidence } from "./RequestLogs";
 import { Select } from "./Select";
 import { StoredAuth } from "./StoredAuth";
 
-const tabs = ["Params", "Headers", "Auth", "Body"] as const;
+const tabs = ["Params", "Headers", "Auth", "Body", "Checks", "Query", "Variables"] as const;
+type Tab = typeof tabs[number];
+const httpTabs: Tab[] = ["Params", "Headers", "Auth", "Body", "Checks"], graphqlTabs: Tab[] = ["Query", "Variables", "Headers", "Auth", "Checks"];
 /** Starting point for a tab that is not a saved request. `oauth` names an applied credential. */
-export type Seed = OperationDraft & {target?:Target; generation?:string; name?:string; oauth?:string; token?:OAuthSession};
+export type Seed = OperationDraft & {target?:Target; generation?:string; name?:string; oauth?:string; token?:OAuthSession; template?:Template; auth?:Auth|null};
 type Props = {
   refresh: () => Promise<unknown>;
   onResult?: (entry: Activity | null) => void;
@@ -38,7 +44,9 @@ type Props = {
   initialPort?: string;
 };
 
-export function RequestEditor({ refresh, seed, header, rows, selected, initialPort, onResult, active, stacked, record, update, store, saved, group, link, importSchema, releaseOAuth }: Props & {
+export function RequestEditor({ refresh, seed, header, rows, selected, initialPort, onResult, graphql, active, stacked, record, update, store, saved, group, link, importSchema, releaseOAuth }: Props & {
+  /** Edits the JSON body as a GraphQL query and its variables. */
+  graphql?:boolean;
   seed?:Seed; importSchema:(reply:Reply,service?:string)=>void; releaseOAuth:()=>void;
   store:ApiStore; saved?:Saved; group?:string; link:(id:string)=>void;
   active:boolean; stacked:boolean; record:(entry:HistoryEntry)=>void;
@@ -48,33 +56,40 @@ export function RequestEditor({ refresh, seed, header, rows, selected, initialPo
   const services = publishedServices(rows);
   const initial = services.find(s => s.id === selected &&
     (!initialPort || s.origin === originOf("http://127.0.0.1:" + initialPort)));
+  const start = saved ?? seed?.template;
   const [target,setTarget] = useState(saved ? saved.target : seed ? seed.target : initial?.target);
   const [generation,setGeneration] = useState(() => seed ? seed.generation :
     target && services.find(s => s.key === targetKey(target))?.generation);
   const [url, setUrl] = useState(() => saved?.url ?? seed?.url ?? (initial ? initial.origin + "/health" : ""));
-  const [method, choose] = useState<Method>(saved?.method ?? seed?.method ?? "GET");
-  const [tab, pick] = useState<typeof tabs[number]>(seed?.oauth ? "Auth" : "Params");
-  const [params, setParams] = useState<Pair[]>(saved?.params.length ? saved.params : [["", ""]]);
-  const [headers, setHeaders] = useState<Pair[]>(saved?.headers.length ? saved.headers : seed?.oauth ? [["Accept","application/json"]] : [["", ""]]);
-  const [disabledParams,disableParams] = useState<number[]>(saved?.disabledParams ?? []);
-  const [disabledHeaders,disableHeaders] = useState<number[]>(saved?.disabledHeaders ?? []);
+  const [method, choose] = useState<Method>(start?.method ?? seed?.method ?? "GET");
+  const [tab, pick] = useState<Tab>(seed?.oauth || seed?.auth ? "Auth" : graphql ? "Query" : "Params");
+  const [params, setParams] = useState<Pair[]>(start?.params?.length ? start.params : [["", ""]]);
+  const [headers, setHeaders] = useState<Pair[]>(start?.headers?.length ? start.headers : seed?.oauth ? [["Accept","application/json"]] : [["", ""]]);
+  const [disabledParams,disableParams] = useState<number[]>(start?.disabledParams ?? []);
+  const [disabledHeaders,disableHeaders] = useState<number[]>(start?.disabledHeaders ?? []);
   const [credential,setCredential] = useState("");
-  const [auth, setAuth] = useState<Auth | null>(() => seed?.oauth ? {kind:"bearer",name:"",secret:seed.token?.secret ?? "demo",origin:originOf(seed.url)} : null);
+  const [auth, setAuth] = useState<Auth | null>(() => seed?.oauth ? {kind:"bearer",name:"",secret:seed.token?.secret ?? "demo",origin:originOf(seed.url)} : seed?.auth ?? null);
   const token = useRef(seed?.token);
   const [reference,bind] = useState(seed?.oauth ?? "");
   const [cleared,markCleared] = useState(false);
   const [values,setValues] = useState<Record<string,string>>({});
   const [moving,askOrigin] = useState(false);
   const [sent,recordSent] = useState("");
-  const [format, setFormat] = useState<Template["format"]>(saved?.format ?? "none");
-  const [form,setForm] = useState<Pair[]>(saved?.form?.length ? saved.form : [["",""]]);
-  const [disabledForm,disableForm] = useState<number[]>(saved?.disabledForm ?? []);
-  const [body, write] = useState(saved?.body ?? "");
+  const [format, setFormat] = useState<Template["format"]>(start?.format ?? "none");
+  const [form,setForm] = useState<Pair[]>(start?.form?.length ? start.form : [["",""]]);
+  const [disabledForm,disableForm] = useState<number[]>(start?.disabledForm ?? []);
+  const [body, write] = useState(start?.body ?? "");
   const [identify,setIdentify] = useState(false);
   const [evidence,showLogs] = useState<Evidence>();
   const [baseline,pin] = useState<Reply>();
   const [prior, remember] = useState<Reply>();
-  const [checks,setChecks] = useState(saved?.checks ?? emptyChecks);
+  const [checks,setChecks] = useState(start?.checks ?? emptyChecks);
+  const [captures,setCaptures] = useState<Pair[]>(start?.captures ?? []);
+  const [kept,tellKept] = useState("");
+  const [query,setQuery] = useState(() => readGraphql(start?.body ?? "") ?? {query:"",variables:""});
+  const [coding,showCode] = useState<Draft>();
+  const latest = useRef(store);
+  latest.current = store;
   const [result, respond] = useState<Reply>();
   const [error, fail] = useState("");
   const [pending, wait] = useState(false);
@@ -108,8 +123,9 @@ export function RequestEditor({ refresh, seed, header, rows, selected, initialPo
   const missing = names.filter(name => !pathValue(values[name]));
   const address = fillPath(url,values);
   const fingerprint = JSON.stringify([method,address,params,headers,body,format,disabledParams,disabledHeaders,form,disabledForm,store.env?.id]);
-  const template = templateOf({checks,target,method,url,params,headers,format,body,disabledParams,disabledHeaders,form,disabledForm});
-  const initialTemplate = useRef(template);
+  const template = templateOf({checks,captures,target,method,url,params,headers,format,body,disabledParams,disabledHeaders,form,disabledForm});
+  // Pasted requests exist nowhere else, so they count as unsaved from the start.
+  const initialTemplate = useRef(seed?.template ? undefined : template);
   const dirty = JSON.stringify(template) !== JSON.stringify(saved ? templateOf(saved) : initialTemplate.current);
   const activeHeaders = included(headers,disabledHeaders);
   const needsReview = reviewHeaders && activeHeaders.length > 0 && !!origin;
@@ -152,12 +168,31 @@ export function RequestEditor({ refresh, seed, header, rows, selected, initialPo
     if (id && desktop) void cancelRequest(id).catch(() => {});
   }
   useEffect(() => () => stop(), []);
+  /** Keeps the chosen values of a response in the environment the request was sent with. */
+  async function keep(reply:Reply, environment?:string) {
+    if (!template.captures?.length) return;
+    const {lib,save} = latest.current;
+    const env = lib.environments.find(e => e.id === environment);
+    if (!env) return tellKept("Nothing saved. Choose an environment first.");
+    const {variables,saved,missing} = capture(env.variables,reply,template.captures);
+    const done = !saved.length || await save({...lib,environments:lib.environments.map(e => e.id === env.id ? {...e,variables} : e)});
+    tellKept(!done ? "The values could not be saved." : [saved.length ? "Saved " + saved.join(", ") + " to " + env.name + "." : "",
+      missing.length ? "Not in this response: " + missing.join(", ") + "." : ""].filter(Boolean).join(" "));
+  }
+  function editQuery(next:GraphqlBody) {
+    setQuery(next);
+    try { write(writeGraphql(next)); } catch { /* The note under the variables explains what to fix. */ }
+  }
+  let queryProblem = "";
+  if (graphql) try { writeGraphql(query); } catch (e) { queryProblem = (e as Error).message; }
   async function send() {
-    if (current.current || stale || needsReview || missing.length) return;
+    if (current.current || stale || needsReview || missing.length || queryProblem) return;
     const id = crypto.randomUUID();
     current.current = id;
     fail("");
     showLogs(undefined);
+    tellKept("");
+    const environment = store.env?.id;
     if (result) remember(result);
     respond(undefined);
     wait(true);
@@ -193,6 +228,7 @@ export function RequestEditor({ refresh, seed, header, rows, selected, initialPo
       }
       respond(reply);
       recordSent(fingerprint);
+      if (reply.status < 400) void keep(reply,environment);
       if (workspace) onResult?.(activity(workspace.id, header.server, method, reply));
       record({method,origin:originOf(reply.url),status:reply.status,ms:reply.ms,
         start:reply.start ?? Date.now()-reply.ms,container:target?.container,
@@ -216,10 +252,18 @@ export function RequestEditor({ refresh, seed, header, rows, selected, initialPo
   }
   const host = origin ? new URL(origin).host : "";
   useEffect(() => { update(method, host, dirty, pending); }, [method, host, dirty, pending]);
-  const counts = {Params:included(params,disabledParams).length, Headers:activeHeaders.length, Auth:0, Body:0};
+  const counts: Partial<Record<Tab,number>> = {Checks:checkCount(checks),Params:included(params,disabledParams).length, Headers:activeHeaders.length};
   const suggestions = useVariableSuggestions(store.env);
   const issues = variableIssues(template,auth,store.env);
-  const ready = !issues.length && !!url && !stale && !needsReview && !missing.length;
+  const ready = !issues.length && !!url && !stale && !needsReview && !missing.length && !queryProblem;
+  const fresh = result && !pending && !error && sent === fingerprint ? result : undefined;
+  const checked = fresh ? outcomes(fresh,checks) : [];
+  const passed = checked.filter(item => item.passed).length;
+  function copyCode() {
+    fail("");
+    try { showCode(resolveRequest({id:"code",auth:null,...template,url:address},store.env)); }
+    catch (e) { fail(commandError(e).message); }
+  }
   const fixture = demo && rows.some(row => fixtureService(row) && row.state === "running");
   const several = services.filter(s => s.name === service?.name).length > 1;
   function clearAuth() {
@@ -255,13 +299,14 @@ export function RequestEditor({ refresh, seed, header, rows, selected, initialPo
           onChange={e => { choose(e.target.value as Method); if (e.target.value === "HEAD") setFormat("none"); }}>
           {methods.map(m => <option key={m}>{m}</option>)}
         </Select>
-        <div data-painted={!!origin && !url.includes("{{")}>
+        <div data-painted={!!url}>
           <input value={url} disabled={pending} placeholder="Enter an HTTP or HTTPS URL"
             aria-label="Request URL" autoComplete="off" spellCheck={false} onChange={e => edit(e.target.value)}
             onKeyDown={e => { if (!e.repeat && !e.nativeEvent.isComposing && e.key === "Enter" && !e.ctrlKey && !e.metaKey && ready) void send(); }} />
-          {origin && !url.includes("{{") && <PaintedUrl url={address}/>}
+          {!!url && <PaintedUrl url={address}/>}
         </div>
       </div>
+      <button className="btn api-code" disabled={!url || !!issues.length || missing.length > 0 || !!queryProblem} onClick={copyCode}>Copy as code</button>
       <button className="btn" aria-label="Save request" title="Save request (Ctrl / ⌘ + S)"
         disabled={pending || !store.ready || store.busy || (!!saved && !dirty)} onClick={() => saveRequest()}>Save</button>
       {saved && dirty && <button className="icon-btn api-copy" aria-label="Save as new request" title="Save as new request (Ctrl / ⌘ + Shift + S)"
@@ -272,28 +317,23 @@ export function RequestEditor({ refresh, seed, header, rows, selected, initialPo
         <button className="btn primary" title="Send request (Ctrl / ⌘ + Enter)" disabled={!ready} onClick={() => void send()}>Send</button>}
     </div>
     {issues.length > 0 && <div className="banner banner-danger variable-errors" role="status">{issues.join(" · ")}</div>}
-    {url.includes("{{") && !issues.length && <div className="api-destination">Destination <code>{origin || "Check the active environment and URL"}</code></div>}
     {stale && <PageBanner title="Linked service changed" action={<button className="btn small" disabled={pending} onClick={() => void refresh()}>Refresh services</button>}>
       {target.container.slice(0,12)} on port {target.port.host} no longer matches. Select a service again. This clears Auth and headers.</PageBanner>}
     {needsReview && <PageBanner title="Review headers" action={<><button className="btn small" onClick={() => pick("Headers")}>View headers</button>
       <button className="btn small" onClick={() => review(false)}>Allow headers</button></>}>The active environment now sends them to {origin}.</PageBanner>}
     <ApiPanes stacked={stacked} request={
       <section className="api-request">
-        <div className="api-bar">
-          <h2>Request</h2>
+        <div className="text-tabs api-tabset">
+          {(graphql ? graphqlTabs : httpTabs).map(t => <button key={t} aria-pressed={tab === t} onClick={() => pick(t)}>{t}
+            {!!counts[t] && <small>{counts[t]}</small>}
+          </button>)}
           <div className="api-service"><Icon name="server" size={14}/>
           <Select aria-label="Service association" value={stale ? "stale" : service?.key ?? ""} disabled={pending}
             onChange={e => associate(e.target.value)}>
             {stale && <option disabled value="stale">Select a service again</option>}
             <option value="">{origin && !services.some(s => s.origin === origin) ? host : "No container"}</option>
             {services.map(s => <option key={s.key} value={s.key}>{s.name + (several && s.name === service?.name ? ", " + s.target.port.host : "")}</option>)}
-          </Select>
-          {service && <code><b>{service.target.port.host}</b><Icon name="arrow" size={12}/>{service.target.port.target.split("/")[0]}</code>}</div>
-        </div>
-        <div className="text-tabs api-tabset">
-          {tabs.map(t => <button key={t} aria-pressed={tab === t} onClick={() => pick(t)}>{t}
-            {counts[t] > 0 && <small>{counts[t]}</small>}
-          </button>)}
+          </Select></div>
         </div>
         <fieldset disabled={pending} className="api-content">
           {tab === "Params" && <>
@@ -331,6 +371,12 @@ export function RequestEditor({ refresh, seed, header, rows, selected, initialPo
               link={target && generation ? {...target,generation} : undefined} stale={stale}
               selected={credential} choose={id=>{setAuth(null);setCredential(id);markCleared(false);}}/>}
           </AuthPanel>}
+          {tab === "Query" && <textarea aria-label="GraphQL query" spellCheck={false} autoComplete="off" className="mono" value={query.query}
+            placeholder={"query Order($id: ID!) {\n  order(id: $id) {\n    status\n  }\n}"} onChange={e => editQuery({...query,query:e.target.value})}/>}
+          {tab === "Variables" && <div className="body-panel"><JsonEditor value={query.variables} change={variables => editQuery({...query,variables})}/>
+            {queryProblem && <p className="api-note" role="alert" data-tone="amber">{queryProblem}</p>}</div>}
+          {tab === "Checks" && <RequestChecks checks={checks} setChecks={setChecks} captures={captures} setCaptures={setCaptures}
+            result={fresh} environment={store.env?.name} saved={kept}/>}
           {tab === "Body" && <div className="body-panel">
             <div role="group" aria-label="Body format" className="segmented">
               {(["none","json","raw","form"] as const).map(mode =>
@@ -351,18 +397,22 @@ export function RequestEditor({ refresh, seed, header, rows, selected, initialPo
         </fieldset>
       </section>
     } response={
-      <RequestLogs evidence={result && !pending && !error ? evidence : undefined}><HttpResponse baseline={baseline} pin={pin} checks={checks} setChecks={setChecks} prior={prior} result={result} pending={pending} error={error} waiting={host}
+      <RequestLogs evidence={result && !pending && !error ? evidence : undefined} tracing={identify} trace={() => setIdentify(true)}><HttpResponse baseline={baseline} pin={pin} prior={prior} result={result} pending={pending} error={error} waiting={host}
         changed={!!result && sent !== fingerprint} hint={reference ? "Send the request to test the applied credential" : undefined}
         importSchema={reply => importSchema(reply,service?.name)}/></RequestLogs>
     }/>
+    <footer>
+      {checked.length > 0 ? <span data-tone={passed === checked.length ? "mint" : "danger"} role="status"><Icon name={passed === checked.length ? "check" : "close"} size={14}/>{passed} of {checked.length} checks passed</span> :
+        <span>5 s connect, 30 s total, no redirects</span>}
+      <span>{!url ? "" : !origin ? issues.length ? "" : "Check the URL and the active environment" : (fresh ? "Sent to " : "Sends to ") + host}</span></footer>
+    {coding && <CopyCode draft={{...coding,auth}} withheld={!!credential} close={() => showCode(undefined)}/>}
     {moving && <OriginDialog origin={origin} services={services.map(s => s.origin)} close={() => askOrigin(false)} change={changeOrigin}/>}
   </div>;
 }
 
-/** The address with its port highlighted and path values filled in. Shown until the field is focused. */
+/** The address with its variables highlighted and path values filled in. Shown until the field is focused. */
 function PaintedUrl({ url }: { url:string }) {
-  const [, start = "", port = "", rest = url] = /^(https?:\/\/[^/?#:]+:)(\d+)(.*)$/.exec(url) ?? [];
-  return <code aria-hidden="true">{start}<b>{port}</b>{rest}</code>;
+  return <code aria-hidden="true">{url.split(/(\{\{[^{}]*\}\})/).map((text,i) => i % 2 ? <b key={i}>{text}</b> : text)}</code>;
 }
 
 function OriginDialog({ origin, services, close, change }: { origin:string; services:string[]; close:()=>void; change:(origin:string)=>void }) {

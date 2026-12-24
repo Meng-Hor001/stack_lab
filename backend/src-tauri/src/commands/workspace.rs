@@ -126,6 +126,30 @@ fn log_export(
     }
 }
 
+fn compose_export(json: &serde_json::Value) -> crate::domain::Result<String> {
+    json["document"]
+        .as_str()
+        .filter(|text| text.starts_with("services:\n") && text.len() <= 65536)
+        .map(str::to_owned)
+        .ok_or("Expected a Compose file up to 64 KiB.".into())
+}
+
+#[test]
+fn compose_export_accepts_only_services() {
+    let good = "services:\n  \"api\":\n    image: \"api:1\"\n";
+    assert_eq!(
+        compose_export(&serde_json::json!({"document":good})).unwrap(),
+        good
+    );
+    for bad in [
+        serde_json::json!({}),
+        serde_json::json!({"document":"#!/bin/sh"}),
+        serde_json::json!({"document":1}),
+    ] {
+        assert!(compose_export(&bad).is_err());
+    }
+}
+
 #[test]
 fn log_exports_match_preview() {
     let mut data = serde_json::json!({"type":"txt","lines":["first","second"]});
@@ -172,11 +196,15 @@ pub async fn export_collection(app: tauri::AppHandle, document: String) -> Reply
         };
         let (filename, document) = if json["format"] == "stacklab-logs-v1" {
             log_export(&json, &document)?
+        } else if json["format"] == "stacklab-compose-v1" {
+            ("compose.yaml", compose_export(&json)?)
         } else {
             (filename, document)
         };
         let (label, ext) = if filename.ends_with(".txt") {
             ("Text", "txt")
+        } else if filename.ends_with(".yaml") {
+            ("Compose file", "yaml")
         } else {
             ("JSON", "json")
         };

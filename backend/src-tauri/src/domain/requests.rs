@@ -51,6 +51,61 @@ pub struct Request {
     pub approval: Option<String>,
     pub sensitive: Vec<String>,
 }
+/// How long each part of a request took, in milliseconds.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct Timing {
+    pub lookup: f64,
+    pub connect: f64,
+    /// None without TLS.
+    pub tls: Option<f64>,
+    /// From sending the request to the first byte of the response.
+    pub wait: f64,
+    pub download: f64,
+}
+impl Timing {
+    /// Reads curl's cumulative seconds: lookup, connect, TLS, first byte and total.
+    pub fn read(text: &str) -> Option<Self> {
+        let times = text
+            .split_whitespace()
+            .map(|part| {
+                part.parse::<f64>()
+                    .ok()
+                    .filter(|n| n.is_finite() && *n >= 0.0)
+            })
+            .collect::<Option<Vec<_>>>()?;
+        let [lookup, connect, tls, first, total] = times[..] else {
+            return None;
+        };
+        let ms = |from: f64, to: f64| ((to - from).max(0.0) * 100_000.0).round() / 100.0;
+        Some(Self {
+            lookup: ms(0.0, lookup),
+            connect: ms(lookup, connect),
+            tls: (tls > 0.0).then(|| ms(connect, tls)),
+            wait: ms(connect.max(tls), first),
+            download: ms(first, total),
+        })
+    }
+}
+
+#[test]
+fn timing_splits_cumulative_seconds() {
+    let secure = Timing::read("0.010 0.015 0.040 0.100 0.101\n").unwrap();
+    assert_eq!(
+        secure,
+        Timing {
+            lookup: 10.0,
+            connect: 5.0,
+            tls: Some(25.0),
+            wait: 60.0,
+            download: 1.0
+        }
+    );
+    assert_eq!(Timing::read("0 0.001 0 0.003 0.003").unwrap().tls, None);
+    for text in ["", "1 2 3", "a b c d e", "0 0 0 0 inf"] {
+        assert_eq!(Timing::read(text), None);
+    }
+}
+
 #[derive(Serialize)]
 pub struct Response {
     pub start: u64,
@@ -63,6 +118,7 @@ pub struct Response {
     pub bytes: usize,
     pub truncated: bool,
     pub binary: bool,
+    pub timing: Option<Timing>,
 }
 
 fn valid_header(name: &str, value: &str) -> bool {

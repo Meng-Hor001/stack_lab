@@ -1,4 +1,9 @@
 import { CollectionRunner } from "./CollectionRunner";
+import { Popup } from "./Popup";
+import { WorkspacePicker } from "./WorkspacePicker";
+import { countRequests } from "../state/useApiLibrary";
+import { useWorkspaces } from "../state/Workspaces";
+import type { publishedServices } from "../domain/serviceLink";
 import type { Container } from "../inventory";
 import { readBruno, writeBruno } from "../domain/bruno";
 import { useMemo, useEffect, useRef, useState } from "react";
@@ -12,10 +17,11 @@ import { statusText, statusTone, type HistoryEntry } from "../domain/requests";
 import type { Notice } from "./Toast";
 import type { ApiStore, LibraryAction } from "../state/useApiLibrary";
 
-type Props = {rows:Container[]; store:ApiStore; open:(request?:Saved,group?:string)=>void; selected?:string; methods:Map<string,Template["method"]>;
+type Service = ReturnType<typeof publishedServices>[number];
+type Props = {services?:Service[]; found?:Map<string,number|null>; explore?:(service:Service)=>void; rows:Container[]; store:ApiStore; open:(request?:Saved)=>void; selected?:string; methods:Map<string,Template["method"]>;
   history:HistoryEntry[]; showHistory:()=>void; added?:string};
-export function ApiLibrary({rows,store,open,selected,methods,history,showHistory,added}:Props) {
-  const {lib,edit,ready,env} = store;
+export function ApiLibrary({rows,store,open,selected,methods,history,showHistory,added,services=[],found,explore}:Props) {
+  const {lib,edit,ready} = store;
   const [run,setRun] = useState("");
   const [filter,search] = useState("");
   const storageKey = "stacklab.api.collapsed." + store.workspace;
@@ -76,7 +82,7 @@ export function ApiLibrary({rows,store,open,selected,methods,history,showHistory
     const request = source ? duplicateRequest(lib,source) : newCollectionRequest(lib,g.id);
     if (!await store.save({...lib,requests:[...lib.requests,request]})) return;
     reveal(g);
-    open(request,g.id);
+    open(request);
     rename(request.id);
   }
   async function finishRename(request:Saved, value:string) {
@@ -113,22 +119,22 @@ export function ApiLibrary({rows,store,open,selected,methods,history,showHistory
         <button className="plain" id={"group-"+g.id} aria-expanded={expanded} title={g.description || g.name}
           onClick={() => collapse(expanded ? [...collapsed,g.id] : collapsed.filter(id => id !== g.id))}>
           <Icon name="chevron" size={12} className={expanded ? "rotate-90" : ""}/>
-          <Icon name={g.parent ? "folder" : "stacks"} size={16} className={g.parent ? "library-folder" : "library-collection"}/>
+          {g.parent && <Icon name="folder" size={14} className="library-folder"/>}
           <span>{g.name}</span>
         </button>
-        {!g.parent && <button className="plain run-collection" title="Run collection" aria-label={"Run "+g.name} disabled={store.busy}
-          onClick={()=>setRun(g.id)}>▶</button>}
         {!g.parent && <button className="plain" title="New folder" aria-label={"New folder in "+g.name}
           onClick={() => edit({kind:"folder",parent:g.id})}><Icon name="folderPlus" size={14}/></button>}
         <button className="plain" title="New request" aria-label={"New request in "+g.name} disabled={store.busy} onClick={() => void createRequest(g)}><Icon name="plus" size={14}/></button>
         <button className="plain" title={g.parent ? "Edit folder" : "Edit or export collection"} aria-label={"Manage "+g.name}
           onClick={() => edit({kind:g.parent ? "folder" : "collection",item:g,parent:g.parent})}><Icon name="more" size={14}/></button>
+        {!g.parent && <button className="plain run-collection" title="Run collection" aria-label={"Run "+g.name} disabled={store.busy}
+          onClick={()=>setRun(g.id)}>Run</button>}
       </div>
       {expanded && <div className="library-children">
         {folders.map(f => group(f,show))}
         {requests.map(r => {
           const method = methods.get(r.id) ?? r.method;
-          const verb = <b data-method={method}>{method}</b>;
+          const verb = <b data-method={method}>{({DELETE:"DEL",OPTIONS:"OPT"} as Record<string,string>)[method] ?? method}</b>;
           return <div key={r.id} className="library-row library-request" onContextMenu={e => { if (renaming !== r.id) actions(e,g,r); }} data-selected={selected === r.id}>
             {renaming === r.id ? <div className="library-rename">
               {verb}
@@ -151,7 +157,7 @@ export function ApiLibrary({rows,store,open,selected,methods,history,showHistory
                 }}
                 onDragEnd={resetDrag}
                 aria-current={selected === r.id ? "true" : undefined}
-                onClick={() => open(r,r.group)} onDoubleClick={() => rename(r.id)}
+                onClick={() => open(r)} onDoubleClick={() => rename(r.id)}
                 onKeyDown={e => { if (e.key === "F2") { e.preventDefault(); rename(r.id); } }}>
                 {verb}<span>{r.name}</span>
               </button>
@@ -186,7 +192,7 @@ export function ApiLibrary({rows,store,open,selected,methods,history,showHistory
           run();
         }}>{label}</button>;
         return r ? <>
-          {action("Open request",() => open(r,g.id))}
+          {action("Open request",() => open(r))}
           {action("Rename",() => rename(r.id))}
           {action("Duplicate request",() => void createRequest(g,r))}
           {action("Move or delete…",() => edit({kind:"request",item:r,template:r,group:g.id}))}
@@ -200,49 +206,73 @@ export function ApiLibrary({rows,store,open,selected,methods,history,showHistory
         </>;
       })()}
     </dialog>
+    <WorkspacePicker trigger={show => <>
+    <Projects count={lib.requests.length} manage={show}/>
     <div className="library-heading"><h2>Collections</h2>
-      <button className="icon-btn quiet" title="Import collection" aria-label="Import collection" disabled={!ready} onClick={() => edit({kind:"import"})}><Icon name="importFile" size={16}/></button>
-      <button className="icon-btn" title="New collection" aria-label="New collection" disabled={!ready} onClick={() => edit({kind:"collection"})}><Icon name="plus" size={16}/></button>
-    </div>
+      <Popup label="Add to collections" className="icon-btn" disabled={!ready} trigger={<Icon name="plus" size={16}/>}>
+        <button onClick={() => open()}><Icon name="api" size={16}/><span><b>New request</b></span></button>
+        <button onClick={() => edit({kind:"collection"})}><Icon name="stacks" size={16}/><span><b>New collection</b><small>A folder for related requests</small></span></button>
+        <hr/>
+        <button onClick={() => show("create")}><Icon name="folder" size={16}/><span><b>New API project</b><small>Keeps another project's requests, environments and history separate</small></span></button>
+      </Popup>
+    </div></>}/>
     {run && <CollectionRunner store={store} rows={rows} root={run} close={()=>setRun("")}/>}
     <div className="library-tree">
       <TemplateReview store={store}/>
-      {lib.groups.length > 0 && <label className="search-field"><Icon name="search" size={16}/>
+      {lib.requests.length > 8 && <label className="search-field"><Icon name="search" size={16}/>
         <input type="search" aria-label="Filter requests" placeholder="Filter requests" value={filter} onChange={e => search(e.target.value)}/></label>}
       {roots}
       {!roots.length && <button className="link library-create" disabled={!ready} onClick={() => edit({kind:"collection"})}><Icon name="plus" size={14}/>Create collection</button>}
       {roots.length > 0 && !roots.some(Boolean) && <small className="library-none">No matches</small>}
     </div>
-    <div className="library-heading"><h2>Environments</h2>
-      <button className="icon-btn quiet" title="Import Postman environment" aria-label="Import Postman environment"
-        disabled={!ready} onClick={() => edit({kind:"environment",importFile:true})}><Icon name="importFile" size={16}/></button>
-      {env && <button className="icon-btn quiet" aria-label="Edit environment" title="Edit environment and variables"
-        onClick={() => edit({kind:"environment",item:env})}><Icon name="edit" size={16}/></button>}
-      <button className="icon-btn" title="New environment" aria-label="New environment" disabled={!ready} onClick={() => edit({kind:"environment"})}><Icon name="plus" size={16}/></button>
-    </div>
-    <div className="library-env"><Icon name="variable" size={14}/><EnvironmentPicker store={store}/></div>
+    {services.length > 0 && <><div className="library-heading"><h2>Found in containers</h2></div>
+      <div className="library-found">{services.map(service => {
+        const routes = found?.get(service.key);
+        const note = routes == null ? routes === null ? "No schema" : service.origin.replace(/^https?:\/\//,"") : routes + (routes === 1 ? " route" : " routes");
+        return <div key={service.key}><Icon name="cube" size={16}/><span><b title={service.name}>{service.name}</b><small>{note}</small></span>
+          <button className="icon-btn" aria-label={"Add requests from " + service.name} title={routes === null ? "New request to this container" : "Look for API routes"} disabled={!ready} onClick={() => explore?.(service)}><Icon name="plus" size={16}/></button></div>;
+      })}</div></>}
     <div className="library-heading"><h2>History</h2>
       <button className="icon-btn quiet" aria-label="Open request history" title="Request history" onClick={showHistory}><Icon name="history" size={16}/></button></div>
     <div className="library-history">
       {history.slice(0,20).map((entry,i) => <div key={entry.start + "-" + i} title={entry.origin}>
-        <code>{entry.method} {entry.path ?? entry.origin.replace(/^https?:\/\//,"")}</code>
-        <b data-tone={statusTone(entry.status)}>{statusText(entry.status)}</b>
-        <time title={new Date(entry.start).toLocaleString()}>{new Date(entry.start).toTimeString().slice(0,8)}</time></div>)}
+        <b>{entry.method}</b><code>{entry.path ?? entry.origin.replace(/^https?:\/\//,"")}</code>
+        <strong data-tone={statusTone(entry.status)} title={statusText(entry.status) + ", " + new Date(entry.start).toLocaleString()}>{entry.status}</strong></div>)}
       {!history.length && <small className="library-none">No requests yet</small>}
     </div>
   </aside>;
 }
 
+/** Switches between API projects. Hidden until there is more than one. */
+function Projects({count,manage}:{count:number;manage:(mode:"manage"|"create")=>void}) {
+  const {data,current,run,pending} = useWorkspaces();
+  const [counts,tally] = useState(new Map<string,number|undefined>());
+  if (!data || data.items.length < 2) return null;
+  const amount = (n?:number) => n === undefined ? "" : n + (n === 1 ? " request" : " requests");
+  return <Popup label="API projects" className="library-project" disabled={pending} trigger={<><Icon name="folder" size={16}/><span>{current?.name}</span><Icon name="chevronDown" size={14}/></>}
+    opened={() => { for (const {id} of data.items) if (id !== current?.id) void countRequests(id).then(n => tally(old => new Map(old).set(id,n))); }}>
+    <h3>API projects</h3>
+    {data.items.map(({id,name}) => <button key={id} aria-current={id === current?.id} onClick={() => { if (id !== current?.id) void run({kind:"select",id}); }}>
+      <Icon name="folder" size={16}/><span><b>{name}</b><small>{amount(id === current?.id ? count : counts.get(id))}</small></span>{id === current?.id && <Icon name="check" size={16}/>}</button>)}
+    <hr/>
+    <button onClick={() => manage("create")}><Icon name="plus" size={16}/><span><b>New API project</b></span></button>
+    <button onClick={() => manage("manage")}><Icon name="settings" size={16}/><span><b>Rename or delete</b></span></button>
+    <p>Your containers stay the same when you switch.</p>
+  </Popup>;
+}
+
 export function EnvironmentPicker({store}:{store:ApiStore}) {
-  const {lib,save,edit,ready,busy} = store;
+  const {lib,save,edit,ready,busy,env} = store;
   return <Select aria-label="Active environment" className="api-env-picker" disabled={!ready || busy}
     value={lib.active} onChange={e => {
       const id = e.target.value;
       if (id === "+") edit({kind:"environment"});
+      else if (id === "edit") edit({kind:"environment",item:env});
       else void save({...lib,active:id});
     }}>
     <option value="">No environment</option>
     {lib.environments.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}
+    {env && <option value="edit">Edit {env.name}</option>}
     <option value="+">New environment</option>
   </Select>;
 }

@@ -23,6 +23,8 @@ export function demoInventory() {
     started: "2026-12-16T10:41:00Z",
     created: "2026-12-16T10:40:00Z",
     health: "No health check",
+    ...(i === 3 ? { diagnosis: { short: "Mounted folder is empty", title: "A mounted folder is empty",
+      detail: "The app expects files in its mounted folder. Add them, then start the container again." } } : {}),
     networks: ["stacklab-qa"],
     mounts: [],
     ...(i > 0 && i < 5 ? { compose_project: "orders", compose_service: ["", "db", "cache", "worker", "gateway"][i] } : {}),
@@ -80,7 +82,7 @@ export function demoInventory() {
         : rows.map((r) =>
             r.id === id
               ? {
-                  ...r, state: action === "stop" ? "exited" : "running",
+                  ...r, diagnosis: null, state: action === "stop" ? "exited" : "running",
                   started: action === "stop" ? r.started :
                     new Date(Math.max(Date.now(), (Date.parse(r.started ?? "") || 0) + 1)).toISOString(),
                 }

@@ -24,6 +24,7 @@ done
 test -s downloads/StackLab-dependencies/stacklab.cdx.json
 cp downloads/StackLab-dependencies/stacklab.cdx.json "$out/StackLab-$version.cdx.json"
 cp downloads/StackLab-mac-universal/StackLab-mac-universal.app.tar.gz "$out/StackLab-$version-mac-universal.app.tar.gz"
+cp packaging/install.sh packaging/install.ps1 "$out/"
 python3 scripts/sign-updates.py "$out" "$version" "$notes"
 unset TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD
 (cd "$out" && sha256sum -- * > SHA256SUMS && sha256sum -c SHA256SUMS)
@@ -41,4 +42,4 @@ tag="v$version"
 git push origin "HEAD:refs/tags/$tag"
 flags=()
 if [[ $version == 0.9.* ]]; then flags+=(--prerelease --latest=false); fi
-gh release create "$tag" "${flags[@]}" --verify-tag --title "StackLab $tag" --notes-file "$notes" "${assets[@]}"
+gh release create "$tag" "${flags[@]:---latest}" --verify-tag --title "StackLab $tag" --notes-file "$notes" "${assets[@]}"

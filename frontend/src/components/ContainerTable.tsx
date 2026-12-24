@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { rowKey } from "../domain/runtimes";
-import { label, type Action, type Container } from "../inventory";
-import { batchTargets, removable } from "../domain/containers";
+import { label, type Container } from "../inventory";
+import { batchTargets } from "../domain/containers";
+import { bytes, memoryPercent, percent, sumUsage, type Usage } from "../domain/monitoring";
 import { Icon } from "./Icon";
 import { Status } from "./Status";
 
-type RowAction = Action | "resume";
+type RowAction = "start" | "stop" | "resume";
 
 type Props = {
   visible: Container[];
@@ -16,11 +17,15 @@ type Props = {
   checked?: Set<string>;
   check?: (keys: string[], enabled: boolean) => void;
   select: (id: string) => void;
+  /** Latest CPU and memory of a running container, when it could be read. */
+  usage?: (row: Container) => Usage | undefined;
   action?: (id: string, verb: RowAction) => void;
-  workspace?: { pins: Set<string>; pending: boolean; toggle: (id: string) => void } | null;
+  /** Opens the menu with every other action, anchored to the button. */
+  more?: (id: string, button: HTMLButtonElement) => void;
+  menu?: string;
 };
 
-const icons = { resume: "start", start: "start", stop: "stop", restart: "refresh", remove: "trash" } as const;
+const size = (memory: number | null | undefined) => bytes(memory).join(" ").trim();
 
 function groupRows(rows: Container[]) {
   const groups = new Map<string, Container[]>();
@@ -35,18 +40,16 @@ function groupRows(rows: Container[]) {
   return Array.from(groups);
 }
 
-export function ContainerTable({ visible, row, busy, select, action, checked, check, batch, reload, workspace }: Props) {
-  const [blocked, explain] = useState("");
+export function ContainerTable({ visible, row, busy, select, action, checked, check, batch, reload, usage, more, menu }: Props) {
   const selectedRow = useRef<HTMLDivElement>(null);
   const selectedKey = row && rowKey(row);
   useEffect(() => {
     selectedRow.current?.scrollIntoView({block:"nearest"});
   }, [selectedKey]);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
-  type SortField = "name" | "state" | "image";
+  type SortField = "name" | "state";
   const [sort, setSort] = useState<{field: SortField; direction: "asc" | "desc"}>();
-  const value = (item: Container) => sort?.field === "state" ? label(item.state) :
-    sort?.field === "image" ? item.image : item.compose_project || item.name;
+  const value = (item: Container) => sort?.field === "state" ? label(item.state) : item.compose_project || item.name;
   const sorted = sort ? [...visible].sort((a,b) => {
     const order = value(a).localeCompare(value(b), undefined, {numeric:true}) || a.name.localeCompare(b.name);
     return sort.direction === "asc" ? order : -order;
@@ -70,8 +73,9 @@ export function ContainerTable({ visible, row, busy, select, action, checked, ch
         checked={!!count && count === eligible.length}
         ref={node => { if (node) node.indeterminate = count > 0 && count < eligible.length; }}
         onChange={e => check?.(eligible, e.target.checked)}/></label>
-      {column("name","Name")}{column("state","Status")}{column("image","Image")}
-      <span className="col-ports">Ports</span><span className="col-actions">Actions</span>
+      {column("name","Name")}{column("state","Status")}
+      <span className="col-cpu" title="100% is one full CPU core">CPU</span><span className="col-memory">Memory</span>
+      <span className="col-port">Port</span><span/>
     </div>
     {groupRows(sorted).map(([key, members]) => {
       const first = members[0];
@@ -82,6 +86,7 @@ export function ContainerTable({ visible, row, busy, select, action, checked, ch
       const stop = batchTargets(scope, "stop");
       const remove = batchTargets(scope, "remove");
       const running = members.filter(r => r.state === "running").length;
+      const total = project ? sumUsage(members.map(item => usage?.(item))) : undefined;
       return <div key={key}>
         {project && <div className="compose-row">
           <label className="row-check"><input type="checkbox" className="sl-check"
@@ -95,64 +100,55 @@ export function ContainerTable({ visible, row, busy, select, action, checked, ch
             return next;
           })}>
             <Icon name="chevron" size={16} className={open ? "rotate-90" : ""}/>
-            <span className="glyph" data-running={running > 0}><Icon name="cube" size={18}/></span>
-            <strong title={project}>{project}</strong>
-            <em>Compose</em>
-            <small>{first.runtime?.label ?? "Local Docker"}</small>
+            <span><strong title={project}>{project}</strong><small>Compose</small></span>
+            {total?.memory != null && <small className="compose-usage" title="Total for this project. 100% CPU is one full core">
+              CPU {percent(total.cpu)}, memory {size(total.memory)}</small>}
             <small className="compose-count">{running} of {members.length} running</small>
           </button>
           <div className="compose-actions">
-            <button className="btn small amber" disabled={busy || !batch || !stop.length}
+            <button className="btn small" disabled={busy || !batch || !stop.length}
               aria-label={"Stop running containers in " + project} onClick={() => batch?.("stop",stop)}>Stop ({stop.length})</button>
-            <button className="btn small outline-danger" disabled={busy || !batch || !remove.length}
+            <button className="btn small" disabled={busy || !batch || !remove.length}
               aria-label={"Delete stopped containers in " + project} onClick={() => batch?.("remove",remove)}>Delete ({remove.length})</button>
-            <button className="btn small" disabled={busy} aria-label={"Refresh " + project} onClick={reload}>
-              <Icon name="refresh" size={14}/>Refresh</button>
+            <button className="btn small" disabled={busy} aria-label={"Refresh " + project} onClick={reload}>Refresh</button>
           </div>
         </div>}
         {open && members.map(r => {
           const id = rowKey(r);
           const ports = r.state === "running" || r.state === "created" || r.state === "paused" ? r.ports : [];
           const active = r.state === "running";
-          const actions: RowAction[] = [r.state === "paused" ? "resume" : active ? "stop" : "start", "restart", "remove"];
-          return <div key={id} ref={r === row ? selectedRow : undefined} data-selected={r === row} className="inventory-row container-grid"
-            onKeyDown={e => { if (e.key === "Escape") explain(""); }}>
+          const used = usage?.(r);
+          const full = memoryPercent(used);
+          const nearLimit = full !== null && full >= 90;
+          const verb: RowAction = r.state === "paused" ? "resume" : active ? "stop" : "start";
+          const enabled = verb !== "start" || ["created","exited"].includes(r.state);
+          const issue = r.startup_issue ? "Port conflict" : r.diagnosis?.short;
+          return <div key={id} ref={r === row ? selectedRow : undefined} data-selected={r === row} data-child={!!project} className="inventory-row container-grid">
             <label className="row-check"><input type="checkbox" className="sl-check"
               aria-label={"Select " + r.name} disabled={locked} checked={!!checked?.has(id)}
               onChange={e => check?.([id], e.target.checked)}/></label>
             <button className="row-open" aria-pressed={r === row} disabled={busy} onClick={() => select(id)}>
               <span className="row-name">
-                <span className="glyph" data-running={active}><Icon name="cube" size={18}/></span>
+                <span className="glyph" data-running={active}><Icon name="cube" size={16}/></span>
                 <span><b title={r.name}>{r.name}</b>
-                  <small>{r.compose_service ? "Service " + r.compose_service : r.runtime?.label || "Local Docker"}</small></span>
+                  {issue ? <small className="text-danger" title={r.startup_issue ?? r.diagnosis?.title}>{issue}</small> : <small title={r.image}>{r.image}</small>}</span>
               </span>
-              <span className="row-state"><Status state={r.state}/>
-                {r.startup_issue ? <small>Port conflict</small> : r.diagnosis ? <small className="text-danger" title={r.diagnosis.title}>{r.diagnosis.short}</small> : r.health === "unhealthy" && <small>Unhealthy</small>}</span>
-              <code className="col-image" title={r.image}>{r.image}</code>
-              <span className="col-ports row-ports" title={ports.map(p => p.host + " to " + p.target).join(", ")}>
-                {ports[0] && <>{ports[0].host}<Icon name="arrow" size={14}/><i>{ports[0].target.split("/")[0]}</i></>}
-                {ports.length > 1 && <small>+{ports.length - 1}</small>}
+              <span className="row-state"><Status state={r.state} failed={!!issue && !active}/>
+                {r.health === "unhealthy" && <small>Unhealthy</small>}</span>
+              <span className="col-cpu">{percent(used?.cpu)}</span>
+              <span className="col-memory" data-tone={nearLimit ? "amber" : undefined}
+                title={used?.limit ? size(used.memory) + " of " + size(used.limit) + (nearLimit ? ". Almost at its memory limit" : "") : undefined}>
+                {size(used?.memory)}{nearLimit && <small>Almost full</small>}</span>
+              <span className="col-port" title={ports.map(p => p.host + " to " + p.target).join(", ")}>
+                {ports[0] ? ":" + ports[0].host : "–"}{ports.length > 1 && <small> +{ports.length - 1}</small>}
               </span>
             </button>
-            {workspace ? <div className="row-actions"><button className="btn small" disabled={workspace.pending || busy}
-              aria-label={(workspace.pins.has(r.id) ? "Remove " : "Add ") + r.name} onClick={() => workspace.toggle(r.id)}>{workspace.pins.has(r.id) ? "Remove" : "Add"}</button></div> :
             <div className="row-actions">
-              {actions.map(verb => {
-                const enabled = verb === "remove" ? removable(r)
-                  : verb === "resume" ? r.state === "paused"
-                  : verb === "start" ? ["created","exited"].includes(r.state) : active;
-                const title = label(verb) + " " + r.name;
-                // A running container explains why Remove is unavailable instead of ignoring the click.
-                const explained = verb === "remove" && !enabled;
-                return <button key={verb} data-action={verb} className="icon-btn"
-                  title={explained ? "Stop the container before removing it" : title} aria-label={title}
-                  aria-disabled={explained || undefined} disabled={(!enabled && !explained) || busy || !action}
-                  onClick={() => explained ? explain(blocked === id ? "" : id) : action?.(id,verb)}><Icon name={icons[verb]} size={16}/></button>;
-              })}
-            </div>}
-            {blocked === id && <div className="remove-blocked" role="status">
-              <span><Icon name="trash" size={16}/>Remove</span><p>Stop the container before removing it</p>
-              <button className="link" onClick={() => explain("")}>Close</button></div>}
+              <button data-action={verb} className="icon-btn" title={label(verb) + " " + r.name} aria-label={label(verb) + " " + r.name}
+                disabled={!enabled || busy || !action} onClick={() => action?.(id,verb)}><Icon name={verb === "stop" ? "stop" : "start"} size={16}/></button>
+              <button data-action="more" className="icon-btn" title="More actions" aria-label={"More actions for " + r.name} aria-haspopup="menu" aria-expanded={menu === id}
+                disabled={busy || !more} onClick={e => more?.(id, e.currentTarget)}><Icon name="more" size={16}/></button>
+            </div>
           </div>;
         })}
       </div>;

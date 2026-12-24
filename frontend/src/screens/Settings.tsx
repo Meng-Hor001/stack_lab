@@ -1,7 +1,7 @@
-import { EngineResources } from "../components/EngineResources";
+import { EngineResources, type EngineUse } from "../components/EngineResources";
 import { LocalHttps } from "../components/LocalHttps";
 import { useEffect, useState, type ReactNode } from "react";
-import { unified, apiCredentials, demo, desktop, disconnect, dockerDesktop, engine, engines, installed, profiles, remote, selectEngine, switchDemo, type Engine } from "../inventory";
+import { unified, apiCredentials, demo, desktop, disconnect, dockerDesktop, engine, engines, installed, profiles, remote, selectEngine, startWithComputer, switchDemo, type Engine } from "../inventory";
 import { commandError } from "../ipc/errors";
 import { version } from "../components/About";
 import { ConfirmDialog } from "../components/ConfirmDialog";
@@ -13,10 +13,13 @@ import { sessionOnly, setSessionOnly } from "../state/credentialMode";
 import { useRequestHistory } from "../state/useRequestHistory";
 import { useWorkspaces } from "../state/Workspaces";
 import { setTheme, themeChoice, type Theme } from "../state/theme";
+import { firstPages, setCompactRows, setFirstPage, setStartsEngine, useCompactRows, useFirstPage, useStartsEngine, type FirstPage } from "../state/preferences";
+import type { Monitoring } from "../state/useMonitoring";
+import type { Updates } from "../state/useUpdates";
 import type { Session } from "../state/session";
 import "./Settings.css";
 
-const themes: [Theme, string][] = [["dark", "Dark"], ["light", "Light"], ["system", "System"]];
+const themes: [Theme, string][] = [["system", "System"], ["light", "Light"], ["dark", "Dark"]];
 
 type Store = "locked" | "unlocked" | "session" | "checking";
 const stores: Record<Store, [string, string]> = {
@@ -26,17 +29,37 @@ const stores: Record<Store, [string, string]> = {
   session: ["Session-only credentials", "Credentials clear when StackLab closes"],
 };
 
-type Page = "general" | "resources" | "network" | "privacy";
-const pages: [Page, string, Parameters<typeof Icon>[0]["name"]][] = [
-  ["general", "General", "settings"], ["resources", "Resources", "server"],
-  ["network", "Network", "network"], ["privacy", "Privacy and history", "history"],
+type Page = "general" | "engine" | "network" | "notifications" | "privacy" | "updates";
+/** Each page with the settings that search can find on it. */
+const pages: [Page, string, Parameters<typeof Icon>[0]["name"], string[]][] = [
+  ["general", "General", "settings", ["Theme", "Row size", "Start with your computer", "Start StackLab Engine", "First page", "Workspace"]],
+  ["engine", "Engine", "server", ["Memory limit", "CPU limit", "Engine profile", "Disconnect"]],
+  ["network", "Network", "network", ["Local HTTPS", "CA certificate"]],
+  ["notifications", "Notifications", "bell", ["CPU alert", "Memory alert", "Background checks"]],
+  ["privacy", "Privacy and history", "lock", ["Credentials", "Diagnostics", "Request history", "Workflow reports"]],
+  ["updates", "Updates", "download", ["Check for updates", "Version"]],
 ];
 
-function Section({ title, hint, children }: { title: string; hint: string; children: ReactNode }) {
-  return <section className="settings-section"><div><h2>{title}</h2><p>{hint}</p></div><div>{children}</div></section>;
+function Group({ title, children }: { title: string; children: ReactNode }) {
+  return <section className="settings-group"><h2>{title}</h2><div>{children}</div></section>;
+}
+function Row({ title, hint, children }: { title: string; hint?: ReactNode; children?: ReactNode }) {
+  return <div className="settings-row"><div><strong>{title}</strong>{hint && <small>{hint}</small>}</div>{children}</div>;
+}
+function Switch({ label, on, disabled, change }: { label: string; on: boolean; disabled?: boolean; change: (on: boolean) => void }) {
+  return <button className="switch" role="switch" aria-checked={on} aria-label={label} disabled={disabled} onClick={() => change(!on)}/>;
+}
+/** An alert limit. Any value saved earlier stays in the list. */
+function LimitSelect({ label, value, options, change }: { label: string; value: number | null; options: number[]; change: (value: number | null) => void }) {
+  const all = value === null || options.includes(value) ? options : [...options, value].sort((a, b) => a - b);
+  return <Select aria-label={label} value={value ?? ""} onChange={e => change(e.target.value ? Number(e.target.value) : null)}>
+    <option value="">Off</option>{all.map(n => <option key={n} value={n}>{n}%</option>)}</Select>;
 }
 
-export function Settings({ header, containers, engineChanged, rows=[] }: { header: Session; containers: number; engineChanged?: () => void; rows?:import("../inventory").Container[] }) {
+export function Settings({ header, containers, engineChanged, rows=[], monitoring, updates, engineSupported = false }: {
+  header: Session; containers: number; engineChanged?: () => void; rows?: import("../inventory").Container[];
+  monitoring?: Pick<Monitoring, "series" | "settings" | "save">; updates?: Updates; engineSupported?: boolean;
+}) {
   const { current } = useWorkspaces();
   const { enabled, entries, workflows, timelines, error, apply } = useRequestHistory(current?.id);
   const [store, setStore] = useState<Store>(sessionOnly() ? "session" : desktop ? "checking" : "locked");
@@ -45,7 +68,26 @@ export function Settings({ header, containers, engineChanged, rows=[] }: { heade
   const [dialog, open] = useState<"diagnostics" | "history" | null>(null);
   const [notice, notify] = useState<Notice | null>(null);
   const [page, go] = useState<Page>("general");
-  const shown = pages.filter(([key]) => key !== "network" || desktop);
+  const [query, search] = useState("");
+  const wanted = query.trim().toLowerCase();
+  const shown = pages.map(([key, name, icon, terms]) => ({ key, name, icon, found: wanted ? terms.filter(term => term.toLowerCase().includes(wanted)) : [] }))
+    .filter(({ name, found }) => !wanted || found.length || name.toLowerCase().includes(wanted));
+  const compact = useCompactRows(), startsEngine = useStartsEngine(), first = useFirstPage();
+  const [startup, setStartup] = useState<boolean>();
+  const [startupProblem, startupFailed] = useState("");
+  async function startWith(enabled: boolean | null) {
+    startupFailed("");
+    try { setStartup(await startWithComputer(enabled)); }
+    catch (reason) { startupFailed(commandError(reason).message); }
+  }
+  useEffect(() => { if (desktop) void startWith(null); }, []);
+  // Usage is only shown once every running container has been read at least once.
+  const mine = [...monitoring?.series.values() ?? []].filter(({ live, source }) => live && (demo || source.engine === "native"));
+  const use: EngineUse | undefined = mine.length ? mine.reduce((sum, { points }) => {
+    const last = points.at(-1);
+    return { memory: sum.memory + (last?.memory ?? 0), cpu: sum.cpu + (last?.cpu ?? 0) / 100 };
+  }, { memory: 0, cpu: 0 }) : undefined;
+  const limited = demo || unified || dockerDesktop && engine === "native";
   async function unlock() {
     setSessionOnly(false);
     report("");
@@ -61,72 +103,93 @@ export function Settings({ header, containers, engineChanged, rows=[] }: { heade
     "app_version=" + version, "runtimes=" + (header.sources?.length ?? 0), "containers=" + containers].join("\n");
   const [title, detail] = stores[store];
   return <main className="screen">
-    <div className="page-head"><h1>Settings</h1></div>
+    <div className="page-head"><h1>Settings</h1><div className="spacer"/>{page === "general" && <small className="settings-saved">Changes save automatically</small>}</div>
     <div className="settings-layout">
       <nav className="settings-nav" aria-label="Settings sections">
-        {shown.map(([key, name, icon]) => <button key={key} aria-current={page === key ? "page" : undefined} onClick={() => go(key)}>
-          <Icon name={icon} size={18}/>{name}</button>)}
+        <label className="search-field"><Icon name="search" size={16}/><input type="search" aria-label="Search settings" placeholder="Search settings" value={query}
+          onChange={e => search(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && shown[0]) go(shown[0].key); }}/></label>
+        {shown.map(({ key, name, icon, found }) => <button key={key} aria-label={name} title={name} aria-current={page === key ? "page" : undefined} onClick={() => go(key)}>
+          <Icon name={icon} size={18}/><span>{name}{found.length > 0 && <small>{found.join(", ")}</small>}</span></button>)}
+        {!shown.length && <p role="status">No matching settings</p>}
       </nav>
+      <div className="settings-main">
       <div className="settings-body">
         {page === "general" && <>
-          <Section title="Workspace" hint="Collections, environments and history belong to the active workspace.">
-            <div className="settings-engine"><WorkspacePicker/>
-              {installed && !demo && <button className="btn" onClick={() => switchDemo(true)}>Explore demo</button>}</div>
-          </Section>
-          <Section title="Appearance" hint="Saved on this device. System follows your desktop setting.">
-            <div className="segmented" role="group" aria-label="Theme">
+          <Group title="Look">
+            <Row title="Theme" hint="System follows your desktop."><div className="segmented" role="group" aria-label="Theme">
               {themes.map(([key, label]) => <button key={key} aria-pressed={theme === key}
-                onClick={() => { setTheme(key); chooseTheme(key); }}>{label}</button>)}
-            </div>
-          </Section>
+                onClick={() => { setTheme(key); chooseTheme(key); }}>{label}</button>)}</div></Row>
+            <Row title="Row size" hint="How much space the container list uses."><div className="segmented" role="group" aria-label="Row size">
+              <button aria-pressed={!compact} onClick={() => setCompactRows(false)}>Comfortable</button>
+              <button aria-pressed={compact} onClick={() => setCompactRows(true)}>Compact</button></div></Row>
+          </Group>
+          <Group title="When StackLab opens">
+            <Row title="Start with your computer" hint={startupProblem || (desktop ? "Opens minimized, so alerts can run." : "Needs the desktop app.")}>
+              <Switch label="Start with your computer" on={!!startup} disabled={!desktop || startup === undefined} change={on => void startWith(on)}/></Row>
+            <Row title="Start StackLab Engine" hint={engineSupported ? "Containers are ready without another click." : "This engine starts outside StackLab."}>
+              <Switch label="Start StackLab Engine" on={startsEngine} disabled={!engineSupported} change={setStartsEngine}/></Row>
+            <Row title="First page" hint="The page you see when StackLab opens."><Select aria-label="First page" value={first} onChange={e => setFirstPage(e.target.value as FirstPage)}>
+              {firstPages.map(name => <option key={name}>{name}</option>)}</Select></Row>
+          </Group>
+          <Group title="Workspace">
+            <Row title="Active workspace" hint="Collections, environments and history belong to it."><WorkspacePicker/></Row>
+            {installed && !demo && <Row title="Demo" hint="Try StackLab with sample containers."><button className="btn" onClick={() => switchDemo(true)}>Explore demo</button></Row>}
+          </Group>
         </>}
-        {page === "resources" && <>
-          <Section title="Engine" hint={unified ? "StackLab Engine also shows the containers of Docker and Podman on this computer." : "The profile StackLab reads containers from."}>
-            <div className="settings-engine">
-              {unified ? <div className="field">Engine<strong>{engines.native}</strong></div> : <label className="field">Engine profile
-                <Select aria-label="Engine profile" value={demo ? "local" : engine} disabled={!desktop}
-                  onChange={e => { if (e.target.value !== engine) selectEngine(e.target.value as Engine); }}>
-                  {profiles.filter(key => key !== "remote" || engine === key || remote.available()).map(key => <option key={key} value={key}>{engines[key]}</option>)}
-                </Select></label>}
+        {page === "engine" && <>
+          {limited && <EngineResources changed={engineChanged} use={use}/>}
+          <Group title="Connection">
+            <Row title={unified ? "Engine" : "Engine profile"} hint={unified ? "StackLab Engine also shows the containers of Docker and Podman on this computer." : "The profile StackLab reads containers from."}>
+              {unified ? <span>{engines.native}</span> : <Select aria-label="Engine profile" value={demo ? "local" : engine} disabled={!desktop}
+                onChange={e => { if (e.target.value !== engine) selectEngine(e.target.value as Engine); }}>
+                {profiles.filter(key => key !== "remote" || engine === key || remote.available()).map(key => <option key={key} value={key}>{engines[key]}</option>)}
+              </Select>}</Row>
+            <Row title="Disconnect" hint="Containers keep running. You can connect again at any time.">
               {demo && !installed ? <a className="btn danger" href="?">Disconnect</a> :
-                <button className="btn danger" disabled={!installed} onClick={() => demo ? switchDemo(false) : disconnect()}>Disconnect</button>}
-            </div>
-          </Section>
-          {(demo || unified || dockerDesktop && engine === "native") && <Section title="Engine resources" hint="How much of this computer StackLab Engine can use. All its containers share these limits.">
-            <EngineResources changed={engineChanged}/>
-          </Section>}
+                <button className="btn danger" disabled={!installed} onClick={() => demo ? switchDemo(false) : disconnect()}>Disconnect</button>}</Row>
+          </Group>
         </>}
-        {page === "network" && <>
-          {desktop && <Section title="Local HTTPS · Experimental" hint="Optional Caddy 2 route on loopback. Direct published ports remain available.">
-            <LocalHttps rows={rows} workspace={current?.name ?? "local"}/>
-          </Section>}
-        </>}
+        {page === "network" && <Group title="Local HTTPS (experimental)">
+          <div className="settings-block"><p>Opens a container at an https address on this computer. Needs Caddy 2. Published ports keep working.</p>
+            {desktop ? <LocalHttps rows={rows} workspace={current?.name ?? "local"}/> : <p>Needs the desktop app.</p>}</div>
+        </Group>}
+        {page === "notifications" && monitoring && <Group title="Container alerts">
+          <Row title="CPU alert" hint="Shows a notice when a container stays above this. 100% is one full core.">
+            <LimitSelect label="CPU alert" value={monitoring.settings.cpu} options={[50, 80, 100, 200, 400]} change={cpu => monitoring.save({ ...monitoring.settings, cpu })}/></Row>
+          <Row title="Memory alert" hint="Part of the container's own memory limit.">
+            <LimitSelect label="Memory alert" value={monitoring.settings.memory} options={[70, 80, 90, 95]} change={memory => monitoring.save({ ...monitoring.settings, memory })}/></Row>
+          <Row title="Background checks" hint="Keep checking while another page is open or the window is minimized.">
+            <Switch label="Background checks" on={monitoring.settings.background} change={background => monitoring.save({ ...monitoring.settings, background })}/></Row>
+        </Group>}
         {page === "privacy" && <>
-          <Section title="Privacy and credentials" hint="Credentials and request bodies are redacted from diagnostics.">
-            <div className="settings-card">
-              <Icon name={store === "unlocked" ? "check" : "info"} size={20} className={store === "unlocked" ? "text-mint" : "text-amber"}/>
-              <div role="status"><strong>{title}</strong><small>{problem || detail}</small></div>
-              <button className={store === "unlocked" ? "btn" : "btn ghost"} disabled={store === "session"}
-                onClick={() => { setSessionOnly(true); setStore("session"); report(""); }}>Use session only</button>
-              {store !== "unlocked" && <button className="btn primary" disabled={store === "checking" || (!desktop && !demo)} onClick={() => void unlock()}>Unlock store</button>}
-            </div>
-            <button className="btn" onClick={() => open("diagnostics")}>Preview diagnostics</button>
-          </Section>
-          <Section title="Request history" hint="Keep up to 100 requests and 50 workflow reports in this workspace.">
-            <div className="settings-card">
-              <div><strong>{enabled ? "History enabled" : "History disabled"}</strong>
-                <small>{error || `${entries.length} requests · ${workflows.length} reports · ${timelines.length} saved timelines`}</small></div>
-              <button className="switch" role="switch" aria-checked={enabled} aria-label="Keep request history" onClick={() => apply({ kind: "enable", enabled: !enabled })}/>
-            </div>
-            {!!workflows.length && <details><summary>Workflow reports ({workflows.length})</summary>
+          <Group title="Privacy">
+            <Row title={title} hint={<span role="status">{problem || detail}</span>}>
+              <button className="btn" disabled={store === "session"} onClick={() => { setSessionOnly(true); setStore("session"); report(""); }}>Use session only</button>
+              {store !== "unlocked" && <button className="btn primary" disabled={store === "checking" || (!desktop && !demo)} onClick={() => void unlock()}>Unlock store</button>}</Row>
+            <Row title="Diagnostics" hint="Credentials and request bodies are never included."><button className="btn" onClick={() => open("diagnostics")}>Preview diagnostics</button></Row>
+          </Group>
+          <Group title="History">
+            <Row title="Keep request history" hint={error || `${entries.length} requests, ${workflows.length} reports and ${timelines.length} timelines saved in this workspace`}>
+              <Switch label="Keep request history" on={enabled} change={on => apply({ kind: "enable", enabled: on })}/></Row>
+            {!!workflows.length && <div className="settings-block"><details><summary>Workflow reports ({workflows.length})</summary>
               {workflows.map(({at,container,engine,report},i)=><details key={i}>
                 <summary>{new Date(at*1000).toLocaleString()} · {engine} · {container.slice(0,12)} · {report.passed?"Passed":"Failed"}</summary>
                 {report.steps.map(s=><p key={s.index}>{s.index}. HTTP {s.actual} · expected {s.expected} · {s.ms} ms</p>)}
               </details>)}
-            </details>}
-            <button className="btn danger" disabled={!entries.length && !workflows.length && !timelines.length} onClick={() => open("history")}>Clear history</button>
-          </Section>
+            </details></div>}
+            <Row title="Clear history" hint="Keeps up to 100 requests and 50 reports. Saved requests stay."><button className="btn danger" disabled={!entries.length && !workflows.length && !timelines.length} onClick={() => open("history")}>Clear history</button></Row>
+          </Group>
         </>}
+        {page === "updates" && updates && <Group title="Updates">
+          <Row title="Check for updates automatically" hint={desktop ? "Nothing downloads without your click." : "Needs the installed desktop app."}>
+            <Switch label="Check for updates automatically" on={updates.automatic} disabled={updates.busy || !desktop} change={updates.enable}/></Row>
+          <Row title={"Version " + version} hint={<span role="status">{updates.message || "The version you are using."}</span>}>
+            {updates.latest?.installable && !updates.progress && <button className="btn primary" disabled={updates.busy} onClick={() => void updates.install()}>Download and install</button>}
+            <button className="btn" disabled={updates.busy || !desktop} onClick={() => void updates.check()}>{updates.checkFailed ? "Try again" : "Check now"}</button></Row>
+          {updates.latest?.notes && <div className="settings-block"><p>{updates.latest.notes}</p></div>}
+          {updates.latest && !updates.latest.installable && <div className="settings-block"><p>Open About to download this version.</p></div>}
+        </Group>}
+      </div>
       </div>
     </div>
     <ConfirmDialog open={dialog === "diagnostics"} title="Sanitized diagnostics" description="Review the content before copying it."

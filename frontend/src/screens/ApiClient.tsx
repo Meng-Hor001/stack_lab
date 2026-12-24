@@ -5,15 +5,18 @@ import "./ApiClient.css";
 import { ApiLibrary, EnvironmentPicker, LibraryDialog } from "../components/ApiLibrary";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { GrpcClient } from "../components/GrpcClient";
+import { HeadTools } from "../components/HeadTools";
 import { Icon } from "../components/Icon";
+import { PasteCurl } from "../components/RequestCode";
+import { isGraphql, writeGraphql } from "../domain/graphql";
 import { OAuthPage, type OAuthState } from "../components/OAuthPage";
 import { OpenApiImport } from "../components/OpenApiImport";
 import { RequestEditor, type Seed } from "../components/RequestEditor";
 import { SavedOperations } from "../components/SavedOperations";
 import type { Notice } from "../components/Toast";
 import { secureOrigin, simulateHttp } from "../demo/requests";
-import type { Saved } from "../domain/apiLibrary";
-import { operationFields, type previewSchema } from "../domain/openapi";
+import { destination, type Saved } from "../domain/apiLibrary";
+import { operationFields, previewSchema } from "../domain/openapi";
 import type { Activity } from "../domain/overview";
 import { statusText, statusTone, type Draft, type Method, type Reply } from "../domain/requests";
 import type { Page } from "../domain/resources";
@@ -41,7 +44,7 @@ export function ApiClient(props: Props) {
 }
 
 type View = "Streams" | "HTTP" | "gRPC" | "OAuth" | "OpenAPI";
-type RequestTab = { seed?:Seed; id: number; dirty?:boolean; pending?:boolean; savedId?:string; group?:string; method: Method; host: string };
+type RequestTab = { graphql?:boolean; seed?:Seed; id: number; dirty?:boolean; pending?:boolean; savedId?:string; group?:string; method: Method; host: string };
 const blank = (id: number): RequestTab => ({ id, method:"GET", host:"" });
 
 function Bench(props: Props) {
@@ -62,6 +65,9 @@ function Bench(props: Props) {
   const [rpcOpened,keepRpc] = useState(false);
   const [source,review] = useState<{reply?:Reply;service?:string}>({});
   const [added,flag] = useState("");
+  const [pasting,paste] = useState(false);
+  /** Routes per service, or null when a service has no schema. */
+  const [found,find] = useState(new Map<string,number|null>());
   const [clearing,askClear] = useState(false);
   const leave = useRef<HTMLDialogElement>(null);
   const decision = useRef<((ok:boolean)=>void) | null>(null);
@@ -83,12 +89,12 @@ function Bench(props: Props) {
   useEffect(() => {
     strip.current?.querySelector('[aria-pressed="true"]')?.parentElement?.scrollIntoView({block:"nearest",inline:"nearest"});
   }, [active]);
-  function add(request?:Saved, group?:string, seed?:Seed) {
+  function add(request?:Saved, group?:string, seed?:Seed, graphql = !!request && isGraphql(request)) {
     if (bench.current?.clientWidth && bench.current.clientWidth <= 760) showLibrary(false);
     const existing = request && requests.find(t => t.savedId === request.id);
     if (existing) { activate(existing.id); return; }
     const id = next.current++;
-    setRequests(old => [...old, {...blank(id),seed,savedId:request?.id,group}]);
+    setRequests(old => [...old, {...blank(id),seed,savedId:request?.id,group,graphql}]);
     activate(id);
   }
   function requestClose(tab:RequestTab) {
@@ -105,6 +111,28 @@ function Bench(props: Props) {
       activate(tabs[0].id);
     }
   },[store.ready]);
+  const graphql = !!requests.find(r => r.id === active)?.graphql;
+  /** HTTP and GraphQL share the open requests. Switching shows the latest one of that kind. */
+  function mode(next:"HTTP"|"GraphQL") {
+    show("HTTP");
+    const wanted = next === "GraphQL";
+    if (graphql === wanted) return;
+    const other = requests.filter(r => !!r.graphql === wanted).at(-1);
+    if (other) activate(other.id);
+    else add(undefined,undefined,wanted ? {method:"POST",url:"",template:{method:"POST",url:"",params:[],headers:[],format:"json",body:writeGraphql({query:"",variables:""})}} : undefined,wanted);
+  }
+  async function explore(service:ReturnType<typeof publishedServices>[number], open = true) {
+    try {
+      const reply = await fetchSchema(service.origin + "/openapi.json");
+      if (reply.status >= 400) throw Error();
+      const count = previewSchema(reply).operations.length;
+      find(old => new Map(old).set(service.key,count));
+      if (open) { review({reply,service:service.name}); show("OpenAPI"); }
+    } catch {
+      find(old => new Map(old).set(service.key,null));
+      if (open) add(undefined,undefined,{method:"GET",url:service.origin + "/",target:service.target,generation:service.generation});
+    }
+  }
   function show(next:View) {
     if (next === "gRPC") keepRpc(true);
     open(next);
@@ -132,6 +160,8 @@ function Bench(props: Props) {
     props.notify?.({title:added.length + (added.length === 1 ? " endpoint" : " endpoints") + " imported",detail:"Select one to open it in the API client"});
     return added.map(r => r.id);
   }
+  // Live services are only asked when the user presses their button. Demo answers are simulated.
+  useEffect(() => { if (demo) for (const service of services) if (!found.has(service.key)) void explore(service,false); },[services.map(s => s.key).join()]);
   function close(id: number) {
     const remaining = requests.filter(r => r.id !== id);
     if (!remaining.length) remaining.push(blank(next.current++));
@@ -140,18 +170,27 @@ function Bench(props: Props) {
   }
   const toolbar = <header className="page-head">
     <h1>API client</h1>
-    <div className="api-modes" role="group" aria-label="Protocol">{(desktop ? ["HTTP","gRPC","Streams"] as const : ["HTTP","gRPC"] as const).map(mode =>
-      <button key={mode} aria-pressed={view === mode} onClick={() => show(mode)}>{mode}</button>)}</div>
+    <div className="api-modes" role="group" aria-label="Protocol">
+      {(["HTTP","GraphQL"] as const).map(name => <button key={name} aria-pressed={view === "HTTP" && graphql === (name === "GraphQL")} onClick={() => mode(name)}>{name}</button>)}
+      {(desktop ? ["gRPC","Streams"] as const : ["gRPC"] as const).map(name =>
+        <button key={name} aria-pressed={view === name} onClick={() => show(name)}>{name}</button>)}</div>
     <div className="spacer"/>
-    {view !== "Streams" && <>{view === "HTTP" && <button className="icon-btn api-toggle" aria-label="Toggle API library" title="Collections and environments" aria-pressed={library} onClick={() => showLibrary(!library)}><Icon name="sidebar" size={16}/></button>}
-    {view === "HTTP" && <SavedOperations store={store} open={(draft,{target})=>add(undefined,undefined,{...draft,target,
-      generation:target && services.find(s=>s.key===targetKey(target))?.generation})}/>}
-    <button className="btn" onClick={() => show("OAuth")}>OAuth 2.0{applied?.to === view ? " applied" : ""}</button>
-    {view === "HTTP" && applied?.to !== "HTTP" && <button className="btn ghost" onClick={() => { review({service:service?.name}); show("OpenAPI"); }}>Import OpenAPI</button>}
-    <button className="icon-btn api-layout" aria-label={stacked ? "Split side by side" : "Stack vertically"}
-      title={stacked ? "Split side by side" : "Stack vertically"} onClick={() => stack(!stacked)}>
-      <Icon name="split" size={16} className={stacked ? "rotate-90" : ""}/>
-    </button></>}
+    {view === "HTTP" && <>
+      <div className="api-environment"><Icon name="variable" size={16}/><EnvironmentPicker store={store}/></div>
+      <button className="btn" onClick={() => paste(true)}>Paste cURL</button>
+      <HeadTools label="Import" trigger="Import" className="btn" disabled={!store.ready}>
+        <button className="btn" onClick={() => store.edit({kind:"import"})}>Import collection</button>
+        <button className="btn" onClick={() => { review({service:service?.name}); show("OpenAPI"); }}>Import OpenAPI</button>
+        <button className="btn" onClick={() => store.edit({kind:"environment",importFile:true})}>Import Postman environment</button>
+      </HeadTools>
+    </>}
+    {view !== "Streams" && <HeadTools label="More tools" trigger={<Icon name="more" size={18}/>}>
+      {view === "HTTP" && <SavedOperations store={store} open={(draft,{target})=>add(undefined,undefined,{...draft,target,
+        generation:target && services.find(s=>s.key===targetKey(target))?.generation})}/>}
+      <button className="btn" onClick={() => show("OAuth")}>OAuth 2.0{applied?.to === view ? " applied" : ""}</button>
+      <button className="btn api-layout" onClick={() => stack(!stacked)}>{stacked ? "Split side by side" : "Stack vertically"}</button>
+      {view === "HTTP" && <button className="btn api-toggle" onClick={() => showLibrary(!library)}>{library ? "Hide collections" : "Show collections"}</button>}
+    </HeadTools>}
   </header>;
   return <main className="api-client screen" data-library={library}>
       {(view === "HTTP" || view === "gRPC" || view === "Streams") && toolbar}
@@ -173,11 +212,11 @@ function Bench(props: Props) {
       <div className="api-view" hidden={view !== "HTTP"}>
       {store.error && !store.action && <div className="banner banner-danger" role="alert"><Icon name="info" size={16}/>{store.error}</div>}
       <div ref={bench} className="api-workbench">
-        <ApiLibrary rows={props.rows} store={store} open={add} methods={new Map(requests.map(t => [t.savedId ?? "",t.method]))}
+        <ApiLibrary rows={props.rows} store={store} open={request => add(request,request?.group)} services={services} found={found} explore={service => void explore(service)} methods={new Map(requests.map(t => [t.savedId ?? "",t.method]))}
           selected={requests.find(r => r.id === active)?.savedId} history={history} showHistory={() => dialog.current?.showModal()} added={added}/>
         <div className="api-workarea">
-      <div className="api-strip">
-        {!library && <div className="compact-environment"><EnvironmentPicker store={store}/></div>}
+      <div className="api-strip" hidden={requests.length < 2 && library}>
+        {!library && <button className="icon-btn" aria-label="Show collections" title="Show collections" onClick={() => showLibrary(true)}><Icon name="sidebar" size={16}/></button>}
         <div ref={strip} className="api-tabs">
           {requests.map(r => {
             const label = saved(r)?.name ?? r.seed?.name ?? (r.host || "New request");
@@ -194,7 +233,7 @@ function Bench(props: Props) {
         <button className="icon-btn" aria-label="New request" title="New request" onClick={() => add()}><Icon name="plus" size={16}/></button>
       </div>
       {requests.map(request => <RequestEditor {...props} key={request.id} selected={request.id === 1 ? props.selected : ""}
-        seed={request.seed} store={store} saved={saved(request)} group={request.group}
+        graphql={request.graphql} seed={request.seed} store={store} saved={saved(request)} group={request.group}
         importSchema={(reply,service) => { review({reply,service}); show("OpenAPI"); }} releaseOAuth={() => {
           bind(old => old?.to === "HTTP" ? undefined : old);
           setRequests(old => old.map(r => r.id === request.id && r.seed ?
@@ -205,8 +244,9 @@ function Bench(props: Props) {
         update={(method,host,dirty,pending) => setRequests(old => old.map(r => r.id === request.id ? {...r,method,host,dirty,pending} : r))} />)}
         </div>
       </div>
-      <footer>5 s connect, 30 s total, no redirects<span>Unsaved drafts and session auth clear on exit</span></footer>
       </div>
+      {pasting && <PasteCurl resolve={url => destination(url,store.env)} close={() => paste(false)} open={({template,auth}) =>
+        add(undefined,undefined,{method:template.method,url:template.url,template,auth},isGraphql(template))}/>}
       {store.action && <LibraryDialog store={store} action={store.action} notify={(notice,group) => { props.notify?.(notice); flag(group ?? ""); }}/>}
       <dialog ref={leave} className="sheet" aria-label="Leave API client"
         onClose={() => {

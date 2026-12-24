@@ -54,14 +54,39 @@ flowchart LR
 
 ## Install or remove StackLab
 
+### Install with one command
+
+Linux and macOS:
+
+```sh
+curl -fsSL https://github.com/Meng-Hor001/stack_lab/releases/latest/download/install.sh | sh
+```
+
+Windows, in Command Prompt or PowerShell:
+
+```powershell
+powershell -ExecutionPolicy Bypass -c "irm https://github.com/Meng-Hor001/stack_lab/releases/latest/download/install.ps1 | iex"
+```
+
+Run the same command again to update. The script downloads the latest release, checks it against the published SHA-256 and stops if they differ. A match proves the file is complete, not who published it. Open the script's address in a browser first if you want to read it.
+
+- **Ubuntu 22.04, Debian 12 or newer** use the `.deb` package and **Arch Linux** uses the pacman package. Both ask for your password.
+- **Other Linux systems** get the AppImage in `~/.local/bin` with an app menu entry. Add `-s -- --appimage` after `sh` to choose this without sudo. To remove it, delete `~/.local/bin/StackLab.AppImage`, `~/.local/share/applications/stacklab.desktop` and `~/.local/share/icons/stacklab.png`.
+- **macOS** installs to Applications, or to `~/Applications` if you cannot write there. The app is ad hoc signed and not notarized. Files downloaded by a terminal command are not checked by Gatekeeper.
+- **Windows x64** runs the unsigned setup for your user only, without administrator rights.
+
+To install a specific release on Linux or macOS, add `-s -- --version 0.1.0` after `sh`. On Windows, set the `STACKLAB_VERSION` environment variable first.
+
+### Install from a file
+
 Replace the example version with the version you download. Download your installer and **SHA256SUMS** from [GitHub Releases](https://github.com/Meng-Hor001/stack_lab/releases/latest).
 Compare the file’s SHA-256 digest against the matching line. Use `sha256sum`
 on Linux, `shasum -a 256` on macOS or `Get-FileHash` in PowerShell.
 
 | Platform | Install | Remove |
 | --- | --- | --- |
-| Arch Linux x86-64 | `sudo pacman -U ./stacklab-1.25.0-1-x86_64.pkg.tar.zst` | `sudo pacman -R stacklab` |
-| Ubuntu x86-64 | `sudo apt install ./StackLab_1.25.0_amd64.deb` | `sudo apt remove stack-lab` |
+| Arch Linux x86-64 | `sudo pacman -U ./stacklab-0.1.0-1-x86_64.pkg.tar.zst` | `sudo pacman -R stacklab` |
+| Ubuntu x86-64 | `sudo apt install ./StackLab_0.1.0_amd64.deb` | `sudo apt remove stack-lab` |
 | Linux AppImage | Grant execute permission and open the file. FUSE 2 may be required. | Delete the AppImage |
 | Windows x64 | Run the unsigned setup executable | Settings → Apps → Installed apps → StackLab → Uninstall |
 | macOS | Drag StackLab from the DMG to Applications. This build is ad hoc signed and may be blocked by Gatekeeper. | Move StackLab from Applications to Trash |

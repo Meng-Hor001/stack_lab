@@ -55,8 +55,8 @@ def exercise(session):
         request(path + "/value", {"text": value})
 
     def menu(action):
-        click('[aria-label="More actions"]')
-        click(".container-inspector button", action)
+        click('[data-selected=true] [data-action=more]')
+        click(".action-menu button", action)
         element("dialog[open] form")
 
     def closed():
@@ -82,7 +82,7 @@ def exercise(session):
     request(session + "/actions", {"actions": [{"type": "key", "id": "keyboard", "actions": [
         {"type": "keyDown", "value": "\ue00c"}, {"type": "keyUp", "value": "\ue00c"}]}]})
     closed()
-    wait("restored focus", lambda: js("document.activeElement.getAttribute('aria-label') === 'More actions'"))
+    wait("restored focus", lambda: js("document.activeElement.dataset.action === 'more'"))
     menu("Rename")
     enter("newName", "orders-db")
     click("dialog[open] button", "Rename")
@@ -93,8 +93,10 @@ def exercise(session):
     menu("Pause")
     submit("Pause")
     element('[aria-label="Resume dialog-check"]')
-    if not js("""document.querySelector('[aria-label="Remove dialog-check"]')?.getAttribute("aria-disabled")==='true'"""):
+    click('[data-selected=true] [data-action=more]')
+    if not js("""document.querySelector('[aria-label="Remove dialog-check"]')?.disabled"""):
         raise RuntimeError("Paused container can be removed")
+    click('[data-selected=true] [data-action=more]')
     click('[aria-label="Resume dialog-check"]')
     submit("Resume")
     element('[aria-label="Stop dialog-check"]')

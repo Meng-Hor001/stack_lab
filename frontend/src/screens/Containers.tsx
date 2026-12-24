@@ -23,7 +23,11 @@ import { Dock } from "../components/Dock";
 import { ContainerDetails } from "../components/ContainerDetails";
 
 import { Facts } from "../components/ConfirmDialog";
-import { RequestDock } from "../components/RequestDock";
+import { HeadTools } from "../components/HeadTools";
+import { PasteRun, localImage } from "../components/PasteRun";
+import type { RunPlan } from "../domain/dockerRun";
+import { currentUsage, everyMs, type Series } from "../domain/monitoring";
+import { useCompactRows } from "../state/preferences";
 import { Toast, type Notice } from "../components/Toast";
 import { ProgressLine } from "../components/PageState";
 import { Splitter } from "../components/Splitter";
@@ -33,6 +37,10 @@ import { ContainerDialog } from "../components/ContainerDialog";
 type Props = {
   links?:Omit<React.ComponentProps<typeof ResourceLinks>,"row">;
   notify?: (notice: Notice) => void;
+  /** Usage history by container, for the list and the inspector. */
+  series?: Map<string, Series>;
+  /** Opens the API client on one published port. */
+  openPort?: (row: Container, port: string) => void;
   page: Page;
   navigate: (page: Page) => void;
   state: ReturnType<typeof useInventory>;
@@ -40,7 +48,7 @@ type Props = {
 
 const connectedSources = (sources: { images: string[] }[]) => sources.length === 1;
 
-export function Containers({ links,page, navigate, state }: Props) {
+export function Containers({ links,page, navigate, state, series, openPort }: Props) {
   const {
     rows, sources, server, time, stale, busy, lock, error, fail, notice, tell,
     id, select, q, search, status, filter, refresh,
@@ -53,11 +61,10 @@ export function Containers({ links,page, navigate, state }: Props) {
   const [copyFrom,duplicate] = useState<Container>();
   const dialog = useRef<HTMLDialogElement>(null);
   const [height, resize] = useState(412),
-    [width, adjust] = useState(376);
+    [width, adjust] = useState(400);
   const row = rows.find(r => rowKey(r) === id);
   const [runtime,restrict] = useState("");
   const compose = status === "compose";
-  const [request, test] = useState("");
   const [vacated, vacate] = useState(false);
   const candidates = rows;
   const scope = runtime ? candidates.filter(r => r.runtime?.engine === runtime) : candidates;
@@ -74,10 +81,12 @@ export function Containers({ links,page, navigate, state }: Props) {
   if (matching.some(r => r.health === "unhealthy") || status === "unhealthy")
     quickFilters.push(["unhealthy", "Unhealthy", matching.filter(r => r.health === "unhealthy").length]);
   if (!quickFilters.some(([value]) => value === status)) quickFilters.push([status, compose ? "Compose projects" : label(status), visible.length]);
-  const [compact, setCompact] = useState(() => {
-    try { return window.localStorage?.getItem("stacklab.compactRows") === "true"; }
-    catch { return false; }
-  });
+  const compact = useCompactRows();
+  const [pasting, paste] = useState(false);
+  const [step, progress] = useState("");
+  // The menu can belong to a row that is not selected yet.
+  const [anchor, place] = useState<{ key: string; top: number; right: number }>();
+  const target = rows.find(r => rowKey(r) === anchor?.key) ?? row;
   const [checked, setChecked] = useState(new Set<string>());
   const deletion = useRef<HTMLDialogElement>(null);
   const marked = visible.filter(r => checked.has(rowKey(r)));
@@ -144,7 +153,7 @@ export function Containers({ links,page, navigate, state }: Props) {
     }
   }
   const running = visible.filter((r) => r.state === "running").length;
-  const actionTrigger = useRef<HTMLButtonElement>(null);
+  const actionTrigger = useRef<HTMLButtonElement | null>(null);
   const actionPanel = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!menu) return;
@@ -160,15 +169,36 @@ export function Containers({ links,page, navigate, state }: Props) {
     document.addEventListener("pointerdown", dismiss);
     document.addEventListener("focusin", dismiss);
     document.addEventListener("keydown", escape);
+    // The menu is fixed to its row, so close it when the list moves.
+    const moved = () => toggle(false);
+    window.addEventListener("resize", moved);
+    document.addEventListener("scroll", moved, true);
+    actionPanel.current?.querySelector<HTMLButtonElement>("button:enabled")?.focus();
     return () => {
+      window.removeEventListener("resize", moved);
+      document.removeEventListener("scroll", moved, true);
       document.removeEventListener("pointerdown", dismiss);
       document.removeEventListener("focusin", dismiss);
       document.removeEventListener("keydown", escape);
     };
   }, [menu, toggle]);
+  function showMenu(key: string, button: HTMLButtonElement) {
+    if (menu && anchor?.key === key) { toggle(false); return; }
+    actionTrigger.current = button;
+    const box = button.getBoundingClientRect();
+    place({ key, top: box.bottom + 4, right: window.innerWidth - box.right });
+    toggle(true);
+  }
+  function choose(action: (row: Container) => void) {
+    if (!target) return;
+    toggle(false);
+    select(rowKey(target));
+    fail("");
+    action(target);
+  }
   const [open, setOpen] = useState(0);
+  const [shell, openShell] = useState(0);
   function focus() {
-    test("");
     setMonitor(false);
     setOpen(previous => previous + 1);
   }
@@ -176,7 +206,7 @@ export function Containers({ links,page, navigate, state }: Props) {
     setMonitor(false);
     toggle(false);
     setOpen(0);
-    test("");
+    openShell(0);
     if (id) vacate(false);
   }, [id]);
   useEffect(() => {
@@ -221,6 +251,40 @@ export function Containers({ links,page, navigate, state }: Props) {
     duplicate(undefined);
     show(null);
     fail("");
+  }
+  /** Creates the reviewed container. Downloads its image first when this runtime does not have it. */
+  async function createPasted({ draft }: RunPlan, chosen: typeof sources[number]) {
+    if (busy || !server) return "Wait for the current action to finish.";
+    lock(true);
+    fail("");
+    tell("");
+    try {
+      const client = runtimeClient(chosen.engine);
+      let images = chosen.images;
+      if (!localImage(images, draft.image)) {
+        progress("Downloading image…");
+        await client.resourceAction(chosen.server, { kind: "pull_image", reference: draft.image });
+        images = (await refresh())?.sources.find(source => source.engine === chosen.engine && source.server === chosen.server)?.images ?? [];
+        lock(true);
+      }
+      const image = localImage(images, draft.image);
+      if (!image) return "The image was downloaded, but it is not in the local list yet. Refresh, then try again.";
+      progress("Creating…");
+      const next = await client.create({ ...draft, image });
+      paste(false);
+      search(""); filter(""); restrict("");
+      const latest = await refresh(rowKey({ id: next, runtime: desktop ? chosen : undefined }));
+      if (latest && confirmed(latest.rows, next, "create")) tell("Container created. " + draft.name + " is ready to start");
+      else fail("The container was created, but its state could not be verified. Refresh before retrying.");
+      return "";
+    } catch (reason) {
+      const { code, message } = commandError(reason);
+      if (code === "outcome_unknown") { paste(false); await refresh(); fail("Create outcome unknown. " + message); return ""; }
+      return code === "cancelled" ? "" : message;
+    } finally {
+      progress("");
+      lock(false);
+    }
   }
   async function submit(event: FormEvent<HTMLFormElement>, first = false) {
     event.preventDefault();
@@ -312,7 +376,7 @@ export function Containers({ links,page, navigate, state }: Props) {
       lock(false);
     }
   }
-  const removable = ["created", "exited", "dead"].includes(row?.state || "");
+  const removable = ["created", "exited", "dead"].includes(target?.state || "");
   const [first, setFirst] = useState(false);
   const none = !rows.length;
   const actionable = !stale && !!server;
@@ -322,33 +386,35 @@ export function Containers({ links,page, navigate, state }: Props) {
   }
   const toast = modal || stale || page !== "Containers" ? null : error ? message(error, error.includes("outcome unknown") ? "amber" : "danger") :
     notice ? message(notice, "mint") : null;
-  const summary = none ? "0 containers" : visible.length === scope.length
+  const summary = series && server && !stale && running ? "Usage updates every " + everyMs / 1000 + " seconds" : none ? "0 containers" : visible.length === scope.length
     ? visible.length + " of " + scope.length + " containers, " + running + " running" : visible.length + " of " + scope.length + " containers shown";
   const clear = () => { search(""); filter(""); restrict(""); };
-  const docked = !!row && !!request && page === "Containers";
   return (
       <div className={page === "Containers" ? "contents" : "hidden"}>
       <main className="screen container-screen" aria-busy={busy}>
         <ProgressLine active={!!busy}/>
         {busy && !modal && <span className="refresh-pill" role="status"><Icon name="refresh" size={14}/>Refreshing containers…</span>}
+        <div className="page-head inventory-heading">
+          <h1>Containers</h1>
+          {time && <small>{none ? "0 containers" : scope.length}</small>}
+          <div className="spacer"/>
+          <button className="icon-btn" aria-label="Refresh containers" title="Refresh containers" disabled={busy}
+            onClick={() => { tell(""); void refresh(); }}><Icon name="refresh" size={18}/></button>
+          {desktop && <HeadTools label="Compose and restore" trigger={<Icon name="more" size={18}/>}>
+              <ContainerArchive volumes={()=>navigate("Volumes")} state={state} backup={archive} close={()=>backup(undefined)}/>
+              <ComposeProject state={state}/>
+            </HeadTools>}
+          <button disabled={busy || !server} className="btn" onClick={() => paste(true)}>Paste docker run</button>
+          <button disabled={busy || !server} className="btn primary" onClick={() => none && connectedSources(sources) ? setFirst(true) : show("create")}>Create container</button>
+        </div>
         <div className="container-split" style={{ "--inspector": width + "px", flexBasis: "min(" + height + "px, 62vh)",
-          gridTemplateColumns: (row && !docked) || (none && server) || vacated ? "minmax(0,1fr) min(" + width + "px, 48%)" : "minmax(0,1fr)" } as React.CSSProperties}>
+          gridTemplateColumns: row || (none && server) || vacated ? "minmax(0,1fr) min(" + width + "px, 48%)" : "minmax(0,1fr)" } as React.CSSProperties}>
           <section data-compact={compact} className="inventory-pane">
-            <div className="page-head inventory-heading">
-              <h1>Containers</h1>
-              {time && <small>{none ? "0 containers" : scope.length}</small>}
-              <div className="spacer"/>
-              <button className="icon-btn" aria-label="Refresh containers" title="Refresh containers" disabled={busy}
-                onClick={() => { tell(""); void refresh(); }}><Icon name="refresh" size={18}/></button>
-              {desktop && <ContainerArchive volumes={()=>navigate("Volumes")} state={state} backup={archive} close={()=>backup(undefined)}/>}
-              {desktop && <ComposeProject state={state}/>}
-              <button disabled={busy || !server} className="btn primary" onClick={() => none && connectedSources(sources) ? setFirst(true) : show("create")}>Create container</button>
-            </div>
             {!none && <>
             <div className="inventory-controls">
               <label className="search-field">
                 <Icon name="search" size={16}/>
-                <input type="search" placeholder="Search containers, images or ports"
+                <input type="search" placeholder="Search name, image or port"
                   id="container-query" aria-label="Search containers" value={q} onChange={e => search(e.target.value)}/>
               </label>
               {(sources.length > 1 || runtime) && <Select className="runtime-filter" aria-label="Filter by runtime"
@@ -357,28 +423,11 @@ export function Containers({ links,page, navigate, state }: Props) {
                 {sources.map(source => <option key={source.engine} value={source.engine}>{source.label}</option>)}
                 {runtime && !sources.some(s => s.engine === runtime) && <option value={runtime}>Disconnected</option>}
               </Select>}
-              <Select aria-label="Status" value={status} onChange={e => filter(e.target.value)}>
-                <option value="">All statuses</option>
-                {[...new Set([...scope.map(r => r.state), "unhealthy", ...(compose ? [] : [status])])]
-                  .filter(Boolean).map(s => <option key={s} value={s}>{label(s)}</option>)}
-                <option value="compose">Compose projects</option>
-              </Select>
-              <button className="icon-btn density-toggle" aria-label="Compact rows" aria-pressed={compact}
-                title={compact ? "Use comfortable rows" : "Use compact rows"}
-                onClick={() => {
-                  setCompact(!compact);
-                  try { window.localStorage.setItem("stacklab.compactRows", String(!compact)); }
-                  catch { /* The current view still works without local storage. */ }
-                }}>
-                <Icon name={compact ? "comfortable" : "compact"} size={18}/>
-              </button>
-            </div>
-            <div className="text-tabs inventory-tabs" role="group" aria-label="Container status">
-              {quickFilters.map(([value, name, total]) =>
-                <button key={value} aria-pressed={status === value} onClick={() => filter(value)}
-                  title={value === "running" ? "Running only" : name}>
-                  {name} <small>{total}</small>
-                </button>)}
+              <div className="segmented" role="group" aria-label="Container status">
+                {quickFilters.map(([value, name, total]) =>
+                  <button key={value} aria-pressed={status === value} onClick={() => filter(value)}
+                    title={value === "running" ? "Running only" : name}>{name} {total}</button>)}
+              </div>
             </div>
             {marked.length > 0 && <div className="selection-bar">
               <button className="link" aria-label="Clear selection" onClick={() => setChecked(new Set())}>
@@ -395,7 +444,8 @@ export function Containers({ links,page, navigate, state }: Props) {
               navigate={navigate} sources={sources} first={first} setFirst={setFirst} submit={event => void submit(event, true)} error={error}/> :
               <div className="inventory-scroll">
               <ContainerTable batch={actionable ? review : undefined} reload={() => {tell(""); void refresh();}} checked={checked} check={actionable ? check : undefined}
-                visible={visible} row={row} busy={busy} select={select}
+                visible={visible} row={row} busy={busy} select={select} usage={series && (r => currentUsage(series, r, Date.now()))}
+                more={stale ? undefined : showMenu} menu={menu ? anchor?.key : undefined}
                 action={actionable ? (key, verb) => {
                   select(key);
                   fail("");
@@ -406,32 +456,10 @@ export function Containers({ links,page, navigate, state }: Props) {
               <div><strong>Selected container is hidden by the filter</strong>{visible.length} of {scope.length} containers match. {row.name} stays selected</div>
               <button className="btn" onClick={clear}>Clear filter</button></div>}
           </section>
-          {row && !docked ? <aside className="container-inspector">
+          {row ? <aside className="container-inspector">
             <Splitter side size={width} onResize={adjust} />
-            <div className="inspector-head">
-              <h2>Container details</h2>
-              <button ref={actionTrigger} aria-label="More actions" aria-expanded={menu} className="icon-btn"
-                disabled={stale || busy} onClick={() => toggle(!menu)}><Icon name="more" size={16}/></button>
-              <button className="icon-btn" aria-label="Close container details" disabled={busy} onClick={() => select("")}>
-                <Icon name="close" size={16}/></button>
-            </div>
-            {menu && <div ref={actionPanel} className="action-menu">
-              {!busy && !stale && <>
-                <button onClick={()=>{toggle(false);show("rename")}}>Rename</button>
-                {["running","paused"].includes(row.state) && <button onClick={()=>{toggle(false);show(row.state==="running"?"pause":"resume")}}>{row.state==="running"?"Pause":"Resume"}</button>}
-                <button onClick={()=>reviewContainer(row,"settings")}>Edit and recreate</button>
-                {desktop && !isRemote(row.runtime) && row.ports.some(healthPort) && <button onClick={()=>{toggle(false);openWorkflow(row);}}>Run workflow</button>}
-                {desktop && !isRemote(row.runtime) && <button disabled={!["created","exited"].includes(row.state)}
-                  title="Stop the container before backing it up" onClick={()=>{toggle(false);backup(row);}}>Back up container</button>}
-                <button onClick={()=>reviewContainer(row,"events")}>Event history</button>
-              </>}
-              <button disabled={busy || stale} onClick={()=>{toggle(false);show("configure");}}>Resource limits and restart</button>
-              <button disabled={busy || stale} onClick={()=>{toggle(false);duplicate(row);show("create");}}>Duplicate container</button>
-              <button disabled={!removable || busy} className="text-danger" onClick={() => { toggle(false); show("remove"); }}>Remove</button>
-              {!removable && <p>Stop the container before removing it</p>}
-            </div>}
-            <ContainerDetails row={row} busy={busy || !actionable} focus={focus} show={show} tell={tell} fail={fail}
-              metrics={() => setMonitor(true)} test={test}>
+            <ContainerDetails key={id} row={row} busy={busy || !actionable} series={series} logs={focus} terminal={() => openShell(n => n + 1)} tell={tell} fail={fail}
+              metrics={() => setMonitor(true)} test={port => openPort?.(row, port)} close={() => select("")}>
               {links && !stale && <ResourceLinks row={row} {...links}/>}
             </ContainerDetails>
           </aside> : ((none && server) || vacated) && <aside className="container-inspector" data-empty={none}>
@@ -441,19 +469,36 @@ export function Containers({ links,page, navigate, state }: Props) {
           </aside>}
           <Splitter side={false} size={height} onResize={resize} />
         </div>
-        {docked && row ? <div className="dock-frame"><RequestDock key={row.id} row={row} rows={rows} port={request} close={() => test("")}
-          openLogs={focus} start={() => show("start")}/></div> :
-        page === "Containers" && monitor && row ? <div className="dock-frame"><Monitor
+        {page === "Containers" && monitor && row ? <div className="dock-frame"><Monitor
             key={JSON.stringify([id, row.state, row.started, row.restarts])}
             row={row} back={() => { setMonitor(false); focus(); }} close={() => setMonitor(false)}/></div> : null}
         {!row && page === "Containers" && <div className="dock-frame">
           <Dock row={null} offline={false} open={0} visible summary={summary} place={none ? sources.map(s => s.label).join(", ") : undefined}/>
         </div>}
-        {row && <div className="dock-frame" hidden={docked || monitor}>
-          <Dock key={JSON.stringify([page, stale, id, row.state, row.started, row.restarts])} row={row} offline={stale} open={open} summary={summary}
-            visible={page === "Containers" && !monitor && !docked && !stale} metrics={() => setMonitor(true)} start={() => show("start")}/>
+        {row && <div className="dock-frame" hidden={monitor}>
+          <Dock key={JSON.stringify([page, stale, id, row.state, row.started, row.restarts])} row={row} offline={stale} open={open} shell={shell} summary={summary}
+            visible={page === "Containers" && !monitor && !stale} metrics={() => setMonitor(true)} start={() => show("start")}/>
         </div>}
       </main>
+      {menu && target && page === "Containers" && <div ref={actionPanel} className="action-menu" role="menu" aria-label={"Actions for " + target.name}
+        style={anchor && { right: anchor.right, ...(anchor.top > window.innerHeight - 360 ? { bottom: window.innerHeight - anchor.top + 40 } : { top: anchor.top }) }}>
+        {!busy && !stale && <>
+          {target.state === "running" && <button role="menuitem" onClick={()=>choose(()=>show("restart"))}>Restart</button>}
+          <button role="menuitem" onClick={()=>choose(()=>show("rename"))}>Rename</button>
+          {["running","paused"].includes(target.state) && <button role="menuitem" onClick={()=>choose(r=>show(r.state==="running"?"pause":"resume"))}>{target.state==="running"?"Pause":"Resume"}</button>}
+          <button role="menuitem" onClick={()=>choose(r=>void reviewContainer(r,"settings"))}>Edit and recreate</button>
+          {desktop && !isRemote(target.runtime) && target.ports.some(healthPort) && <button role="menuitem" onClick={()=>choose(openWorkflow)}>Run workflow</button>}
+          {desktop && !isRemote(target.runtime) && <button role="menuitem" disabled={!["created","exited"].includes(target.state)}
+            title="Stop the container before backing it up" onClick={()=>choose(backup)}>Back up container</button>}
+          <button role="menuitem" onClick={()=>choose(r=>void reviewContainer(r,"events"))}>Event history</button>
+        </>}
+        <button role="menuitem" disabled={busy || stale} onClick={()=>choose(()=>show("configure"))}>Resource limits and restart</button>
+        <button role="menuitem" disabled={busy || stale} onClick={()=>choose(r=>{duplicate(r);show("create");})}>Duplicate container</button>
+        <button role="menuitem" aria-label={"Remove " + target.name} disabled={!removable || busy || stale} className="text-danger" onClick={()=>choose(()=>show("remove"))}>Remove</button>
+        {!removable && <p>Stop the container before removing it</p>}
+      </div>}
+      {pasting && <PasteRun sources={sources} rows={rows} busy={step} close={() => paste(false)} create={createPasted}
+        volumes={source => links?.groups?.find(g => (!desktop || g.runtime === source.label) && g.data.server === source.server)?.data.volumes.map(v => v.name)}/>}
       <Toast notice={toast} dismiss={() => { tell(""); fail(""); }}/>
       <dialog ref={deletion} aria-label={verb + " selected containers"} className="sheet">
         <div className="sheet-body">

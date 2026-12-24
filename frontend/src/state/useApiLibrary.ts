@@ -10,6 +10,15 @@ export type LibraryAction =
   | {kind:"import"};
 const preview = new Map<string,string>();
 
+const sample = (id:string) => preview.get(id) ?? (demo && id === "development" ? JSON.stringify(demoLibrary()) : undefined);
+/** How many requests another project holds, or undefined when it cannot be read. */
+export async function countRequests(id:string) {
+  try {
+    const data = desktop ? (await apiLibrary(id,0,null))[1] : sample(id);
+    return data ? validate(JSON.parse(data)).requests.length : 0;
+  } catch { return undefined; }
+}
+
 export function useApiLibrary(workspace?:string) {
   const [lib,set] = useState(emptyLibrary);
   const [action,open] = useState<LibraryAction>();
@@ -23,7 +32,7 @@ export function useApiLibrary(workspace?:string) {
     let live = true;
     async function load(id:string) {
       try {
-        const [rev,data] = desktop ? await apiLibrary(id,0,null) : [0,preview.get(id) ?? (demo && id === "development" ? JSON.stringify(demoLibrary()) : undefined)] as const;
+        const [rev,data] = desktop ? await apiLibrary(id,0,null) : [0,sample(id)] as const;
         if (!live) return;
         revision.current = rev;
         set(data ? validate(JSON.parse(data)) : emptyLibrary());

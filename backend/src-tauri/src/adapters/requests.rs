@@ -1,5 +1,5 @@
 use crate::domain::{
-    requests::{Request, Response, HEADER_LIMIT, LIMIT},
+    requests::{Request, Response, Timing, HEADER_LIMIT, LIMIT},
     Result, CANCELLED,
 };
 use std::{
@@ -100,16 +100,25 @@ pub fn send(req: Request, cancel: &AtomicBool) -> Result<Response> {
             "--max-time",
             "30",
             "--include",
+            "--write-out",
+            // stderr carries only these numbers, so the response stays untouched.
+            "%{stderr}%{time_namelookup} %{time_connect} %{time_appconnect} %{time_starttransfer} %{time_total}",
             "--config",
             "-",
         ])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(Stdio::piped())
         .spawn()
         .map_err(|_| "Cannot start curl.")?;
     let mut stdin = child.stdin.take().ok_or("HTTP input unavailable.")?;
     let stdout = child.stdout.take().ok_or("HTTP output unavailable.")?;
+    let stderr = child.stderr.take().ok_or("HTTP output unavailable.")?;
+    let timer = thread::spawn(move || {
+        let mut text = String::new();
+        let _ = stderr.take(1024).read_to_string(&mut text);
+        text
+    });
     let writer = thread::spawn(move || stdin.write_all(input.as_bytes()));
     let overflow = std::sync::Arc::new(AtomicBool::new(false));
     let signal = overflow.clone();
@@ -160,6 +169,7 @@ pub fn send(req: Request, cancel: &AtomicBool) -> Result<Response> {
     let mut response = parse(req.url, &output, start.elapsed().as_millis())?;
     response.start = utc_start;
     response.end = utc_ms();
+    response.timing = timer.join().ok().and_then(|text| Timing::read(&text));
     mask_echoes(&mut response, &req.sensitive);
     Ok(response)
 }
@@ -251,6 +261,7 @@ fn parse(url: String, bytes: &[u8], ms: u128) -> Result<Response> {
             bytes: text.map_or(0, str::len),
             binary: text.is_none(),
             truncated,
+            timing: None,
         });
     }
 }
@@ -336,6 +347,8 @@ mod tests {
         let result = send(req, &AtomicBool::new(false)).unwrap();
         assert_eq!(result.status, 404);
         assert_eq!(result.body, "test");
+        let timing = result.timing.expect("curl reports timing");
+        assert!(timing.tls.is_none() && timing.connect + timing.wait > 0.0);
         let wire = fixture.join().unwrap();
         assert!(wire.starts_with("POST /echo?t=1&t=2 HTTP/1.1"));
         assert!(wire.contains("Content-Type: application/json"));

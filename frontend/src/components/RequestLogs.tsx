@@ -5,18 +5,19 @@ import { correlate, filterLogs } from "../domain/logs";
 import type { Link } from "../domain/serviceLink";
 import { commandError } from "../ipc/errors";
 import { ApiPanes } from "./ApiPanes";
+import { Icon } from "./Icon";
 import { LogLine } from "./LogLine";
 import { Select } from "./Select";
 
 export type Evidence = {link:Link; name:string; start:number; end:number; requestId?:string; simulated?:string};
 
-export function RequestLogs({evidence,children}:{evidence?:Evidence; children:ReactNode}) {
+export function RequestLogs({evidence,children,tracing,trace}:{evidence?:Evidence; children:ReactNode; tracing?:boolean; trace?:()=>void}) {
   if (!evidence) return children;
-  return <ApiPanes stacked={false} label="Resize response and logs" request={children}
-    response={<WindowLogs evidence={evidence}/>}/>;
+  return <ApiPanes stacked initial={70} most={85} label="Resize response and logs" request={children}
+    response={<WindowLogs evidence={evidence} tracing={tracing} trace={trace}/>}/>;
 }
 
-function WindowLogs({evidence}:{evidence:Evidence}) {
+function WindowLogs({evidence,tracing,trace:enable}:{evidence:Evidence; tracing?:boolean; trace?:()=>void}) {
   const {link,start,end,name,simulated} = evidence;
   const [windowOnly,showWindow] = useState(false);
   const [level,setLevel] = useState("");
@@ -59,8 +60,16 @@ function WindowLogs({evidence}:{evidence:Evidence}) {
     catch { report("Copy failed"); }
   }
   return <section className="request-logs" aria-label="Container logs">
-    <div className="log-title"><h3 title={name + " " + link.container}>{trace.exact ? "Request ID match" : "Recent logs near this request"}</h3>
-      <button className="link" aria-expanded={open} onClick={()=>expand(!open)}>{open ? "Hide filters" : "Open logs"}</button></div>
+    <div className="log-title"><h3 title={name + " " + link.container}>Logs from {name}</h3>
+      <button className="link" aria-expanded={open} onClick={()=>expand(!open)}>{open ? "Hide filters" : "Filter"}</button></div>
+    {lines && !error && <p className="log-match" data-exact={trace.exact}>
+      {trace.exact ? <><Icon name="check" size={14}/>{trace.count === 1 ? "This line was" : "These lines were"} written by your request</> :
+        !lines.length ? "The container wrote nothing at that moment" :
+        <>Lines from the same moment. {evidence.requestId && !trace.count ? "This service does not log the request ID, so some may belong to other requests." :
+          "Some may belong to other requests."}
+          {!evidence.requestId && enable && (tracing ? <b>Send again to match exactly.</b> :
+            <button className="link" title="Adds an X-Request-ID header. Works when the service writes that ID to its logs." onClick={enable}>Match my request exactly</button>)}</>}
+    </p>}
     <div className="log-controls" hidden={!open}>
       <strong>{demo ? "Simulated, " : ""}{scope}</strong>
       {evidence.requestId && <button className="btn ghost small" title={evidence.requestId}
@@ -80,11 +89,10 @@ function WindowLogs({evidence}:{evidence:Evidence}) {
       <LogExport lines={visible} scope={name+" · "+scope}/>
       <span role="status">{notice} {visible.length} of {trace.lines.length} lines</span>
       {evidence.requestId && <code className="trace-id">X-Request-ID {evidence.requestId}</code>}
-      {lines && evidence.requestId && !trace.count && <small>No matching ID recorded. Nearby lines may belong to other requests.</small>}
       <time title={new Date(start).toISOString()}>{name}, {new Date(start).toISOString().slice(11,23)} to {new Date(end).toISOString().slice(11,23)} UTC</time>
     </div>
     {error ? <p role="alert">{error}</p> : !lines ? <p role="status">Reading logs…</p> :
-      !visible.length ? <p>{lines.length ? "No matching lines" : "No lines in this window"}</p> :
+      !visible.length ? lines.length > 0 && <p>No lines match your filter</p> :
       <pre tabIndex={0}>{visible.map((line,i)=><LogLine key={i} line={line}/>)}</pre>}
     {lines?.length === 200 && <small>Showing the latest 200 lines. Earlier lines may be missing.</small>}
   </section>;

@@ -95,11 +95,13 @@ test("Overview renders demo, empty, refreshing, stale and cleared states", async
     else assert.match(html, /<main[^>]*>.*Collections/s);
     if (screen.type === ApiClient) {
       assert.match(html, /role="combobox" aria-label="HTTP method"/);
-      for (const label of ["New collection","New environment","Import collection","Save request","New request","Close request 1","Request URL","Stack vertically","parameter name 1","Open request history"]) {
+      for (const label of ["Add to collections","Active environment","Save request","New request","Close request 1","Request URL","parameter name 1","Open request history"]) {
         assert.ok(html.includes('aria-label="' + label + '"'), label);
       }
+      for (const text of ["New collection","New API project","New environment","Import collection","Import OpenAPI","Stack vertically","OAuth 2.0","Paste cURL","GraphQL","Checks"])
+        assert.ok(html.includes(">" + text + "<"), text);
       assert.match(html, /Send a request to see the response/);
-      assert.match(html, /<aside class="api-library".*Collections.*Environments.*<\/aside>.*class="api-workarea"/s);
+      assert.match(html, /<aside class="api-library".*Collections.*Found in containers.*History.*<\/aside>.*class="api-workarea"/s);
     }
   }
   const resource = (groups,failed=[]) => renderToStaticMarkup(h(WorkspaceContext.Provider,{value:{current,data}},
@@ -116,12 +118,12 @@ test("Overview renders demo, empty, refreshing, stale and cleared states", async
     h(Containers, {page:"Containers", openPort:()=>{}, state:{...header, failures:[], rows, id, q:"", status:"", ...overrides}})));
   assert.doesNotMatch(list(""), /Container health|Container details/);
   const all = list("");
-  for (const title of ["Compact rows","Sort by Name","Sort by Status","Sort by Image","Container status"]) {
+  for (const title of ["Sort by Name","Sort by Status","Container status"]) {
     assert.ok(all.includes('aria-label="' + title + '"'), title);
   }
   assert.doesNotMatch(all, /class="selection-bar"/);
   const filtered = list("", {status:"exited"});
-  assert.match(filtered, /aria-pressed="true" title="Stopped">Stopped <small>2/);
+  assert.match(filtered, /aria-pressed="true" title="Stopped">Stopped 2</);
   assert.match(filtered, /orders-worker/);
   assert.doesNotMatch(filtered, /stacklab-qa-api/);
   assert.match(list("",{q:"nothing-matches-this-name"}), /No results for this filter.*Clear filter/s);
@@ -132,7 +134,9 @@ test("Overview renders demo, empty, refreshing, stale and cleared states", async
   assert.match(list(""), /aria-label="Container tools".*?Terminal<\/button>/s);
   assert.doesNotMatch(list(""), />Logs<\/button>/);
   assert.match(list(""), /type="checkbox" class="sl-check"/);
-  assert.match(list(""), /role="combobox" aria-label="Status" aria-expanded="false"[^>]*>.*?All statuses/s);
+  assert.match(all, />All 6<\/button>.*Running 4.*Stopped 2/s);
+  assert.doesNotMatch(all, />Paused/);
+  assert.match(all, /Paste docker run/);
   assert.doesNotMatch(list(""), /<select(?![^>]*hidden)/);
   const { ComposeProject, ServicePreview } = await vite.ssrLoadModule("/src/components/ComposeProject.tsx");
   for(const engine of ["native","podman","local"]){
@@ -165,7 +169,7 @@ test("Overview renders demo, empty, refreshing, stale and cleared states", async
   assert.doesNotMatch(grouped, /Open terminal|row-terminal/);
   assert.match(grouped, /aria-label="Stop service-0"/);
   assert.match(grouped, /aria-label="Start service-1"/);
-  assert.match(grouped, /aria-label="Remove service-0"[^>]*aria-disabled="true"/);
+  assert.match(grouped, /aria-label="More actions for service-0"/);
   const projectsOnly = renderToStaticMarkup(h(WorkspaceContext.Provider, {value:{current,data}},
     h(Containers, { page:"Containers", state:{...header,failures:[],id:"",q:"",status:"compose",
       rows:[{...rows[0],compose_project:"kafka",name:"kafka-worker"},{...rows[1],compose_project:null,name:"standalone-test"}]}})));
@@ -207,8 +211,8 @@ test("Overview renders demo, empty, refreshing, stale and cleared states", async
   assert.doesNotMatch(recreate,/<input(?=[^>]*name="affinity")[^>]*disabled/);
 
   assert.match(selected, /class="terminal-bar".*?Terminal<\/button>/s);
-  assert.doesNotMatch(selected, /Recent logs|Filter log lines/);
-  for (const text of ["Select all containers matching filters", "Delete selected", "Terminal", "Files", "View logs"]) {
+  assert.doesNotMatch(selected, /Filter log lines/);
+  for (const text of ["Select all containers matching filters", "Delete selected", "Terminal", "Files", "Logs", "Stats", "Open logs"]) {
     assert.ok(selected.includes(text),text);
   }
   assert.match(selected, /aria-label="Select stacklab-qa-api"/);
@@ -217,14 +221,14 @@ test("Overview renders demo, empty, refreshing, stale and cleared states", async
   assert.match(selected, /Container details/);
   assert.match(selected, /Copy image name/);
   assert.match(selected, /Published ports.*18080.*8000/s);
-  assert.match(selected,/Test port 18080/);
+  assert.match(selected,/Test in API client/);
   assert.doesNotMatch(selected,/Open in API client/);
   assert.match(list("",{sources:[{engine:"local",label:"Docker"},{engine:"rootless",label:"Rootless"}]}),/Filter by runtime/);
   const multi = {...rows[0],ports:[...rows[0].ports,
     {host:"19090",target:"9090\/tcp",ip:"0.0.0.0"},{host:"18081",target:"8081\/udp",ip:"127.0.0.1"}]};
   const ports = list(rowKey(multi),{rows:[multi]});
   assert.match(ports,/Test port 19090/);
-  assert.doesNotMatch(ports,/in API client/);
+  assert.doesNotMatch(ports,/Test port 18081/);
   assert.doesNotMatch(list(rowKey(multi),{rows:[{...multi,state:"exited"}]}),/Open port/);
   const opened = renderToStaticMarkup(h(WorkspaceContext.Provider,{value:{current,data}},
     h(ApiClient,{header,rows:[multi],selected:rowKey(multi),initialPort:"19090"})));
@@ -265,7 +269,7 @@ test("Overview renders demo, empty, refreshing, stale and cleared states", async
   assert.doesNotMatch(empty, /Recently created/);
   assert.match(show({ header: {server, busy:false, failures:["Private Docker"]} }), /Unavailable: Private Docker/);
   assert.match(show({ rows: [{ ...rows[0], health: "unhealthy" }] }), /1 unhealthy/);
-  const icons = [...all.matchAll(/src="(\/icons\/[^"]+)"/g)];
+  const icons = [...opened.matchAll(/src="(\/icons\/[^"]+)"/g)];
   assert.ok(icons.length > 0);
   for (const [, path] of icons) assert.ok(statSync(root + "public" + path).size > 0, path);
 });

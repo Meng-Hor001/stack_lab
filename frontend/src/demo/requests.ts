@@ -79,6 +79,7 @@ export function simulateHttp(draft: Draft, rows: Container[]): Reply {
     JSON.stringify({ detail: !signedIn ? "Sign in required" : known && url.pathname.startsWith("/orders/") ? "Order missing" : "Not found" });
   const body = draft.method === "HEAD" ? "" : full;
   const ok = found || broken || large;
-  return { status: ok ? 200 : signedIn ? 404 : 401, url: url.href, body, ms: secure ? 31 : ok ? 23 : 28, headers: [["Content-Type", "application/json"]],
+  const ms = secure ? 31 : ok ? 23 : 28;
+  return { status: ok ? 200 : signedIn ? 404 : 401, url: url.href, body, ms, timing: { lookup: 0.2, connect: 0.8, tls: secure ? 6 : null, wait: ms - (secure ? 8 : 2), download: 1 }, headers: [["Content-Type", "application/json"]],
     bytes: large ? 1048576 : new TextEncoder().encode(body).length, truncated: large, binary: false };
 }

@@ -3,7 +3,7 @@ import type { EngineLimits, EngineReport, EngineResources } from "../domain/cont
 /** Sample engine services for the demo. Nothing here starts or stops a process. */
 export function demoEngine() {
   let running = true;
-  let limits: EngineLimits = { memory: 4, cpus: 4 };
+  let limits: EngineLimits = { memory: 4, cpus: 2 };
   const checks = ["podman", "Rootless networking", "Docker CLI", "User systemd"]
     .map(name => ({ name, ok: true, problem: null }));
   return {
@@ -16,7 +16,7 @@ export function demoEngine() {
         socket: "$XDG_RUNTIME_DIR/" + (target === "podman" ? "podman/podman.sock" : target === "rootless" ? "docker.sock" : "stacklab/docker.sock") };
     },
     async engineResources(): Promise<EngineResources | null> {
-      return { memory: limits.memory * 1024, cpus: limits.cpus, host_memory: 16384, host_cpus: 8, running, shared: false };
+      return { memory: limits.memory * 1024, cpus: limits.cpus, host_memory: 15258, host_cpus: 8, running, shared: false };
     },
     async setEngineResources(next: EngineLimits) { limits = next; },
     async manageStacklab(start: boolean, target = "native") {

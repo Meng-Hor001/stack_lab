@@ -13,16 +13,20 @@ test("orders 404 keeps the previous 200 separate and renders returned markup as 
     optimizeDeps:{noDiscovery:true},
   });
   t.after(() => vite.close());
-  const {HttpResponse} = await vite.ssrLoadModule("/src/components/HttpResponse.tsx");
+  const {HttpResponse,PreviousResponse} = await vite.ssrLoadModule("/src/components/HttpResponse.tsx");
   const orders = id => simulateHttp({method:"GET",params:[],url:"http://127.0.0.1:18080/orders/"+id},
     [{id:"8f2c9a14d7b1",state:"running",ports:[{target:"8000/tcp",host:"18080"}]}]);
-  const render = prior => renderToStaticMarkup(createElement(HttpResponse,{result:orders(2),prior}));
+  // The previous reply opens from the Compare tab.
+  const current = renderToStaticMarkup(createElement(HttpResponse,{result:orders(2),prior:orders(1)}));
+  assert.match(current, /404/);
+  assert.match(current, /Order missing/);
+  assert.match(current, />Compare</);
+  assert.doesNotMatch(current, /ready/);
+  const render = reply => renderToStaticMarkup(createElement(PreviousResponse,{reply}));
   const html = render(orders(1));
   assert.match(html, /Previous, 200 OK/);
   assert.match(html, /ready/);
-  assert.match(html, /404/);
-  assert.match(html, /Order missing/);
-  assert.doesNotMatch(render(), /Previous,/);
+  assert.doesNotMatch(html, /Order missing/);
   const unsafe = {...orders(1),body:"<script>sample</script>",truncated:true};
   assert.match(render(unsafe), /&lt;script&gt;sample/);
   assert.match(render(unsafe), /Truncated/);

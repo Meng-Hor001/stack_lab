@@ -292,34 +292,56 @@ pub async fn about_system() -> Reply<serde_json::Value> {
     work(|| Ok(crate::adapters::host::about_system())).await
 }
 
+/// Opens one address in the default browser. Callers pass fixed or checked addresses only.
+fn browse(url: &str) -> crate::domain::Result<()> {
+    #[cfg(target_os = "linux")]
+    let mut command = std::process::Command::new("/usr/bin/xdg-open");
+    #[cfg(target_os = "macos")]
+    let mut command = std::process::Command::new("/usr/bin/open");
+    #[cfg(windows)]
+    let mut command = {
+        let mut c = std::process::Command::new("rundll32.exe");
+        c.arg("url.dll,FileProtocolHandler");
+        c
+    };
+    let status = command
+        .arg(url)
+        .status()
+        .map_err(|_| "Unable to open the browser.")?;
+    if !status.success() {
+        return Err("Unable to open the browser.".into());
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn open_stacklab_project(releases: bool) -> Reply<()> {
     work(move || {
-        let url = if releases {
+        browse(if releases {
             "https://github.com/Meng-Hor001/stack_lab/releases/latest"
         } else {
             "https://github.com/Meng-Hor001/stack_lab"
-        };
-        #[cfg(target_os = "linux")]
-        let mut command = std::process::Command::new("/usr/bin/xdg-open");
-        #[cfg(target_os = "macos")]
-        let mut command = std::process::Command::new("/usr/bin/open");
-        #[cfg(windows)]
-        let mut command = {
-            let mut c = std::process::Command::new("rundll32.exe");
-            c.arg("url.dll,FileProtocolHandler");
-            c
-        };
-        let status = command
-            .arg(url)
-            .status()
-            .map_err(|_| "Unable to open the browser.")?;
-        if !status.success() {
-            return Err("Unable to open the browser.".into());
-        }
-        Ok(())
+        })
     })
     .await
+}
+
+/// Reads the startup setting, or changes it first when `enabled` has a value.
+#[tauri::command]
+pub async fn start_with_computer(enabled: Option<bool>) -> Reply<bool> {
+    work(move || {
+        if let Some(on) = enabled {
+            crate::adapters::autostart::set(on)?;
+        }
+        crate::adapters::autostart::enabled()
+    })
+    .await
+}
+
+/// Opens a published port. Only this computer's loopback address can be opened.
+#[tauri::command]
+pub async fn open_local_port(port: std::num::NonZeroU16) -> Reply<()> {
+    work(move || browse(&format!("http://127.0.0.1:{port}"))).await
 }
 
 #[tauri::command]
@@ -514,6 +536,7 @@ pub async fn local_https(
             }
             _ if action.starts_with("remove:https://")=>{proxy.remove(&action[7..])?;proxy.status()}
             "status"=>proxy.status(),
+            _ if action.starts_with("container:")=>proxy.for_container(&action[10..]),
             "start"=>{
                 let route=route.ok_or("Choose a route.")?;
                 let (host,upstream)=route.address()?;

@@ -92,6 +92,24 @@ pub fn validate_storage(document: &str) -> Result<()> {
                 return Err(SECRET.into());
             }
         }
+        if let Some(captures) = req.get("captures") {
+            let rows = captures
+                .as_array()
+                .filter(|rows| rows.len() <= 16)
+                .ok_or(INVALID)?;
+            // Only where to find a value and its variable name. Never the value itself.
+            if !rows.iter().all(|row| {
+                row.as_array().is_some_and(|pair| {
+                    pair.len() == 2
+                        && pair.iter().all(|text| {
+                            text.as_str()
+                                .is_some_and(|s| !s.is_empty() && s.encode_utf16().count() <= 512)
+                        })
+                })
+            }) {
+                return Err(INVALID.into());
+            }
+        }
         let url = req["url"].as_str().ok_or(INVALID)?;
         let authority = url
             .trim()
@@ -122,6 +140,26 @@ pub fn validate_storage(document: &str) -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[test]
+fn captures_hold_a_pointer_and_a_name() {
+    use serde_json::json;
+    let check = |captures| {
+        validate_storage(&json!({"requests":[{"url":"","captures":captures}]}).to_string()).is_ok()
+    };
+    assert!(check(json!([["/customer/id", "customer_id"]])));
+    assert!(check(json!([])));
+    for bad in [
+        json!({}),
+        json!([["/id"]]),
+        json!([["/id", ""]]),
+        json!([["/id", 1]]),
+        json!([["/id", "id", "value"]]),
+        json!(vec![json!(["/id", "id"]); 17]),
+    ] {
+        assert!(!check(bad));
+    }
 }
 
 #[test]

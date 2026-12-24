@@ -6,7 +6,7 @@ StackLab has applied to SignPath Foundation. Signing through SignPath is pending
 ## Checking a download
 
 Download the installer and `SHA256SUMS` from the [same release](https://github.com/Meng-Hor001/stack_lab/releases).
-In PowerShell, run `Get-FileHash .\StackLab_1.25.0_x64-setup.exe -Algorithm SHA256`
+In PowerShell, run `Get-FileHash .\StackLab_0.1.0_x64-setup.exe -Algorithm SHA256`
 using your installer’s filename. Compare the result with the corresponding entry.
 If they differ, do not run the installer. A match checks file integrity only.
 Report discrepancies through [Security](SECURITY.md).

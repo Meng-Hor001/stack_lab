@@ -119,6 +119,7 @@ fn tls_ready(dir: &Path, host: &str, port: u16, challenge: &str) -> Result<bool>
 struct Active {
     child: Child,
     url: String,
+    container: String,
     stop: Arc<AtomicBool>,
 }
 impl Drop for Active {
@@ -140,6 +141,17 @@ impl Proxy {
         let mut state = self.0.lock().map_err(|_| BUSY)?;
         state.retain_mut(|r| matches!(r.child.try_wait(), Ok(None)));
         Ok(state.iter().map(|r| r.url.clone()).collect())
+    }
+
+    /// Addresses that lead to one container.
+    pub fn for_container(&self, id: &str) -> Result<Vec<String>> {
+        let mut state = self.0.lock().map_err(|_| BUSY)?;
+        state.retain_mut(|r| matches!(r.child.try_wait(), Ok(None)));
+        Ok(state
+            .iter()
+            .filter(|r| r.container == id)
+            .map(|r| r.url.clone())
+            .collect())
     }
 
     pub fn remove(&self, url: &str) -> Result<()> {
@@ -243,6 +255,7 @@ impl Proxy {
         let mut active = Active {
             child,
             url: url.clone(),
+            container: route.link.container.clone(),
             stop: stop.clone(),
         };
         active

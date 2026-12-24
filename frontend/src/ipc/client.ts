@@ -51,6 +51,9 @@ export function desktopClient(bridge: ReturnType<typeof desktopBridge>, engine: 
     resizeWindow: (direction: string) => call<void>("plugin:window|start_resize_dragging", {label: "main", value: direction}),
     aboutSystem: () => call<SystemDetails>("about_system"),
     openProject: (releases: boolean) => call<void>("open_stacklab_project", { releases }),
+    openLocalPort: (port: number) => call<void>("open_local_port", { port }),
+    /** Reads the setting when `enabled` is null. */
+    startWithComputer: (enabled: boolean | null) => call<boolean>("start_with_computer", { enabled }),
     checkUpdate: () => call<UpdateOffer | null>("check_update"),
     installUpdate: (version:string, receive:(progress:UpdateProgress)=>void) =>
       call<void>("install_update",{version,output:new Channel<UpdateProgress>(receive)}),
@@ -68,7 +71,7 @@ export function desktopClient(bridge: ReturnType<typeof desktopBridge>, engine: 
     composeWorkspace:(server:string,generation:string,operation:ComposeOperation,token?:string,yaml?:string,profiles?:string[])=>
       call<ComposeResponse>("compose_workspace",{engine,server,generation,request:{operation,...(profiles?.length?{profiles}:{}),...(token?{token}:{}),...(yaml!==undefined?{yaml}:{})}}),
     composeProject: (server:string,generation:string,up:boolean) => call<string>("compose_project",{engine,server,generation,up}),
-    localHttps: (action:"status"|"stop"|"start"|"export_ca"|`remove:${string}`,route:{label:string;port:number;link:import("../domain/serviceLink").Link}|null=null)=>call<string[]>("local_https",{action,route}),
+    localHttps: (action:"status"|"stop"|"start"|"export_ca"|`remove:${string}`|`container:${string}`,route:{label:string;port:number;link:import("../domain/serviceLink").Link}|null=null)=>call<string[]>("local_https",{action,route}),
     runWorkflow: (id:string,generation:string,document:string) => call<{history:"saved"|"disabled"|"unavailable";passed:boolean;started:boolean;steps:{index:number;expected:number;actual:number;ms:number;passed:boolean}[]}>("run_workflow",{engine,id,generation,document}),
     apiLibrary: (workspace: string, revision: number, document: string | null) =>
       call<[number,string | null]>("api_library", {workspace,revision,document}),

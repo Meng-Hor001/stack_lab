@@ -8,7 +8,10 @@ export type Draft = {
   id: string; method: Method; url: string; params: Pair[]; headers: Pair[];
   format: "none" | "raw" | "json"; body: string; auth: Auth | null;
 };
+/** Milliseconds per step. `tls` is null without HTTPS. */
+export type Timing = { lookup:number; connect:number; tls:number|null; wait:number; download:number };
 export type Reply = {
+  timing?:Timing|null;
   start?:number; end?:number;
   url: string; status: number; ms: number; headers: Pair[]; body: string;
   truncated: boolean; binary: boolean; bytes: number;

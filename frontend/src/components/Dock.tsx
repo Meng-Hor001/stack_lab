@@ -11,7 +11,7 @@ import { demo, desktop, runtimeClient, engine, type Container } from "../invento
 import { Select } from "./Select";
 import { TAB_LIMIT, freeNumber, type TabShortcut } from "../ipc/terminal";
 
-type Props = { row: Container; visible: boolean; offline: boolean; open: number; summary?: string; metrics?: () => void; start?: () => void };
+type Props = { row: Container; visible: boolean; offline: boolean; open: number; shell?: number; summary?: string; metrics?: () => void; start?: () => void };
 
 const ShellPane = lazy(() => import("./ShellPane"));
 type Tab = { key: number; shell: "sh" | "bash"; number: number; name: string };
@@ -40,6 +40,7 @@ export function Dock(props: Omit<Props, "row"> & { row: Container | null; place?
   const next = useRef(1);
   const lastTab = useRef(0);
   const previousOpen = useRef(open);
+  const previousShell = useRef(props.shell);
   const [showLogs, setShowLogs] = useState(false);
   const [states, setStates] = useState<Record<number, string>>({});
   const [renaming, rename] = useState(0);
@@ -97,6 +98,10 @@ export function Dock(props: Omit<Props, "row"> & { row: Container | null; place?
     }
     previousOpen.current = open;
   }, [open]);
+  useEffect(() => {
+    if (props.shell && props.shell !== previousShell.current) connect();
+    previousShell.current = props.shell;
+  }, [props.shell]);
   const stopped = !!row && row.state !== "running";
   const hint = !desktop ? "Terminal requires the desktop app" : !row ? "Opens a shell on this computer" : offline ? "Reconnect the runtime first" :
     stopped ? "Start the container to open a terminal" : !enabled ? "Refresh to verify the running container" : "Open container terminal";

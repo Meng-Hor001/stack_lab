@@ -32,21 +32,23 @@ window.addEventListener("load",async()=>{
   const active='button[aria-label="Active environment"]';
   const url='.api-editor:not([hidden]) [aria-label="Request URL"]';
   const template="{{base_url}}/orders";
-  const toggle=()=>press(label("Toggle API library"));
+  const toggle=()=>press(label("Show collections"));
   const report=passed=>fetch("/RESULT_TOKEN",{method:"POST",body:JSON.stringify({passed,step})});
   try {
     await press('.side-link[aria-label="API client"]');
     await find(".api-client");
     if(document.querySelector(".api-client[data-library=false]")) await toggle();
     if("LIBRARY_PHASE"==="create"){
-      await press(label("New collection"));
+      await press(label("Add to collections"));
+      await press(".popup button b","New collection");
       await fill(name,"Orders");
       await click("Create collection");
       (await find(".library-row button[aria-expanded]")).focus();
       await press(label("New folder in Orders"));
       await fill(name,"Reads");
       await click("Create folder");
-      await press(label("New environment"));
+      await press(active);
+      await press('[role="option"]',"New environment");
       await fill(name,"Development");
       await fill(label("Variable 1"),"base_url");
       await fill(label("Value 1"),"https://dev.test");
@@ -56,7 +58,8 @@ window.addEventListener("load",async()=>{
       await fill(label("Value 2"),"session-fixture");
       await click("Create environment");
       await find(active,"Development");
-      await press(label("New environment"));
+      await press(active);
+      await press('[role="option"]',"New environment");
       await fill(name,"Staging");
       await press('button[aria-label="Copy variables from"]');
       await press('[role="option"]',"Development");
@@ -74,7 +77,7 @@ window.addEventListener("load",async()=>{
       await find(".variable-options button","base_url");
       if(document.querySelectorAll(".variable-options button").length!==1) throw Error();
       (await find(url)).dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true,cancelable:true}));
-      await find(".api-destination code","https://stage.test");
+      await find(".api-editor:not([hidden]) footer span","Sends to stage.test");
       await fill(url,template);
       await press(".api-address button","Save");
       await fill(name,"List orders");
@@ -82,7 +85,7 @@ window.addEventListener("load",async()=>{
       await press('[role="option"]',"Orders / Reads");
       await press("dialog[open] button","Save");
     }
-    await find(".library-collection");
+    await find(".library-row button[aria-expanded]");
     await find(".library-folder");
     await find(active,"Staging");
     const original=await find(".library-request span","List orders");
@@ -94,7 +97,7 @@ window.addEventListener("load",async()=>{
       rename.blur();
       const copy=await find(".library-request span","List orders (copy)");
       const source=copy.closest("button");
-      const target=document.querySelector(".library-collection").closest(".library-row");
+      const target=document.querySelector(".library-row button[aria-expanded]").closest(".library-row");
       const dataTransfer=new DataTransfer();
       function send(el,type){
         el.dispatchEvent(new DragEvent(type,{bubbles:true,cancelable:true,dataTransfer}));
@@ -124,18 +127,22 @@ window.addEventListener("load",async()=>{
     await find(".library-children .library-children .library-request span","List orders");
     await press(".library-request span","List orders");
     if((await find(url)).value!==template) throw Error();
-    await find(".api-destination code","https://stage.test");
-    if(document.querySelector(".api-client[data-library=true]")) await toggle();
+    await find(".api-editor:not([hidden]) footer span","Sends to stage.test");
+    if(document.querySelector(".api-client[data-library=true]")){
+      await press(label("More tools"));
+      await press(".head-tools .btn","Hide collections");
+    }
     await press(active,"Staging");
     await press('[role="option"]',"Development");
-    await find(".api-destination code","https://dev.test");
+    await find(".api-editor:not([hidden]) footer span","Sends to dev.test");
     if("LIBRARY_PHASE"==="create"){
       await press(active,"Development");
       await press('[role="option"]',"Staging");
       await find(active,"Staging");
     } else {
       await toggle();
-      await press(label("Edit environment"));
+      await press(active);
+      await press('[role="option"]',"Edit Development");
       const secret=await find(label("Value 2"));
       if(secret.type!=="password" || secret.value) throw Error();
     }

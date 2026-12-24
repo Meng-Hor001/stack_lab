@@ -26,8 +26,8 @@ window.addEventListener("load", async () => {
   }
   const dialog = () => document.querySelector("dialog[open]");
   async function menu(action) {
-    await click('[aria-label="More actions"]');
-    await click(".container-inspector button", action);
+    await click('[data-selected=true] [data-action=more]');
+    await click(".action-menu button", action);
     return find("dialog[open]");
   }
   async function submit(label) {
@@ -54,8 +54,8 @@ window.addEventListener("load", async () => {
     await click('.api-address button', 'Send');
     if (window.previewResponse) {
       await wait("Orders health response", () => document.querySelector(".api-response .api-status b")?.textContent.startsWith("200"));
-      await find(".log-title h3","Request ID match");
-      await click(".log-title button","Open logs");
+      await find(".log-match","written by your request");
+      await click(".log-title button","Filter");
       await wait("only matching log", () => document.querySelectorAll(".request-logs .log-line").length === 1);
       await click(".log-controls button","Export");
       const preview = await find('[aria-label="Export preview"]');
@@ -71,11 +71,14 @@ window.addEventListener("load", async () => {
       await report(true);
       return;
     }
-    await click('.api-response button', 'Checks');
-    const status = await find('.response-checks input');
+    // The request is locked until its response arrives.
+    await find('.api-response .api-status b', '200 OK');
+    await click('.api-request .api-tabset button', 'Checks');
+    await click('.request-checks button', 'Add check');
+    const status = await find('[aria-label="Expected status"]');
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(status, "200");
     status.dispatchEvent(new Event("input", {bubbles:true}));
-    await find('.response-checks p', 'Pass · Status 200 · expected 200');
+    await find('.api-editor:not([hidden]) footer [data-tone=mint]', '1 of 1 checks passed');
     await click('.api-address button', 'Save');
     await submit("Save");
     await click('.api-response button', 'Compare');
@@ -85,7 +88,7 @@ window.addEventListener("load", async () => {
     await find('.response-diff button', 'Unpin');
     await find('.response-diff th', 'Baseline');
     await find('.response-diff th', 'Current');
-    if (document.querySelector('.api-client[data-library=false]')) await click('[aria-label="Toggle API library"]');
+    if (document.querySelector('.api-client[data-library=false]')) await click('[aria-label="Show collections"]');
     await click('[aria-label="Run Orders"]');
     await click('.run-picker label', 'GET Health check');
     await click('dialog[open] button', 'Run selected');
@@ -99,7 +102,7 @@ window.addEventListener("load", async () => {
     // Exercise the native cancel event path. WebDriver separately tests physical Escape.
     if (rename.requestClose) rename.requestClose();
     else rename.dispatchEvent(new Event("cancel", {cancelable:true}));
-    await wait("cancel restored focus", () => !dialog() && document.activeElement.getAttribute("aria-label")==="More actions");
+    await wait("cancel restored focus", () => !dialog() && document.activeElement.dataset.action==="more");
     await menu("Rename");
     await fill("newName", "orders-db");
     await click("dialog[open] button", "Rename");
@@ -110,7 +113,9 @@ window.addEventListener("load", async () => {
     await menu("Pause");
     await submit("Pause");
     await find('[aria-label="Resume dialog-check"]');
-    await wait("paused deletion blocked", () => document.querySelector('[aria-label="Remove dialog-check"]')?.getAttribute("aria-disabled")==="true");
+    await click('[data-selected=true] [data-action=more]');
+    await wait("paused deletion blocked", () => document.querySelector('[aria-label="Remove dialog-check"]')?.disabled);
+    await click('[data-selected=true] [data-action=more]');
     await click('[aria-label="Resume dialog-check"]');
     await submit("Resume");
     await find('[aria-label="Stop dialog-check"]');

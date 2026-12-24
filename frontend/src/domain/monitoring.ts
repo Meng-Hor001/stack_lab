@@ -1,4 +1,5 @@
-import type { Profile } from "./runtimes.ts";
+import { rowKey, type Profile } from "./runtimes.ts";
+import type { Container } from "./containers.ts";
 import type { Sample } from "./history.ts";
 
 export type Reading = Omit<Sample, "started"> & { id: string; name: string; cpu_ns: number | null };
@@ -98,6 +99,21 @@ export function totals(series: Iterable<Series>) {
     for (const key of Object.keys(sum) as Measure[]) if (last[key] !== null) sum[key] = (sum[key] ?? 0) + last[key];
   }
   return sum;
+}
+
+/** The latest reading of a running container. Old readings are left out instead of looking current. */
+export function currentUsage(series: Map<string, Series>, row: Pick<Container, "id" | "runtime" | "state">, now: number) {
+  if (row.state !== "running") return;
+  const found = row.runtime ? series.get(rowKey(row)) : [...series.values()].find(({ id }) => id === row.id);
+  const last = found?.live ? found.points.at(-1) : undefined;
+  return last && now - last.time <= gapMs ? last : undefined;
+}
+
+/** Adds known values. The sum stays unknown when nothing could be read. */
+export function sumUsage(points: (Usage | undefined)[]) {
+  const sum = (measure: "cpu" | "memory") => points.reduce<number | null>((total, point) =>
+    point?.[measure] == null ? total : (total ?? 0) + point[measure], null);
+  return { cpu: sum("cpu"), memory: sum("memory") };
 }
 
 export type Sort = "name" | "cpu" | "memory" | "network" | "disk";

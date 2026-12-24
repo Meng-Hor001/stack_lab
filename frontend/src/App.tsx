@@ -12,11 +12,12 @@ import { EnginePicker } from "./screens/EnginePicker";
 import { useEngineControl } from "./state/useEngineControl";
 import { useRequestHistory } from "./state/useRequestHistory";
 import { useWorkspaces } from "./state/Workspaces";
+import { firstPage, startsEngine } from "./state/preferences";
 import { ResourceView } from "./screens/ResourceView";
 import { useUpdates } from "./state/useUpdates";
 import { About } from "./components/About";
 import { useState, useEffect } from "react";
-import { demo, desktop, engine, remote, resetDemo } from "./inventory";
+import { demo, desktop, engine, engineState, remote, resetDemo } from "./inventory";
 import { rowKey } from "./domain/runtimes";
 import type { Page } from "./domain/resources";
 
@@ -32,7 +33,7 @@ const ApiClient = lazy(async () => ({default:(await import("./screens/ApiClient"
 export function App() {
   const [page, setPage] = useState<Page>(() =>
     desktop && engine === "native" && window.sessionStorage.getItem("stacklab.setup") === "native"
-      || desktop && engine === "remote" && !remote.available() ? "Engine Center" : "Containers"
+      || desktop && engine === "remote" && !remote.available() ? "Engine Center" : firstPage()
   );
   const { current, beforeLeave } = useWorkspaces();
   const [sidebarPreference, setSidebarPreference] = useState<boolean | undefined>(() => {
@@ -56,17 +57,24 @@ export function App() {
   }
   const state = useInventory(page);
   const [resourceKey,focusResource]=useState("");
+  const [requested,request]=useState<{id:string;port:string}>();
   const inventory = useResourceSummary(state.sources);
   const resources = inventory?.data;
   const { metrics, history } = useOverview();
   const updates = useUpdates(() => !beforeLeave?.current);
   const control = useEngineControl(() => void state.refresh());
+  useEffect(() => {
+    // Once per launch. Reloading the window must not restart an engine the user stopped.
+    if (!desktop || !control.report || !startsEngine() || window.sessionStorage.getItem("stacklab.engineStarted")) return;
+    window.sessionStorage.setItem("stacklab.engineStarted", "yes");
+    if (!control.report.active && !engineState(control.report).missing.length) void control.manage(true);
+  }, [control.report]);
   const { entries } = useRequestHistory(current?.id);
   const [reconnecting, setReconnecting] = useState(true);
   const [resetting, askReset] = useState(false);
   const [toast, notify] = useState<Notice | null>(null);
   useEffect(() => { if (!state.stale) setReconnecting(true); }, [state.stale]);
-  const monitoring = useMonitoring(state.sources, page === "Monitoring", alert => {
+  const monitoring = useMonitoring(state.sources, page === "Monitoring", page === "Containers" || page === "Settings", alert => {
     if (page !== "Monitoring") notify({ tone: "amber", title: alert.name + " is above its " + (alert.measure === "cpu" ? "CPU" : "memory") + " limit",
       detail: percent(alert.value) + " on " + alert.label + ", limit " + alert.limit + "%" });
   });
@@ -77,6 +85,7 @@ export function App() {
     state.toggle(false);
     state.setMonitor(false);
     focusResource("");
+    if (next !== "API client") request(undefined);
     setPage(next);
     return true;
   }
@@ -127,7 +136,7 @@ export function App() {
         {state.stale && page !== "Engine Center" && <PageBanner title={"Stale snapshot from " + state.time + ". Container actions are disabled"} action={<button className="btn small" disabled={state.busy} onClick={() => void state.refresh()}>
           {state.busy ? "Reconnecting…" : "Reconnect"}</button>}/>}
         {page === "API client" && <Suspense fallback={<p role="status">Opening API client…</p>}><ApiClient header={header} rows={state.stale ? [] : state.rows}
-          selected="" refresh={() => state.refresh()} navigate={navigate} notify={notify}/></Suspense>}
+          selected={requested?.id ?? ""} initialPort={requested?.port} refresh={() => state.refresh()} navigate={navigate} notify={notify}/></Suspense>}
         {page === "Overview" && <Overview rows={state.rows} snapshotServer={state.snapshotServer} time={state.time} error={state.error}
           header={header} navigate={navigate} inventory={inventory} metrics={metrics} history={history} latest={entries[0]}
           inspect={id => { void navigate("Containers"); state.filter(""); state.search(""); state.select(id); }}
@@ -140,11 +149,12 @@ export function App() {
         {page === "Engine Center" && (state.stale && reconnecting && engine !== "remote" ?
           <EnginePicker lost={state.time} reconnect={() => void state.refresh()} dismiss={() => setReconnecting(false)}/> :
           <EngineCenter navigate={navigate} control={control}/>)}
-        {page === "Settings" && <Settings engineChanged={() => void control.check()} header={header} containers={state.rows.length} rows={state.stale ? [] : state.rows}/>}
+        {page === "Settings" && <Settings monitoring={monitoring} updates={updates} engineSupported={control.supported} engineChanged={() => void control.check()} header={header} containers={state.rows.length} rows={state.stale ? [] : state.rows}/>}
         <Containers links={{groups:inventory?.groups,inspect:(page,key)=>{
           void navigate(page);
           focusResource(key);
-        }}} page={page} navigate={navigate} state={state} notify={notify} />
+        }}} page={page} navigate={navigate} state={state} notify={notify}
+          series={monitoring.series} openPort={(row, port) => { request({ id: rowKey(row), port }); void navigate("API client"); }} />
       </div>
       <ConfirmDialog open={resetting} title="Reset demo data" confirm="Reset demo"
         description="Restore the sample containers and clear demo history." onClose={() => askReset(false)} onConfirm={async () => {

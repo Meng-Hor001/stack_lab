@@ -16,6 +16,7 @@ fn main() {
         });
         std::process::exit(code);
     }
+    let background = args.iter().any(|a| a == adapters::autostart::BACKGROUND);
     use adapters::terminal::Terminals;
     use tauri::Manager;
     tauri::Builder::default()
@@ -28,6 +29,14 @@ fn main() {
         .manage(adapters::streams::Streams::default())
         .manage(adapters::https::Proxy::default())
         .manage(adapters::logs::Follow::default())
+        .setup(move |app| {
+            if background {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.minimize();
+                }
+            }
+            Ok(())
+        })
         .on_page_load(|view, payload| {
             if matches!(payload.event(), tauri::webview::PageLoadEvent::Started) {
                 view.state::<Terminals>().clear();
@@ -69,6 +78,8 @@ fn main() {
             commands::host_metrics,
             commands::about_system,
             commands::open_stacklab_project,
+            commands::open_local_port,
+            commands::start_with_computer,
             commands::requests::send_request,
             commands::requests::grpc_call,
             commands::requests::proto_methods,

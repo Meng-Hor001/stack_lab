@@ -5,7 +5,7 @@ import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createServer } from "vite";
 import { demoUsage } from "../src/demo/monitoring.ts";
-import { alerts, axisMax, bytes, csv, everyMs, keepMs, memoryPercent, readRules, record, runs, sorted, totals, usage } from "../src/domain/monitoring.ts";
+import { alerts, axisMax, bytes, csv, currentUsage, everyMs, keepMs, memoryPercent, readRules, record, runs, sorted, sumUsage, totals, usage } from "../src/domain/monitoring.ts";
 
 const source = { engine: "local", server: "srv", label: "Docker" };
 const reading = (id, seconds, over = {}) => ({ id, name: id, read: new Date(seconds * 1000).toISOString(), cpu: null, cpu_ns: seconds * 5e8,
@@ -122,4 +122,14 @@ test("the Monitoring page renders its empty, live and alerting states", async t 
   assert.match(html, /No reading from Podman/);
   assert.match(html, /aria-sort="descending"/);
   assert.doesNotMatch(html, /NaN|undefined|Infinity/);
+});
+
+test("the container list shows only fresh readings of running containers", () => {
+  const series = play([[0, pass(reading("a", 0))], [5, pass(reading("a", 5))]]);
+  const row = { id: "a", state: "running", runtime: { engine: "local", server: "srv" } };
+  assert.equal(currentUsage(series, row, 5000).cpu, 50);
+  assert.equal(currentUsage(series, { ...row, state: "exited" }, 5000), undefined);
+  assert.equal(currentUsage(series, { ...row, runtime: { engine: "remote", server: "srv" } }, 5000), undefined);
+  assert.equal(currentUsage(series, row, 60000), undefined, "an old reading is not current");
+  assert.deepEqual(sumUsage([undefined, { cpu: 2, memory: null }, { cpu: 3, memory: null }]), { cpu: 5, memory: null });
 });

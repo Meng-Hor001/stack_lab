@@ -42,7 +42,7 @@
 .state-badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: none; }
 .state-badge[data-state=running] { color: var(--color-mint); background: var(--color-mint-dim); }
 .state-badge[data-state=paused], .state-badge[data-state=restarting] { color: var(--color-amber); background: var(--color-amber-dim); }
-.state-badge[data-state=dead] { color: var(--color-danger); background: var(--color-danger-dim); }
+.state-badge:is([data-state=dead], [data-state=failed]) { color: var(--color-danger); background: var(--color-danger-dim); }
 
 .glyph { display: inline-flex; align-items: center; justify-content: center; gap: 0; flex: none; width: 32px; height: 32px; border-radius: 8px; color: var(--color-soft); background: var(--color-raised); }
 .glyph[data-running=true] { color: var(--color-mint); background: var(--color-mint-dim); }
@@ -121,7 +121,7 @@ dialog.sheet::backdrop { background: var(--scrim); backdrop-filter: none; }
 .field { display: grid; gap: 6px; min-width: 0; font: 500 12px/17px var(--font-sans); color: var(--color-soft); }
 .field > :is(input, textarea, .sl-select) { width: 100%; }
 .field :is(input, .sl-select) { height: 36px; border-radius: 8px; font: 400 13px/19px var(--font-sans); color: var(--color-ink); }
-.field textarea { border-radius: 8px; padding-block: 8px; font: 13px/20px var(--font-mono); color: var(--color-ink); }
+.field textarea { height: auto; border-radius: 8px; padding-block: 8px; font: 13px/20px var(--font-mono); color: var(--color-ink); }
 .field small { font: 400 12px/17px var(--font-sans); color: var(--color-muted); }
 .field input[aria-invalid=true] { border-color: var(--color-danger-line); }
 .field .invalid { color: var(--color-danger); }

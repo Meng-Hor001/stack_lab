@@ -25,6 +25,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Install the published release with the install script
+        timeout-minutes: 5
+        run: |
+          sh packaging/install.sh
+          app=/Applications/StackLab.app
+          test -d "$app" || app=$HOME/Applications/StackLab.app
+          test -x "$app/Contents/MacOS/stacklab"
+          sh packaging/install.sh
+          rm -rf "$app"
       - name: Install Caddy for local HTTPS acceptance
         run: brew install caddy
       - name: Verify local HTTPS lifecycle on macOS
@@ -69,6 +78,14 @@ jobs:
       - name: Verify checked-out revision
         shell: bash
         run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Install the published release with the install script
+        if: runner.os == 'Windows'
+        timeout-minutes: 5
+        shell: cmd
+        run: |
+          powershell -ExecutionPolicy Bypass -c "Get-Content -Raw packaging/install.ps1 | iex" || exit /b 1
+          if not exist "%LOCALAPPDATA%\StackLab\stacklab.exe" exit /b 1
+          "%LOCALAPPDATA%\StackLab\uninstall.exe" /S
       - name: Install Caddy for local HTTPS acceptance
         if: runner.os == 'Windows'
         shell: pwsh

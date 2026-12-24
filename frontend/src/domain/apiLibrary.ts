@@ -8,6 +8,8 @@ export type Group = Named & { parent:string; description?:string };
 export type Switches = { disabledParams?:number[]; disabledHeaders?:number[] };
 export type Template = Omit<Draft,"id"|"link"|"auth"|"format"> & Switches & {
   checks?:Checks;
+  /** JSON pointer and the variable that keeps its value. */
+  captures?:Pair[];
   target?:Target;
   format:Draft["format"] | "form"; form?:Pair[]; disabledForm?:number[];
 };
@@ -66,6 +68,12 @@ export function validate(lib:Library) {
       check(c && Object.keys(c).length === Object.keys(emptyChecks).length &&
         (Object.keys(emptyChecks) as (keyof Checks)[]).every(k => typeof c[k] === "string" && c[k].length <= 512),
         "Invalid saved response checks.");
+    }
+    if (r.captures !== undefined) {
+      check(Array.isArray(r.captures) && r.captures.length <= 16,"Save up to 16 values from each response.");
+      validPairs(r.captures,16);
+      check(r.captures.every(([pointer]) => pointer.startsWith("/") && pointer.length <= 512),"Start each saved value with /, such as /customer/id.");
+      check(r.captures.every(([,key]) => key.length <= 512 && /^[a-zA-Z_][\w.-]*$/.test(key)),"Use variable names starting with a letter or underscore.");
     }
     if (r.target !== undefined) {
       const t = r.target;
@@ -156,8 +164,8 @@ export function importData(data:string): Pick<Library,"groups"|"requests"> {
   const ids = new Map(groups.map(g => [g.id,crypto.randomUUID()]));
   return {
     groups:groups.map(g => ({name:g.name,id:ids.get(g.id)!,parent:ids.get(g.parent) ?? "",...(g.description ? {description:g.description} : {})})),
-    requests:requests.map(({checks,name,group,url,method,params,headers,format,body,disabledParams,disabledHeaders,form,disabledForm}) =>
-      ({checks,id:crypto.randomUUID(),name,group:ids.get(group)!,url,method,params,headers,format,body,disabledParams,disabledHeaders,form,disabledForm})),
+    requests:requests.map(({checks,captures,name,group,url,method,params,headers,format,body,disabledParams,disabledHeaders,form,disabledForm}) =>
+      ({checks,...(captures?.length ? {captures} : {}),id:crypto.randomUUID(),name,group:ids.get(group)!,url,method,params,headers,format,body,disabledParams,disabledHeaders,form,disabledForm})),
   };
 }
 
@@ -190,7 +198,8 @@ export function templateOf(d:Template):Template {
   const params = clean(d.params,d.disabledParams);
   const headers = clean(d.headers,d.disabledHeaders);
   const form = d.format === "form" ? clean(d.form ?? [],d.disabledForm) : undefined;
-  return {checks:d.checks && Object.values(d.checks).some(Boolean) ? d.checks : undefined,target:d.target,method:d.method,url:d.url,format:d.format,body:d.format === "none" || form ? "" : d.body,
+  return {checks:d.checks && Object.values(d.checks).some(Boolean) ? d.checks : undefined,
+    ...(d.captures?.some(([pointer,key]) => pointer && key) ? {captures:d.captures.filter(([pointer,key]) => pointer && key)} : {}),target:d.target,method:d.method,url:d.url,format:d.format,body:d.format === "none" || form ? "" : d.body,
     form:form?.rows,disabledForm:form?.disabled,
     params:params.rows,headers:headers.rows,disabledParams:params.disabled,disabledHeaders:headers.disabled};
 }

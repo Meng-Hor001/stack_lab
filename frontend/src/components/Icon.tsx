@@ -41,6 +41,8 @@ const paths = {
   files: "M3 6a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 10h18",
   logs: "M5 3h14v18H5zM9 8h6m-6 4h6m-6 4h3",
   download: "M12 3v12m-5-5 5 5 5-5M4 21h16",
+  bell: "M6 10a6 6 0 1 1 12 0c0 5 2 6 2 7H4c0-1 2-2 2-7M10 20.5h4",
+  lock: "M5 10h14v11H5zM8 10V7a4 4 0 1 1 8 0v3",
   activity: "M3 12h4l3-8 4 16 3-8h4",
   server: "M3 3h18v7H3zM3 14h18v7H3zM7 6v1m0 10v1",
   sort: "M8 20V4L4 8m12-4v16l4-4",

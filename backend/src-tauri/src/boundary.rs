@@ -26,6 +26,8 @@ fn valid(command: &str, payload: &Value) -> bool {
         "install_update" => &["version", "output"],
         "answer_update" => &["install"],
         "open_stacklab_project" => &["releases"],
+        "open_local_port" => &["port"],
+        "start_with_computer" => &["enabled"],
         "inventory_events" => &["engine", "since"],
         "list_containers" | "engine_report" | "resource_inventory" | "container_usage" => {
             &["engine"]
@@ -110,6 +112,9 @@ fn valid(command: &str, payload: &Value) -> bool {
                     .is_ok()
             }
             Some("status" | "stop" | "export_ca") => args["route"].is_null(),
+            Some(s) if s.starts_with("container:") => {
+                domain::valid_id(&s[10..]) && args["route"].is_null()
+            }
             Some(s) if s.starts_with("remove:https://") && s.len() <= 128 => {
                 args["route"].is_null()
             }
@@ -223,6 +228,10 @@ fn valid(command: &str, payload: &Value) -> bool {
         }
         "health" => args["url"].as_str().is_some_and(|url| url.len() <= 128),
         "answer_update" => args["install"].is_boolean(),
+        "start_with_computer" => args["enabled"].is_null() || args["enabled"].is_boolean(),
+        "open_local_port" => args["port"]
+            .as_u64()
+            .is_some_and(|port| (1..=65535).contains(&port)),
         "manage_stacklab" => args["start"].is_boolean(),
         "set_engine_resources" => serde_json::from_value::<
             crate::adapters::desktop::resources::Limits,
@@ -509,6 +518,8 @@ fn released(command: &str) -> bool {
             | "host_metrics"
             | "about_system"
             | "open_stacklab_project"
+            | "open_local_port"
+            | "start_with_computer"
             | "grpc_call"
             | "proto_methods"
             | "stream_open"
@@ -635,6 +646,27 @@ mod tests {
         assert_eq!(registered, allowed);
     }
 
+    #[test]
+    fn only_loopback_ports_and_known_containers_open() {
+        for command in ["open_local_port", "start_with_computer"] {
+            assert!(released(command));
+        }
+        assert!(valid("open_local_port", &json!({"port":18080})));
+        for port in [json!(0), json!(65536), json!("80"), json!("//example.com")] {
+            assert!(!valid("open_local_port", &json!({"port":port})));
+        }
+        assert!(valid("start_with_computer", &json!({"enabled":null})));
+        assert!(!valid("start_with_computer", &json!({"enabled":"yes"})));
+        let id = "a".repeat(64);
+        assert!(valid(
+            "local_https",
+            &json!({"action":format!("container:{id}"),"route":null})
+        ));
+        assert!(!valid(
+            "local_https",
+            &json!({"action":"container:other","route":null})
+        ));
+    }
     #[test]
     fn archive_boundary() {
         let job = uuid::Uuid::new_v4().to_string();

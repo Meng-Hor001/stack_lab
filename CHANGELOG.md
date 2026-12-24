@@ -1,5 +1,16 @@
 # StackLab changes
 
+## 0.1.0
+
+Version numbers restart here. This release is newer than 1.25.0.
+
+- Install or update with one command on Windows, Linux and macOS. The script checks the download against the published SHA-256.
+- Redesign Containers with a simpler table, a menu on each row and Overview, Logs, Stats, Terminal and Files tabs. A failed container shows why under its name.
+- Paste a `docker run` command to create a container, and open a published port in your browser.
+- Redesign Settings with search, simple engine limits and an option to start StackLab with your computer.
+- Redesign the API client with GraphQL, response checks, values saved for later requests, a timing breakdown, Paste cURL and Copy as code.
+- Find the APIs of your running containers from the API client.
+
 ## 1.25.0
 
 - Select individual images, volumes and networks or all eligible items matching a filter, then review and delete them by runtime.

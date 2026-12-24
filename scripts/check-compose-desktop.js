@@ -20,6 +20,7 @@ window.addEventListener("load",async()=>{
   const report=passed=>fetch("/RESULT_TOKEN",{method:"POST",body:JSON.stringify({passed,step})});
   try{
     await find('img[alt="StackLab"][src="/stacklab.svg"]');
+    (await find('[aria-label="Compose and restore"]')).click();
     await click("Compose");
     await click("Open YAML…");
     await find(".compose-dialog h2","FIXTURE_NAME");

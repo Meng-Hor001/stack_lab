@@ -6,8 +6,8 @@ import type { Runtime } from "../domain/runtimes";
 
 const key = "stacklab.monitoring.v1";
 
-/** Samples every connected runtime while the page is open, or all the time when the user asks for it. */
-export function useMonitoring(sources: Runtime[], visible: boolean, raised: (alert: Alert) => void) {
+/** Samples every connected runtime while Monitoring or the container list is open, or all the time when the user asks for it. */
+export function useMonitoring(sources: Runtime[], visible: boolean, listing: boolean, raised: (alert: Alert) => void) {
   const [series, setSeries] = useState(() => new Map<string, Series>());
   const [settings, setSettings] = useState(() => readRules(window.localStorage?.getItem(key)));
   const [paused, pause] = useState(false);
@@ -15,11 +15,12 @@ export function useMonitoring(sources: Runtime[], visible: boolean, raised: (ale
   const [omitted, omit] = useState(0);
   const [updated, stamp] = useState(0);
   const [log, setLog] = useState<Alert[]>([]);
-  const live = useRef({ series, settings, sources, raised });
-  live.current = { ...live.current, settings, sources, raised };
+  const live = useRef({ series, settings, sources, raised, visible });
+  live.current = { ...live.current, settings, sources, raised, visible };
   const connected = sources.length > 0;
   const firing = useRef(new Set<string>());
-  const on = (desktop || demo) && !paused && (visible || settings.background);
+  // Pause freezes the Monitoring page only. The container list keeps its values current.
+  const on = (desktop || demo) && (listing || !paused && (visible || settings.background));
 
   useEffect(() => {
     if (!on) return;
@@ -28,13 +29,14 @@ export function useMonitoring(sources: Runtime[], visible: boolean, raised: (ale
       live.current.series = record(live.current.series, passes, time);
     }
     function publish(time: number) {
-      const { series, settings, raised } = live.current;
+      const { series, settings, raised, visible } = live.current;
       setSeries(series);
       stamp(time);
       const current = alerts(series.values(), settings);
       for (const alert of current) if (!firing.current.has(alertKey(alert))) {
         setLog(old => [alert, ...old].slice(0, 50));
-        raised(alert);
+        // The container list reads usage too, but notices still need Monitoring or background monitoring.
+        if (visible || settings.background) raised(alert);
       }
       firing.current = new Set(current.map(alertKey));
     }

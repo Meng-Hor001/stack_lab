@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
-export function ApiPanes({stacked, request, response, label}: {
+export function ApiPanes({stacked, request, response, label, initial = 50, most = 65}: {
+  /** Share of the first pane, and the most it can take. */
+  initial?:number; most?:number;
   label?:string; stacked:boolean; request:ReactNode; response:ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [narrow, setNarrow] = useState(false);
-  const [sizes, setSizes] = useState({stack:50, split:50});
+  const [sizes, setSizes] = useState({stack:initial, split:initial});
   useEffect(() => {
     const observer = new ResizeObserver(([entry]) => setNarrow(entry.contentRect.width < 720));
     observer.observe(ref.current!);
@@ -15,17 +17,17 @@ export function ApiPanes({stacked, request, response, label}: {
   const key = vertical ? "stack" : "split";
   const size = sizes[key];
   function resize(value:number) {
-    setSizes(old => ({...old, [key]: Math.max(35, Math.min(65, Math.round(value)))}));
+    setSizes(old => ({...old, [key]: Math.max(35, Math.min(most, Math.round(value)))}));
   }
   const track = `minmax(0,${size}fr) 7px minmax(0,${100-size}fr)`;
   return <div ref={ref} className="api-panes" data-stacked={vertical}
     style={vertical ? {gridTemplateRows:track} : {gridTemplateColumns:track}}>
     {request}
     <div role="separator" tabIndex={0} className="api-divider" aria-label={label ?? "Resize request and response"}
-      aria-valuemin={35} aria-valuemax={65} aria-valuenow={size}
+      aria-valuemin={35} aria-valuemax={most} aria-valuenow={size}
       aria-orientation={vertical ? "horizontal" : "vertical"}
       title="Drag to resize · Double-click to reset"
-      onDoubleClick={() => resize(50)}
+      onDoubleClick={() => resize(initial)}
       onPointerDown={e => e.currentTarget.setPointerCapture(e.pointerId)}
       onPointerMove={e => {
         if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
