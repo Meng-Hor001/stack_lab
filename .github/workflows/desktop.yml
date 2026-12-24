@@ -165,6 +165,19 @@ jobs:
           path: backend/engine/target/release/stacklab-linux-*.tar.gz
           if-no-files-found: error
       - run: pnpm bundle --bundles ${{ matrix.bundle }}
+      - name: Verify Windows starts StackLab without a terminal window
+        if: runner.os == 'Windows'
+        shell: python
+        run: |
+          import struct
+          import subprocess
+          exe = r"target\release\stacklab.exe"
+          data = open(exe, "rb").read(4096)
+          header = struct.unpack_from("<I", data, 60)[0]
+          kind = struct.unpack_from("<H", data, header + 24 + 68)[0]
+          assert kind == 2, f"Expected a desktop program, got subsystem {kind}"
+          out = subprocess.run([exe, "--check-workflow", "fixtures/workflows/orders.json"], capture_output=True, text=True, timeout=60)
+          assert out.returncode == 0 and '"valid":true' in out.stdout, out
       - uses: actions/upload-artifact@v4
         with:
           name: StackLab-${{ matrix.os }}

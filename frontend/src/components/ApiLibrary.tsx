@@ -19,8 +19,8 @@ import type { ApiStore, LibraryAction } from "../state/useApiLibrary";
 
 type Service = ReturnType<typeof publishedServices>[number];
 type Props = {services?:Service[]; found?:Map<string,number|null>; explore?:(service:Service)=>void; rows:Container[]; store:ApiStore; open:(request?:Saved)=>void; selected?:string; methods:Map<string,Template["method"]>;
-  history:HistoryEntry[]; showHistory:()=>void; added?:string};
-export function ApiLibrary({rows,store,open,selected,methods,history,showHistory,added,services=[],found,explore}:Props) {
+  history:HistoryEntry[]; showHistory:()=>void; repeat?:(entry:HistoryEntry)=>void; added?:string};
+export function ApiLibrary({rows,store,open,selected,methods,history,showHistory,repeat,added,services=[],found,explore}:Props) {
   const {lib,edit,ready} = store;
   const [run,setRun] = useState("");
   const [filter,search] = useState("");
@@ -235,9 +235,9 @@ export function ApiLibrary({rows,store,open,selected,methods,history,showHistory
     <div className="library-heading"><h2>History</h2>
       <button className="icon-btn quiet" aria-label="Open request history" title="Request history" onClick={showHistory}><Icon name="history" size={16}/></button></div>
     <div className="library-history">
-      {history.slice(0,20).map((entry,i) => <div key={entry.start + "-" + i} title={entry.origin}>
+      {history.slice(0,20).map((entry,i) => <button type="button" key={entry.start + "-" + i} title={"Open as a new request to " + entry.origin} onClick={() => repeat?.(entry)}>
         <b>{entry.method}</b><code>{entry.path ?? entry.origin.replace(/^https?:\/\//,"")}</code>
-        <strong data-tone={statusTone(entry.status)} title={statusText(entry.status) + ", " + new Date(entry.start).toLocaleString()}>{entry.status}</strong></div>)}
+        <strong data-tone={statusTone(entry.status)} title={statusText(entry.status) + ", " + new Date(entry.start).toLocaleString()}>{entry.status}</strong></button>)}
       {!history.length && <small className="library-none">No requests yet</small>}
     </div>
   </aside>;

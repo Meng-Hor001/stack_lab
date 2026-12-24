@@ -15,10 +15,19 @@ const keyHeader = /^(x-api-key|api-key|apikey|x-auth-token|x-access-token)$/i;
 
 const form = (text: string) => [...new URLSearchParams(text)] as Pair[];
 
+/** Browsers on Windows also copy commands for Command Prompt, which puts ^ before special characters. */
+function fromCommandPrompt(source: string) {
+  if (!/\^"/.test(source)) return source;
+  return source.replace(/\^\r?\n(\r?\n)?|\^([^\r\n])|([$`])/g, (_, line = "", escaped, plain) => {
+    const text = escaped ?? plain ?? line;
+    return /^[$`]$/.test(text) ? "\\" + text : text;
+  });
+}
+
 /** Reads one pasted curl command. It is never run, and files it names are never opened. `resolve` finds the origin of a URL with variables. */
 export function readCurl(source: string, resolve = originOf): Pasted {
-  const words = shellWords(source.trim().replace(/^[$#]\s+/, "")).map(word => word.text);
-  if (!/^(.*\/)?curl(\.exe)?$/.test(words[0] ?? "")) throw Error("Paste a command that starts with curl.");
+  const words = shellWords(fromCommandPrompt(source.trim().replace(/^(?:[$#]|PS [^>\n]*>|[A-Za-z]:\\[^>\n]*>)\s*/, ""))).map(word => word.text);
+  if (!/^(.*[\\/])?curl(\.exe)?$/i.test(words[0] ?? "")) throw Error("Paste a command that starts with curl.");
   const notes = new Set<string>(), headers: Pair[] = [], data: string[] = [];
   let url = "", method = "", user: string | undefined, bearer = "", get = false, head = false, json = false;
 

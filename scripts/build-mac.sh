@@ -16,6 +16,9 @@ pnpm build:web
 cargo test --workspace --locked
 export APPLE_SIGNING_IDENTITY="${APPLE_SIGNING_IDENTITY:--}"
 export CARGO_TARGET_DIR="$PWD/target"
+# Smaller app. Only here, because the Linux and Windows bundlers look for a marker in the unstripped program.
+export CARGO_PROFILE_RELEASE_OPT_LEVEL=s CARGO_PROFILE_RELEASE_LTO=true
+export CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1 CARGO_PROFILE_RELEASE_STRIP=true
 pnpm bundle --target universal-apple-darwin --bundles app,dmg
 bundle="$CARGO_TARGET_DIR/universal-apple-darwin/release/bundle"
 app="$bundle/macos/StackLab.app"

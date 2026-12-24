@@ -36,7 +36,7 @@ test("desktop shows resource creation, protected deletion and attached container
     assert.doesNotMatch(show(page), /Delete selected \(/, page);
   }
   const images = show("Images");
-  for (const text of ["Pull image","Add tag","Run container","Stop","Restart","View logs","Actions for","Delete image","Open container stacklab-qa-api"]) {
+  for (const text of ["Download image","Add tag","Run container","Stop","Restart","View logs","Actions for","Delete image","Open container stacklab-qa-api"]) {
     assert.ok(images.includes(text), text);
   }
   assert.match(images,/class="res-delete" disabled=""/);

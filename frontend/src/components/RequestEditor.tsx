@@ -359,7 +359,7 @@ export function RequestEditor({ refresh, seed, header, rows, selected, initialPo
                 <span hidden><RequestFields headers={false} rows={params} update={setParams} disabled={disabledParams} setDisabled={disableParams}/></span></> :
                 <RequestFields headers={false} rows={params} update={setParams} disabled={disabledParams} setDisabled={disableParams} />}
             </> : <button type="button" className="link api-add" onClick={() => setParams([["page",""]])}><Icon name="plus" size={14}/>Add query parameter</button>}
-            {reviewOrigin && !names.length && <button type="button" className="link" onClick={reviewOrigin}>Review origin change</button>}
+            {reviewOrigin && !names.length && <button type="button" className="link" onClick={reviewOrigin}>Send to another server</button>}
           </>}
           {tab === "Headers" && <><RequestFields headers rows={headers} update={setHeaders} disabled={disabledHeaders} setDisabled={disableHeaders} />
             {target && <label className="api-check"><input className="sl-check" type="checkbox" checked={identify} onChange={e=>setIdentify(e.target.checked)}/>
@@ -419,10 +419,10 @@ function OriginDialog({ origin, services, close, change }: { origin:string; serv
   const [value,edit] = useState(services.find(s => s && s !== origin) ?? "");
   const next = originOf(value.trim());
   const valid = !!next && next !== origin;
-  return <ConfirmDialog open title="Change request origin" confirm="Change origin" blocked={!valid} onClose={close} onConfirm={() => change(next)}
-    description="The request is moving to a different server. Its credential, headers and recent logs will be cleared first."
-    facts={[["Current origin",origin],["New origin",next || "Enter an address"]]}>
-    <label className="field origin-field">New origin<input className="mono" autoFocus value={value} spellCheck={false} placeholder="https://api.test.invalid"
+  return <ConfirmDialog open title="Send to another server" confirm="Change server" blocked={!valid} onClose={close} onConfirm={() => change(next)}
+    description="Keeps the path. Clears the credential and headers first, so they are never sent to the new server."
+    facts={[["Server now",origin],["New server",next || "Enter an address"]]}>
+    <label className="field origin-field">New server<input className="mono" autoFocus value={value} spellCheck={false} placeholder="https://api.test.invalid"
       onChange={e => edit(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && valid) change(next); }}/>
       {!!value && !next && <small className="invalid">Enter an HTTP or HTTPS address without a path.</small>}</label>
   </ConfirmDialog>;

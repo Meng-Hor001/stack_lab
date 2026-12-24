@@ -1,14 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { composeFile, maskRun, readRun, type RunPlan } from "../domain/dockerRun";
+import { composeFile, localImage, maskRun, readRun, type RunPlan } from "../domain/dockerRun";
 import { isRemote, type Runtime } from "../domain/runtimes";
 import { checkConflicts, desktop, exportCollection, type Container } from "../inventory";
 import { commandError } from "../ipc/errors";
 import { Icon } from "./Icon";
 import { Select } from "./Select";
-
-/** The local tag for a reference. Podman lists Docker Hub images with their full address. */
-export const localImage = (images: string[], reference: string) =>
-  ["", "docker.io/library/", "docker.io/", "localhost/"].map(prefix => prefix + reference).find(name => images.includes(name));
 
 const plural = (count: number, one: string) => count + " " + one + (count === 1 ? "" : "s");
 
@@ -17,19 +13,21 @@ export function PasteRun({ sources, rows, volumes, busy, create, close }: {
   /** Volume names on a runtime, when they could be read. */
   volumes: (source: Runtime) => string[] | undefined;
   /** Resolves to a message when the container was not created. */
-  create: (plan: RunPlan, source: Runtime) => Promise<string>; close: () => void;
+  create: (plan: RunPlan, source: Runtime, start: boolean) => Promise<string>; close: () => void;
 }) {
   const [text, edit] = useState("");
   const [destination, choose] = useState("");
   const [problem, fail] = useState("");
   const [saved, tell] = useState("");
+  const [start, startNow] = useState(true);
   const dialog = useRef<HTMLDialogElement>(null), cover = useRef<HTMLPreElement>(null);
   useEffect(() => { dialog.current?.showModal(); }, []);
   const target = sources.find(source => source.engine === destination) ?? sources[0];
+  const names = rows.filter(row => !desktop || row.runtime?.engine === target?.engine && row.runtime?.server === target?.server).map(row => row.name).join("\n");
   const { plan, error } = useMemo<{ plan?: RunPlan; error?: string }>(() => {
     if (!text.trim()) return {};
-    try { return { plan: readRun(text) }; } catch (reason) { return { error: (reason as Error).message }; }
-  }, [text]);
+    try { return { plan: readRun(text, names.split("\n")) }; } catch (reason) { return { error: (reason as Error).message }; }
+  }, [text, names]);
   const mask = useMemo(() => maskRun(text), [text]);
   const draft = plan?.draft;
   const conflict = draft && target && (checkConflicts(rows, draft.name, "", desktop ? target : undefined) ||
@@ -95,12 +93,13 @@ export function PasteRun({ sources, rows, volumes, busy, create, close }: {
         {saved && <p role="status" className="paste-check text-mint"><Icon name="check" size={16}/>{saved}</p>}</div>
     </div>
     <div className="sheet-actions"><button className="btn" disabled={!plan || !!busy} onClick={() => void save()}>Save as compose.yaml</button><div className="spacer"/>
+      <label className="start-now"><input type="checkbox" className="sl-check" checked={start} disabled={!!busy} onChange={e => startNow(e.target.checked)}/>Start it now</label>
       <button className="btn" disabled={!!busy} onClick={close}>Cancel</button>
       <button className="btn primary" disabled={!plan || !!conflict || !target || !!busy} onClick={async () => {
         fail("");
         tell("");
-        const message = await create(plan!, target);
+        const message = await create(plan!, target, start);
         if (message) fail(message);
-      }}>{busy || "Create container"}</button></div>
+      }}>{busy || (start ? "Create and start" : "Create container")}</button></div>
   </dialog>;
 }

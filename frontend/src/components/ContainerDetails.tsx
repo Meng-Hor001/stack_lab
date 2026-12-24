@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { example, fixtureService } from "../demo/requests";
 import { bytes, currentUsage, percent, seriesKey, type Series } from "../domain/monitoring";
 import { parseLog } from "../domain/logs";
@@ -17,6 +17,7 @@ type Props = {
   /** Opens the full log panel. */
   logs: () => void;
   terminal: () => void;
+  start: () => void;
   metrics: () => void;
   test: (port: string) => void;
   close: () => void;
@@ -35,7 +36,10 @@ function Timestamp({ value }: {value: string}) {
 }
 
 /** The newest lines, read once. The full panel follows the log live. */
-function RecentLogs({ row, count, open, busy }: { row: Container; count: number; open: () => void; busy: boolean }) {
+function RecentLogs({ row, count, open, busy, full = false }: { row: Container; count: number; open: () => void; busy: boolean;
+  /** The Logs tab reads like a terminal: whole lines, newest at the bottom. */
+  full?: boolean }) {
+  const end = useRef<HTMLElement>(null);
   const [lines, show] = useState<string[] | undefined>(demo ? fixtureService(row) ? example : [] : undefined);
   const [error, fail] = useState("");
   useEffect(() => {
@@ -45,9 +49,11 @@ function RecentLogs({ row, count, open, busy }: { row: Container; count: number;
       .then(next => { if (live) show(next); }, reason => { if (live) fail(commandError(reason).message); });
     return () => { live = false; };
   }, [row.id, row.started, row.state]);
-  return <section className="recent-logs"><h3>Recent logs<button className="link" disabled={busy} onClick={open}>Open logs</button></h3>
+  useEffect(() => { if (full) end.current?.scrollIntoView({ block: "end" }); }, [full, lines]);
+  const newest = lines?.slice(-count) ?? [];
+  return <section ref={end} className="recent-logs" data-full={full}><h3>Recent logs<button className="link" disabled={busy} onClick={open}>Open logs</button></h3>
     {error ? <p>{error}</p> : !lines ? <p role="status">{desktop ? "Loading logs…" : "Logs require the desktop app"}</p> : !lines.length ? <p>No recent logs</p> :
-      lines.slice(-count).reverse().map((line, i) => {
+      (full ? newest : newest.reverse()).map((line, i) => {
         const { time, message, severity } = parseLog(line.replace(/ ?\[(?:stdout|stderr)\]$/, ""));
         const failed = severity === "error" || / 5\d\d(?:\s|$)/.test(message);
         return <div key={i} data-tone={failed ? "danger" : severity === "warn" || / 4\d\d(?:\s|$)/.test(message) ? "amber" : undefined}>
@@ -56,7 +62,7 @@ function RecentLogs({ row, count, open, busy }: { row: Container; count: number;
   </section>;
 }
 
-export function ContainerDetails({ row, busy, series, logs, terminal, metrics, test, close, tell, fail, children }: Props) {
+export function ContainerDetails({ row, busy, series, logs, terminal, start, metrics, test, close, tell, fail, children }: Props) {
   const [tab, open] = useState<typeof tabs[number]>("Overview");
   const [routes, route] = useState<string[]>([]);
   const active = row.state === "running";
@@ -94,6 +100,7 @@ export function ContainerDetails({ row, busy, series, logs, terminal, metrics, t
         <div><strong>{row.diagnosis.title}</strong>{row.diagnosis.detail}
           <button className="link" disabled={busy} onClick={logs}>View logs</button></div>
       </div>}
+      {["created", "exited"].includes(row.state) && <section><button className="btn primary start-container" disabled={busy} onClick={start}><Icon name="start" size={16}/>Start container</button></section>}
       <section className="open-at" aria-label="Published ports"><h3>Open at</h3>
         {routes.map(url => <div key={url} data-route><code title={url}>{url.replace("https://", "")}</code>
           <button className="icon-btn" aria-label={"Copy " + url} title="Copy address" onClick={() => copy(url, "Address")}><Icon name="copy" size={14}/></button></div>)}
@@ -104,7 +111,7 @@ export function ContainerDetails({ row, busy, series, logs, terminal, metrics, t
             {web.length > 1 && web.includes(port) && <button className="icon-btn" disabled={busy} aria-label={"Test port " + port.host} title={"Test port " + port.host + " in API client"} onClick={() => test(port.host)}><Icon name="api" size={14}/></button>}
             <button className="icon-btn" aria-label={"Copy " + address} title="Copy address" onClick={() => copy(address, "Address")}><Icon name="copy" size={14}/></button></div>;
         })}
-        {!row.ports.length && <p>No published ports</p>}
+        {!row.ports.length && <p>This container has no port to open from your computer.</p>}
         {row.ports.length > 0 && <div className="open-actions">
           <button className="btn small" disabled={busy || !web.length || !desktop} title={demo ? "Demo containers have no real address" : !web.length ? "Needs a running container with a published TCP port" : undefined}
             onClick={() => openLocalPort(Number(web[0].host)).catch(reason => fail(commandError(reason).message))}>Open in browser</button>
@@ -137,7 +144,7 @@ export function ContainerDetails({ row, busy, series, logs, terminal, metrics, t
         {row.restarts != null && <><dt>Restarts</dt><dd>{row.restarts}</dd></>}
       </dl></details>
       {children}
-    </> : tab === "Logs" ? <RecentLogs row={row} count={100} open={logs} busy={busy}/> :
+    </> : tab === "Logs" ? <RecentLogs full row={row} count={100} open={logs} busy={busy}/> :
       tab === "Files" ? <ContainerFiles key={JSON.stringify([row.runtime?.server, row.runtime?.engine, row.id, row.state, row.started])} row={row} busy={busy}/> :
       !active || !history ? <p className="inspector-note">{active ? "Waiting for the first reading…" : "Start the container to see its usage."}</p> : <>
         <UsageChart title="CPU" points={history.points} range={300000} now={now} format={percent} lines={[{ measure: "cpu", name: "CPU", tone: "mint" }]}/>

@@ -90,6 +90,9 @@ dialog.sheet::backdrop { background: var(--scrim); backdrop-filter: none; }
 .sheet-body > h1, .sheet-body > h2 { font: 500 20px/28px var(--font-sans); overflow-wrap: anywhere; }
 .sheet-body > p { margin: 6px 0 0; font-size: 14px; line-height: 21px; color: var(--color-soft); }
 .sheet-body > .banner { margin-top: 16px; }
+.page-about { flex: none; margin: 0; padding: 12px 20px 0; font-size: 13px; line-height: 19px; color: var(--color-muted); }
+.start-now { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--color-soft); }
+.sheet-actions .start-now { margin-right: 8px; }
 .sheet-actions { flex: none; display: flex; justify-content: flex-end; align-items: center; gap: 8px; min-height: 68px; padding: 15px 20px; border-top: 1px solid var(--color-line); background: var(--color-raised); }
 .sheet-facts { margin-top: 20px; border: 1px solid var(--color-line); border-radius: 8px; background: var(--color-field); }
 .sheet-facts > div { display: flex; justify-content: space-between; gap: 20px; padding: 10px 14px; font-size: 13px; line-height: 19px; }
@@ -152,3 +155,5 @@ dialog.sheet[data-wide=true] { width: 520px; }
 .app-main > .ssh-workspace { flex: 1 1 0; }
 .diagnosis > div { display: grid; gap: 4px; overflow-wrap: anywhere; }
 .diagnosis .link { justify-self: start; margin-top: 4px; padding: 0; color: var(--color-danger); }
+
+.resources .inventory-tabs { padding-inline: 20px; }

@@ -51,10 +51,11 @@ export function PortFields({source,rows,recreate}:{recreate?:boolean;source?:Con
   const next=useRef(100);
   const [items,setItems]=useState(recreate && source?.ports.length ? source.ports.map((p,key)=>({key,host:p.host,target:p.target.split("/")[0],protocol:p.target.split("/")[1]})) : [{key:0,host:"",target:"",protocol:"tcp"}]);
   return <>
+    <small className="port-hint">Fill in both ports to open the app from your computer. Leave them empty if you don't need to.</small>
     {items.map(({key,host,target,protocol},i)=><div key={key} className="port-fields">
-      <label className="field">Host port, optional<input className="mono" type="number" name="host" min="1" max="65535" defaultValue={host} placeholder="18082"/></label>
+      <label className="field">Port on your computer<input className="mono" type="number" name="host" min="1" max="65535" defaultValue={host} placeholder="Like 8080"/></label>
       <Icon name="arrow" size={16}/>
-      <label className="field">Container port, optional<input className="mono" type="number" name="target" min="1" max="65535" defaultValue={target} placeholder="8000"/></label>
+      <label className="field">Port in the container<input className="mono" type="number" name="target" min="1" max="65535" defaultValue={target} placeholder="Like 80"/></label>
       <Select aria-label={"Protocol " + (i+1)} name="protocol" defaultValue={protocol}><option value="tcp">TCP</option><option value="udp">UDP</option></Select>
       {items.length > 1 && <button type="button" className="icon-btn" aria-label={"Remove mapping " + (i+1)} onClick={()=>setItems(items.filter(i=>i.key!==key))}><Icon name="close" size={14}/></button>}
     </div>)}

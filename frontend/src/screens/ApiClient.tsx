@@ -213,7 +213,8 @@ function Bench(props: Props) {
       {store.error && !store.action && <div className="banner banner-danger" role="alert"><Icon name="info" size={16}/>{store.error}</div>}
       <div ref={bench} className="api-workbench">
         <ApiLibrary rows={props.rows} store={store} open={request => add(request,request?.group)} services={services} found={found} explore={service => void explore(service)} methods={new Map(requests.map(t => [t.savedId ?? "",t.method]))}
-          selected={requests.find(r => r.id === active)?.savedId} history={history} showHistory={() => dialog.current?.showModal()} added={added}/>
+          selected={requests.find(r => r.id === active)?.savedId} history={history} showHistory={() => dialog.current?.showModal()}
+          repeat={entry => add(undefined,undefined,{method:entry.method as Method,url:entry.origin + (entry.path ?? "/")})} added={added}/>
         <div className="api-workarea">
       <div className="api-strip" hidden={requests.length < 2 && library}>
         {!library && <button className="icon-btn" aria-label="Show collections" title="Show collections" onClick={() => showLibrary(true)}><Icon name="sidebar" size={16}/></button>}

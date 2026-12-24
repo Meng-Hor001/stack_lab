@@ -1,6 +1,7 @@
 export type Word = { text: string; start: number; end: number };
 
-/** Splits one pasted command the way a shell would, without running or expanding anything. */
+/** Splits one pasted command the way a shell would, without running or expanding anything.
+ *  Also accepts the line endings of Command Prompt (^) and PowerShell (`), and unquoted Windows paths. */
 export function shellWords(source: string): Word[] {
   const words: Word[] = [];
   let word: Word | undefined;
@@ -9,9 +10,11 @@ export function shellWords(source: string): Word[] {
   };
   for (let i = 0; i < source.length; i++) {
     const c = source[i];
+    const line = /^[\\^`][ \t]*\r?\n/.exec(source.slice(i, i + 80));
+    if (line) { i += line[0].length - 1; continue; }
     if (c === "\\") {
-      const line = /^\\[ \t]*\r?\n/.exec(source.slice(i));
-      if (line) { i += line[0].length - 1; continue; }
+      // C:\Users is a folder, not an escaped U. A doubled backslash still means one.
+      if (/(?:^|=)[A-Za-z]:(?:\\[^:]*)?$/.test(word?.text ?? "") && /[^\s"'\\]/.test(source[i + 1] ?? "")) { push(c, i, i + 1); continue; }
       if (i + 1 >= source.length) throw Error("The command ends with an unfinished \\.");
       push(source[++i], i - 1, i + 1);
     } else if (c === "'" || c === '"' || (c === "$" && source[i + 1] === "'")) {

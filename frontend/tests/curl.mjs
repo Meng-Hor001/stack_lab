@@ -79,3 +79,15 @@ test("graphql bodies", () => {
   assert.equal(readGraphql('{"query":"a","other":1}'), undefined);
   assert.throws(() => writeGraphql({ query: "", variables: "[1]" }));
 });
+
+test("commands copied for Command Prompt and PowerShell are read", () => {
+  const cmd = String.raw`curl ^"http://api.test/orders?q=a^%^20b^" ^
+  -X ^"POST^" ^
+  -H ^"content-type: application/json^" ^
+  --data-raw ^"^{^\^"name^\^":^\^"a ^& b $5^\^",^\^"n^\^":1^}^"`;
+  const { template } = readCurl(cmd);
+  assert.deepEqual([template.method, template.url, template.format], ["POST", "http://api.test/orders?q=a%20b", "json"]);
+  assert.deepEqual(JSON.parse(template.body), { name: "a & b $5", n: 1 });
+  assert.equal(readCurl("PS C:\\Users\\me> curl.exe http://api.test/a `\r\n  -H 'Accept: text/plain'").template.headers[0][1], "text/plain");
+  assert.equal(readCurl("C:\\Users\\me>curl http://api.test/a").template.url, "http://api.test/a");
+});

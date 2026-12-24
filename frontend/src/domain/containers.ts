@@ -72,7 +72,7 @@ export function matches(
   engineLabel: string,
 ) {
   return (
-    (!status || (status === "unhealthy" ? row.health === status : status === row.state)) &&
+    (!status || (status === "unhealthy" ? row.health === status : status === "exited" ? removable(row) : status === row.state)) &&
     [
       row.id,
       row.name,

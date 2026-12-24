@@ -5,7 +5,7 @@ import { ResourceLinks } from "../components/ResourceLinks";
 import { Icon } from "../components/Icon";
 import "./Containers.css";
 import { Select } from "../components/Select";
-import { EmptyInventory } from "../components/EmptyInventory";
+import { EmptyInventory, type Starter } from "../components/EmptyInventory";
 import { isRemote, rowKey } from "../domain/runtimes";
 import type { Page } from "../domain/resources";
 import type { useInventory } from "../state/useInventory";
@@ -13,7 +13,7 @@ import { commandError } from "../ipc/errors";
 import { Monitor } from "../components/Monitor";
 import { useState, useEffect, useRef, type FormEvent } from "react";
 import {
-  type Edit, type Settings, type HistoryEntry, readExtras, readLimits, readPorts, configure, advancedOptions, batchTargets, healthPort, type Container, desktop, runtimeClient, confirmed,
+  type Action, type Edit, type Settings, type HistoryEntry, readExtras, readLimits, readPorts, configure, advancedOptions, batchTargets, checkConflicts, healthPort, type Container, desktop, runtimeClient, confirmed,
   create,
   change,
   label,
@@ -24,8 +24,8 @@ import { ContainerDetails } from "../components/ContainerDetails";
 
 import { Facts } from "../components/ConfirmDialog";
 import { HeadTools } from "../components/HeadTools";
-import { PasteRun, localImage } from "../components/PasteRun";
-import type { RunPlan } from "../domain/dockerRun";
+import { PasteRun } from "../components/PasteRun";
+import { downloadName, localImage, nameFor, type RunPlan } from "../domain/dockerRun";
 import { currentUsage, everyMs, type Series } from "../domain/monitoring";
 import { useCompactRows } from "../state/preferences";
 import { Toast, type Notice } from "../components/Toast";
@@ -45,8 +45,6 @@ type Props = {
   navigate: (page: Page) => void;
   state: ReturnType<typeof useInventory>;
 };
-
-const connectedSources = (sources: { images: string[] }[]) => sources.length === 1;
 
 export function Containers({ links,page, navigate, state, series, openPort }: Props) {
   const {
@@ -75,7 +73,7 @@ export function Containers({ links,page, navigate, state, series, openPort }: Pr
   const quickFilters: [string,string,number][] = [
     ["", "All", matching.length],
     ["running", "Running", matching.filter(r => r.state === "running").length],
-    ["exited", "Stopped", matching.filter(r => r.state === "exited").length],
+    ["exited", "Stopped", matching.filter(r => matches(r, "", "exited", server)).length],
   ];
   if (matching.some(r=>r.state==="paused")) quickFilters.push(["paused","Paused",matching.filter(r=>r.state==="paused").length]);
   if (matching.some(r => r.health === "unhealthy") || status === "unhealthy")
@@ -84,6 +82,7 @@ export function Containers({ links,page, navigate, state, series, openPort }: Pr
   const compact = useCompactRows();
   const [pasting, paste] = useState(false);
   const [step, progress] = useState("");
+  const [working, work] = useState("");
   // The menu can belong to a row that is not selected yet.
   const [anchor, place] = useState<{ key: string; top: number; right: number }>();
   const target = rows.find(r => rowKey(r) === anchor?.key) ?? row;
@@ -252,30 +251,125 @@ export function Containers({ links,page, navigate, state, series, openPort }: Pr
     show(null);
     fail("");
   }
+  /** Shows why an action failed. An ordinary failure keeps its dialog open. */
+  async function problem(reason: unknown, verb: string) {
+    const { message, code } = commandError(reason);
+    if (code === "container_gone") {
+      close();
+      select("");
+      if (await refresh("")) tell(message);
+    } else if (code === "outcome_unknown") {
+      close();
+      await refresh();
+      fail(label(verb) + " outcome unknown. " + message);
+    } else if (code === "cancelled") close();
+    else fail(message);
+  }
+  /** Starts, stops, restarts or removes one container, then checks that it happened. */
+  async function execute(item: Container, action: Action) {
+    if (busy || !server || stale) return;
+    lock(true);
+    fail("");
+    tell("");
+    work({ start: "Starting ", stop: "Stopping ", restart: "Restarting ", remove: "Removing " }[action] + item.name + "…");
+    try {
+      const source = item.runtime;
+      if (desktop && !source) throw Error("Select an available runtime first.");
+      await (desktop ? runtimeClient(source!.engine).change : change)(item, action);
+      close();
+      const latest = await refresh(rowKey(item));
+      if (!latest) return;
+      const owner = (r: typeof source) => r?.engine === source?.engine && r?.server === source?.server;
+      if (desktop && !latest.sources.some(owner)) {
+        fail("Could not verify the action on the original runtime. Check Engine Center before retrying.");
+        return;
+      }
+      const updated = desktop ? latest.rows.filter(r => owner(r.runtime)) : latest.rows;
+      if (!confirmed(updated, item.id, action, item.started)) {
+        const found = updated.find(r => r.id === item.id);
+        fail(action === "restart" ? "Restart could not be verified. Check the container before retrying."
+          : action === "start" && found?.state === "exited" && found.started !== item.started
+            ? "Container started, then stopped again. " + (found.startup_issue ?? found.diagnosis?.title ?? "Its command may have finished. Open its logs to see what happened")
+            : "Docker returned, but the expected state was not observed. Check the inventory before retrying.");
+        return;
+      }
+      if (action === "remove") vacate(true);
+      const place = item.name + " on " + (source?.label ?? "Local Docker");
+      tell({ start: "Container started. " + place, stop: "Container stopped. " + place, restart: "Container restarted. " + place,
+        remove: "Container removed. " + item.name + ", " + item.id.slice(0, 12) }[action]);
+    } catch (reason) {
+      await problem(reason, action);
+    } finally {
+      work("");
+      lock(false);
+    }
+  }
+  /** The desktop app confirms stop, restart and remove in a system dialog, and starting is safe, so neither is asked twice. */
+  function ask(item: Container, action: Action) {
+    if (desktop || action === "start") void execute(item, action);
+    else show(action);
+  }
+  /** Checks a new container and starts it when that was asked for. */
+  async function created(next: string, source: typeof sources[number] | undefined, name: string, start: boolean) {
+    const key = rowKey({ id: next, runtime: source });
+    const made = (await refresh(key))?.rows.find(r => rowKey(r) === key);
+    if (!made || !confirmed([made], next, "create")) {
+      fail("The container was created, but its state could not be verified. Refresh before retrying.");
+      return;
+    }
+    if (!start) { tell("Container created. " + name + " is ready to start"); return; }
+    lock(true);
+    work("Starting " + name + "…");
+    try { await (desktop ? runtimeClient(source!.engine).change : change)(made, "start"); }
+    catch (reason) {
+      await refresh(key);
+      fail("Container created, but it did not start. " + commandError(reason).message);
+      return;
+    }
+    const now = (await refresh(key))?.rows.find(r => rowKey(r) === key);
+    if (now?.state === "running") tell("Container started. " + name + " on " + (source?.label ?? "Local Docker"));
+    else if (now) fail("Container started, then stopped again. " + (now.startup_issue ?? now.diagnosis?.title ?? "Its command may have finished. Open its logs to see what happened"));
+    else fail("The container was started, but its state could not be verified. Refresh before retrying.");
+  }
+  /** The local tag of an image. Downloads it first when this runtime does not have it. */
+  async function obtain(reference: string, source: typeof sources[number]) {
+    const present = localImage(source.images, reference);
+    if (present) return present;
+    progress("Downloading…");
+    work("Downloading " + reference + "…");
+    const full = downloadName(reference);
+    await runtimeClient(source.engine).resourceAction(source.server, { kind: "pull_image", reference: full });
+    const images = (await refresh())?.sources.find(s => s.engine === source.engine && s.server === source.server)?.images ?? [];
+    lock(true);
+    const image = localImage(images, full);
+    if (!image) throw Error("The image was downloaded, but it is not in the local list yet. Refresh, then try again.");
+    return image;
+  }
+  /** Runs one of the sample apps on the first free port from 8080. */
+  async function begin(starter: Starter) {
+    const source = sources[0];
+    if (!source) return;
+    const scoped = desktop ? source : undefined;
+    let host = 8080;
+    while (checkConflicts(rows, "", String(host), scoped)) host++;
+    const message = await createPasted({ draft: { name: nameFor(starter.name, rows.map(r => r.name)), image: starter.image, host: null, target: null,
+      ports: starter.port ? [{ host, target: starter.port, protocol: "tcp" }] : [], limits: { restart: "no" } }, secrets: 0, notes: [] }, source, true);
+    if (message) fail(message);
+  }
   /** Creates the reviewed container. Downloads its image first when this runtime does not have it. */
-  async function createPasted({ draft }: RunPlan, chosen: typeof sources[number]) {
+  async function createPasted({ draft }: RunPlan, chosen: typeof sources[number], start: boolean) {
     if (busy || !server) return "Wait for the current action to finish.";
     lock(true);
     fail("");
     tell("");
     try {
       const client = runtimeClient(chosen.engine);
-      let images = chosen.images;
-      if (!localImage(images, draft.image)) {
-        progress("Downloading image…");
-        await client.resourceAction(chosen.server, { kind: "pull_image", reference: draft.image });
-        images = (await refresh())?.sources.find(source => source.engine === chosen.engine && source.server === chosen.server)?.images ?? [];
-        lock(true);
-      }
-      const image = localImage(images, draft.image);
-      if (!image) return "The image was downloaded, but it is not in the local list yet. Refresh, then try again.";
+      const image = await obtain(draft.image, chosen);
       progress("Creating…");
       const next = await client.create({ ...draft, image });
       paste(false);
       search(""); filter(""); restrict("");
-      const latest = await refresh(rowKey({ id: next, runtime: desktop ? chosen : undefined }));
-      if (latest && confirmed(latest.rows, next, "create")) tell("Container created. " + draft.name + " is ready to start");
-      else fail("The container was created, but its state could not be verified. Refresh before retrying.");
+      await created(next, desktop ? chosen : undefined, draft.name, start);
       return "";
     } catch (reason) {
       const { code, message } = commandError(reason);
@@ -283,13 +377,18 @@ export function Containers({ links,page, navigate, state, series, openPort }: Pr
       return code === "cancelled" ? "" : message;
     } finally {
       progress("");
+      work("");
       lock(false);
     }
   }
-  async function submit(event: FormEvent<HTMLFormElement>, first = false) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const modal = first ? "create" : state.modal;
+    const modal = state.modal;
     if (!modal || busy || !server) return;
+    if (modal === "start" || modal === "stop" || modal === "restart" || modal === "remove") {
+      if (row) await execute(row, modal);
+      return;
+    }
     const fields = new FormData(event.currentTarget);
     const get = (k: string) => String(fields.get(k) || "").trim();
     lock(true);
@@ -301,7 +400,7 @@ export function Containers({ links,page, navigate, state, series, openPort }: Pr
         : row?.runtime;
       if (desktop && !source) throw Error("Select an available runtime first.");
       const client = source ? runtimeClient(source.engine) : undefined;
-      let next = row?.id ?? "";
+      let next = "";
       if(modal==="events"){close();return;}
       if (modal==="configure"||modal==="rename"||modal==="pause"||modal==="resume"){
         if(!row) throw Error("Select the current container.");
@@ -317,9 +416,11 @@ export function Containers({ links,page, navigate, state, series, openPort }: Pr
         if (copyFrom && desktop && (!source?.connection?.generation || source.server!==copyFrom.runtime?.server ||
             source.engine!==copyFrom.runtime?.engine || source.connection.generation!==copyFrom.runtime.connection?.generation))
           throw Error("Runtime changed. Reopen Duplicate from the original container.");
+        const image = copyFrom || !source ? get("image") : await obtain(get("image"), source);
+        progress("Creating…");
         next = await (desktop ? client!.create : create)({
           name: get("name"),
-          image: get("image"),
+          image,
           copy_from:copyFrom && (desktop||settings) ? {id:copyFrom.id,server:source?.server??"",generation:source?.connection?.generation??""} : undefined,
           ...readExtras(fields),recreate:!!settings,
           host:null, target:null, ports:readPorts(fields), limits:readLimits(fields),
@@ -327,64 +428,26 @@ export function Containers({ links,page, navigate, state, series, openPort }: Pr
           entrypoint:get("entrypoint")||undefined,workdir:get("workdir")||undefined,
           ...advancedOptions(String(fields.get("environment") ?? ""), get("volumes")),
         });
-      } else if (row) await (desktop ? client!.change : change)(row, modal);
+      }
       close();
-      const latest = await refresh(rowKey({ id: next, runtime: desktop ? source : undefined }));
-      if (!latest) return;
-      const owner = (r: typeof source) => r?.engine === source?.engine && r?.server === source?.server;
-      if (desktop && !latest.sources.some(owner)) {
-        fail("Could not verify the action on the original runtime. Check Engine Center before retrying.");
-        return;
-      }
-      const updated = desktop ? latest.rows.filter(r => owner(r.runtime)) : latest.rows;
-      if (!confirmed(updated, next, modal, row?.started)) {
-        fail(
-          modal === "restart"
-            ? "Restart could not be verified. Check the container before retrying."
-            : "Docker returned, but the expected state was not observed. Check the inventory before retrying.",
-        );
-        return;
-      }
-      const name = modal === "create" ? get("name") : row?.name;
-      const place = name + " on " + (source?.label ?? "Local Docker");
-      if (modal === "create") { search(""); filter(""); restrict(""); setFirst(false); }
-      if (modal === "remove") vacate(true);
-      tell(
-        {
-          create: "Container created. " + (first ? "Start it when you are ready" : name + " is ready to start"),
-          start: "Container started. " + place,
-          stop: "Container stopped. " + place,
-          restart: "Container restarted. " + place,
-          remove: "Container removed. " + name + ", " + row?.id.slice(0, 12),
-        }[modal],
-      );
+      search(""); filter(""); restrict("");
+      await created(next, desktop ? source : undefined, get("name"), fields.has("start"));
     } catch (e) {
-      const { message, code } = commandError(e);
-      if (code === "container_gone") {
-        close();
-        select("");
-        if (await refresh("")) tell(message);
-        return;
-      }
-      if (code === "outcome_unknown") {
-        close();
-        await refresh();
-        fail(label(modal) + " outcome unknown. " + message);
-      } else if (code === "cancelled") close();
-      else fail(message);
+      await problem(e, modal);
     } finally {
+      progress("");
+      work("");
       lock(false);
     }
   }
   const removable = ["created", "exited", "dead"].includes(target?.state || "");
-  const [first, setFirst] = useState(false);
   const none = !rows.length;
   const actionable = !stale && !!server;
   function message(text: string, tone: Notice["tone"]): Notice {
     const [title, ...rest] = text.split(". ");
     return { title: title.replace(/\.$/, ""), detail: rest.join(". "), tone };
   }
-  const toast = modal || stale || page !== "Containers" ? null : error ? message(error, error.includes("outcome unknown") ? "amber" : "danger") :
+  const toast = modal || stale || page !== "Containers" ? null : error ? message(error, /outcome unknown|then stopped again/.test(error) ? "amber" : "danger") :
     notice ? message(notice, "mint") : null;
   const summary = series && server && !stale && running ? "Usage updates every " + everyMs / 1000 + " seconds" : none ? "0 containers" : visible.length === scope.length
     ? visible.length + " of " + scope.length + " containers, " + running + " running" : visible.length + " of " + scope.length + " containers shown";
@@ -393,7 +456,7 @@ export function Containers({ links,page, navigate, state, series, openPort }: Pr
       <div className={page === "Containers" ? "contents" : "hidden"}>
       <main className="screen container-screen" aria-busy={busy}>
         <ProgressLine active={!!busy}/>
-        {busy && !modal && <span className="refresh-pill" role="status"><Icon name="refresh" size={14}/>Refreshing containers…</span>}
+        {busy && !modal && <span className="refresh-pill" role="status"><Icon name="refresh" size={14}/>{working || "Refreshing containers…"}</span>}
         <div className="page-head inventory-heading">
           <h1>Containers</h1>
           {time && <small>{none ? "0 containers" : scope.length}</small>}
@@ -405,7 +468,7 @@ export function Containers({ links,page, navigate, state, series, openPort }: Pr
               <ComposeProject state={state}/>
             </HeadTools>}
           <button disabled={busy || !server} className="btn" onClick={() => paste(true)}>Paste docker run</button>
-          <button disabled={busy || !server} className="btn primary" onClick={() => none && connectedSources(sources) ? setFirst(true) : show("create")}>Create container</button>
+          <button disabled={busy || !server} className="btn primary" onClick={() => show("create")}>Create container</button>
         </div>
         <div className="container-split" style={{ "--inspector": width + "px", flexBasis: "min(" + height + "px, 62vh)",
           gridTemplateColumns: row || (none && server) || vacated ? "minmax(0,1fr) min(" + width + "px, 48%)" : "minmax(0,1fr)" } as React.CSSProperties}>
@@ -441,15 +504,17 @@ export function Containers({ links,page, navigate, state, series, openPort }: Pr
             </>}
             {!visible.length ? <EmptyInventory busy={busy} connected={!!server} compose={compose} total={scope.length}
               filtered={!!(q || status || runtime) && !none} retry={() => void refresh()} clear={clear}
-              navigate={navigate} sources={sources} first={first} setFirst={setFirst} submit={event => void submit(event, true)} error={error}/> :
+              navigate={navigate} working={working} begin={starter => void begin(starter)} create={() => show("create")} error={error}/> :
               <div className="inventory-scroll">
               <ContainerTable batch={actionable ? review : undefined} reload={() => {tell(""); void refresh();}} checked={checked} check={actionable ? check : undefined}
                 visible={visible} row={row} busy={busy} select={select} usage={series && (r => currentUsage(series, r, Date.now()))}
                 more={stale ? undefined : showMenu} menu={menu ? anchor?.key : undefined}
                 action={actionable ? (key, verb) => {
+                  const item = rows.find(r => rowKey(r) === key);
                   select(key);
                   fail("");
-                  show(verb);
+                  if (verb === "resume") show(verb);
+                  else if (item) ask(item, verb);
                 } : undefined} />
             </div>}
             {row && !visible.includes(row) && visible.length > 0 && <div className="banner banner-amber hidden-selection" role="status"><Icon name="info" size={18}/>
@@ -459,7 +524,7 @@ export function Containers({ links,page, navigate, state, series, openPort }: Pr
           {row ? <aside className="container-inspector">
             <Splitter side size={width} onResize={adjust} />
             <ContainerDetails key={id} row={row} busy={busy || !actionable} series={series} logs={focus} terminal={() => openShell(n => n + 1)} tell={tell} fail={fail}
-              metrics={() => setMonitor(true)} test={port => openPort?.(row, port)} close={() => select("")}>
+              metrics={() => setMonitor(true)} test={port => openPort?.(row, port)} close={() => select("")} start={() => ask(row, "start")}>
               {links && !stale && <ResourceLinks row={row} {...links}/>}
             </ContainerDetails>
           </aside> : ((none && server) || vacated) && <aside className="container-inspector" data-empty={none}>
@@ -477,13 +542,13 @@ export function Containers({ links,page, navigate, state, series, openPort }: Pr
         </div>}
         {row && <div className="dock-frame" hidden={monitor}>
           <Dock key={JSON.stringify([page, stale, id, row.state, row.started, row.restarts])} row={row} offline={stale} open={open} shell={shell} summary={summary}
-            visible={page === "Containers" && !monitor && !stale} metrics={() => setMonitor(true)} start={() => show("start")}/>
+            visible={page === "Containers" && !monitor && !stale} metrics={() => setMonitor(true)} start={() => ask(row, "start")}/>
         </div>}
       </main>
       {menu && target && page === "Containers" && <div ref={actionPanel} className="action-menu" role="menu" aria-label={"Actions for " + target.name}
         style={anchor && { right: anchor.right, ...(anchor.top > window.innerHeight - 360 ? { bottom: window.innerHeight - anchor.top + 40 } : { top: anchor.top }) }}>
         {!busy && !stale && <>
-          {target.state === "running" && <button role="menuitem" onClick={()=>choose(()=>show("restart"))}>Restart</button>}
+          {target.state === "running" && <button role="menuitem" onClick={()=>choose(r=>ask(r,"restart"))}>Restart</button>}
           <button role="menuitem" onClick={()=>choose(()=>show("rename"))}>Rename</button>
           {["running","paused"].includes(target.state) && <button role="menuitem" onClick={()=>choose(r=>show(r.state==="running"?"pause":"resume"))}>{target.state==="running"?"Pause":"Resume"}</button>}
           <button role="menuitem" onClick={()=>choose(r=>void reviewContainer(r,"settings"))}>Edit and recreate</button>
@@ -494,7 +559,7 @@ export function Containers({ links,page, navigate, state, series, openPort }: Pr
         </>}
         <button role="menuitem" disabled={busy || stale} onClick={()=>choose(()=>show("configure"))}>Resource limits and restart</button>
         <button role="menuitem" disabled={busy || stale} onClick={()=>choose(r=>{duplicate(r);show("create");})}>Duplicate container</button>
-        <button role="menuitem" aria-label={"Remove " + target.name} disabled={!removable || busy || stale} className="text-danger" onClick={()=>choose(()=>show("remove"))}>Remove</button>
+        <button role="menuitem" aria-label={"Remove " + target.name} disabled={!removable || busy || stale} className="text-danger" onClick={()=>choose(r=>ask(r,"remove"))}>Remove</button>
         {!removable && <p>Stop the container before removing it</p>}
       </div>}
       {pasting && <PasteRun sources={sources} rows={rows} busy={step} close={() => paste(false)} create={createPasted}
@@ -516,7 +581,7 @@ export function Containers({ links,page, navigate, state, series, openPort }: Pr
         g.runtime===copyFrom.runtime?.label && g.data.server===copyFrom.runtime.server)?.data.references
         ?.find(r=>r.id===copyFrom.id)?.mounts.flatMap(m=>m.kind==="volume" && m.name &&
           !/[\r\n:]/.test(m.name+m.destination) ? [m.name+":"+m.destination+":ro"] : [])}
-        copyFrom={copyFrom} dialog={dialog} modal={modal} busy={busy} close={close}
+        copyFrom={copyFrom} dialog={dialog} modal={modal} step={step} busy={busy} close={close}
         submit={submit} rows={rows} sources={sources} row={row} server={server} error={error} />
       </div>
   );

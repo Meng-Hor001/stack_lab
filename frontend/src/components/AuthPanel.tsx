@@ -41,6 +41,6 @@ export function AuthPanel({ origin, auth, setAuth, credential, reference, cleare
     </div>}
     {!origin && <p className="api-note">Enter a valid URL first.</p>}
     {children}
-    {review && <button type="button" className="link" onClick={review}>Review origin change</button>}
+    {review && <button type="button" className="link" onClick={review}>Send to another server</button>}
   </>;
 }

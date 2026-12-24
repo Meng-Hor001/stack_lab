@@ -223,7 +223,7 @@ impl Docker {
         let before = self.inventory()?;
         let prompt = match action {
             PullImage { reference } => format!(
-                "Pull {reference} from its registry? This can replace an existing local tag."
+                "Download {reference} from its registry? This can replace an existing local tag."
             ),
             RunImage { id, name } => {
                 let image = before.images.iter().find(|i| i.id == *id).ok_or(CHANGED)?;

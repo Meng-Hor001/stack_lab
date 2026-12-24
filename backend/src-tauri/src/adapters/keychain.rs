@@ -48,7 +48,7 @@ fn fingerprints(path: &Path) -> Vec<String> {
     if !regular(path, 2_097_152) {
         return vec![];
     }
-    Command::new(tool("ssh-keygen"))
+    super::quiet(&mut Command::new(tool("ssh-keygen")))
         .args(["-l", "-f"])
         .arg(path)
         .stdin(Stdio::null())
@@ -131,7 +131,7 @@ pub struct Inventory {
 
 pub fn inventory() -> Result<Inventory> {
     let dir = directory()?;
-    let output = Command::new(tool("ssh-add"))
+    let output = super::quiet(&mut Command::new(tool("ssh-add")))
         .arg("-l")
         .stdin(Stdio::null())
         .output()

@@ -320,10 +320,21 @@ fn inspect_with(id: &str, raw: &str, context: &Context) -> Result<Container> {
                 let Some(host) = b["HostPort"].as_str().filter(|s| !s.is_empty()) else {
                     continue;
                 };
+                let ip = b["HostIp"].as_str().unwrap_or_default();
+                // Docker lists a port opened on every address twice, for IPv4 and IPv6.
+                let every = |ip: &str| matches!(ip, "" | "0.0.0.0" | "::");
+                if let Some(same) = ports.iter_mut().find(|p: &&mut Port| {
+                    p.target == *target && p.host == host && every(&p.ip) && every(ip)
+                }) {
+                    if ip == "0.0.0.0" {
+                        same.ip = ip.into();
+                    }
+                    continue;
+                }
                 ports.push(Port {
                     target: target.clone(),
                     host: host.to_owned(),
-                    ip: b["HostIp"].as_str().unwrap_or_default().into(),
+                    ip: ip.into(),
                 });
             }
         }
@@ -584,6 +595,21 @@ mod tests {
         assert_eq!(row.ports.len(), 1);
         assert_eq!(row.ports[0].host, "8080");
         assert!(!serde_json::to_string(&row).unwrap().contains("secret"));
+        for order in [["0.0.0.0", "::"], ["::", "0.0.0.0"]] {
+            raw["NetworkSettings"]["Ports"] = json!({"80/tcp":[
+                {"HostPort":"8080","HostIp":order[0]}, {"HostPort":"8080","HostIp":order[1]},
+                {"HostPort":"8081","HostIp":"127.0.0.1"}, {"HostPort":"8081","HostIp":"192.168.1.5"}]});
+            let ports = inspect_row(&id, &raw.to_string()).unwrap().ports;
+            let shown: Vec<_> = ports.iter().map(|p| (&*p.host, &*p.ip)).collect();
+            assert_eq!(
+                shown,
+                [
+                    ("8080", "0.0.0.0"),
+                    ("8081", "127.0.0.1"),
+                    ("8081", "192.168.1.5")
+                ]
+            );
+        }
         raw["NetworkSettings"]["Ports"] = Value::Null;
         assert!(inspect_row(&id, &raw.to_string()).unwrap().ports.is_empty());
         raw["State"]["Error"] =

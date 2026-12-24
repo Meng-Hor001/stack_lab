@@ -16,7 +16,7 @@ type Panel =
   | { type: "run"; row: ResourceRow }
   | { type: "create"; runtime: string }
   | { type: "logs"; title: string; lines: string[] };
-const createLabels = { Images: "Pull image", Networks: "Create network", Volumes: "Create volume" };
+const createLabels = { Images: "Download image", Networks: "Create network", Volumes: "Create volume" };
 const noun = { Images: "image", Networks: "network", Volumes: "volume" };
 
 export function useResourceActions(page: ResourcePage, sources: Runtime[], busy: boolean,

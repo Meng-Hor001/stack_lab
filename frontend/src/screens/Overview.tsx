@@ -3,7 +3,7 @@ import { Icon } from "../components/Icon";
 import { PageState, ProgressLine } from "../components/PageState";
 import { Status } from "../components/Status";
 import "./Overview.css";
-import { demo, desktop, engine, type Container } from "../inventory";
+import { demo, desktop, engine, removable, type Container } from "../inventory";
 import { hostSample, type HostPoint } from "../state/useOverview";
 import type { ResourceSnapshot } from "../state/useOverview";
 import { bridgeInfo, gib, kib, scaleMax, smoothPath } from "../domain/overview";
@@ -41,7 +41,7 @@ export function Overview(props: Props) {
   // Host metrics describe this computer even when Docker runs elsewhere.
   const here = !demo && engine === "remote" ? "Local " : "";
   const running = rows.filter(r => r.state === "running").length;
-  const stopped = rows.length - running;
+  const stopped = rows.filter(removable).length;
   const unhealthy = rows.filter(row => row.health === "unhealthy").length;
   const groups = inventory?.groups;
   const bridge = inventory?.issue ? "Inventory unavailable" : groups?.length ? groups.map(g => bridgeInfo(g.data)).join(", ") : "Waiting for inventory";

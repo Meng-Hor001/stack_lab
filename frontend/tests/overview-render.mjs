@@ -128,8 +128,8 @@ test("Overview renders demo, empty, refreshing, stale and cleared states", async
   assert.doesNotMatch(filtered, /stacklab-qa-api/);
   assert.match(list("",{q:"nothing-matches-this-name"}), /No results for this filter.*Clear filter/s);
   assert.match(list("",{rows:[]}), /No containers yet/);
-  assert.match(list("",{rows:[],sources:[{images:["redis:latest"]}]}), /No containers yet.*Create container/s);
-  assert.match(list("",{rows:[],server:""}), /No runtime connected.*Open Engine Center/s);
+  assert.match(list("",{rows:[],sources:[{images:["redis:latest"]}]}), /No containers yet.*Try Website.*Create container/s);
+  assert.match(list("",{rows:[],server:""}), /No engine connected.*Open Engine Center/s);
   assert.match(all, /Running only/);
   assert.match(list(""), /aria-label="Container tools".*?Terminal<\/button>/s);
   assert.doesNotMatch(list(""), />Logs<\/button>/);

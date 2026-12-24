@@ -222,7 +222,7 @@ impl Proxy {
             .copied()
             .or_else(|| {
                 let command = if cfg!(windows) { "caddy.exe" } else { "caddy" };
-                Command::new(command)
+                super::quiet(&mut Command::new(command))
                     .arg("version")
                     .output()
                     .ok()
@@ -239,7 +239,7 @@ impl Proxy {
         } else {
             Stdio::null()
         };
-        let child = Command::new(program)
+        let child = super::quiet(&mut Command::new(program))
             .args(["run", "--config", "-", "--adapter", "caddyfile"])
             .current_dir(dir)
             .env_remove("HTTP_PROXY")

@@ -1,3 +1,6 @@
+// Without this, Windows opens a terminal window next to the app.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 mod adapters;
 mod application;
 mod boundary;
@@ -10,6 +13,8 @@ fn main() {
         .first()
         .is_some_and(|a| a == "--check-workflow" || a == "--run-workflow")
     {
+        #[cfg(windows)]
+        adapters::attach_terminal();
         let code = application::workflow::cli(&args).unwrap_or_else(|message| {
             eprintln!("{}", serde_json::json!({"error":message}));
             2

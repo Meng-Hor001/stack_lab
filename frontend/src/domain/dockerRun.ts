@@ -78,8 +78,29 @@ function parse(source: string): Parsed {
   return { options, image: words[at], command: words.slice(at + 1).map(word => word.text) };
 }
 
-/** Reads a docker run command. Anything StackLab cannot reproduce is an error, never a silent change. */
-export function readRun(source: string): RunPlan {
+/** The local tag for a reference. Podman lists Docker Hub images with their full address and Docker without it. */
+export const localImage = (images: string[], reference: string) =>
+  [reference, "docker.io/library/" + reference, "docker.io/" + reference, "localhost/" + reference,
+    reference.replace(/^docker\.io\/(library\/)?/, "")].find(name => images.includes(name));
+
+/** The full address to download from. An engine can refuse a short name that has no registry. */
+export function downloadName(reference: string) {
+  const parts = reference.split("/");
+  const full = parts.length > 1 && /[.:]|^localhost$/.test(parts[0]) ? reference : "docker.io/" + (parts.length > 1 ? "" : "library/") + reference;
+  return /[:@]/.test(full.split("/").pop()!) ? full : full + ":latest";
+}
+
+/** A free container name taken from the image, such as redis-2. */
+export function nameFor(image: string, taken: string[] = []) {
+  const base = image.split("@")[0].split("/").pop()!.split(":")[0].replace(/[^\w.-]/g, "-");
+  let name = base;
+  for (let n = 2; taken.includes(name); n++) name = base + "-" + n;
+  return name;
+}
+
+/** Reads a docker run command. Anything StackLab cannot reproduce is an error, never a silent change.
+ *  `taken` holds names in use, so a container without --name gets a free one, like Docker does. */
+export function readRun(source: string, taken: string[] = []): RunPlan {
   const { options, image, command } = parse(source);
   if (!image) throw Error("Add an image at the end of the command.");
   if (!/^[a-z0-9][\w./:@-]{0,254}$/i.test(image.text)) throw Error("Check the image name " + image.text + ".");
@@ -117,19 +138,20 @@ export function readRun(source: string): RunPlan {
       if (!/^[1-9]\d*$/.test(value)) throw Error("Check --pids-limit " + value + ".");
       limits.pids = Number(value);
     } else if (flag === "rm") notes.push("The container is kept after it stops, because StackLab does not apply --rm");
+    else if (flag === "pull" && value !== "missing") notes.push("An image you already have is used as it is, because StackLab does not apply --pull");
     else if (flag === "interactive" || flag === "tty") {
       const note = "Open a terminal from the container instead of using -i or -t";
       if (!notes.includes(note)) notes.push(note);
     }
   }
-  const taken = new Set<string>();
+  const used = new Set<string>();
   for (const { host, protocol } of ports) {
-    if (taken.has(host + protocol)) throw Error("Host port " + host + " is listed twice.");
-    taken.add(host + protocol);
+    if (used.has(host + protocol)) throw Error("Host port " + host + " is listed twice.");
+    used.add(host + protocol);
   }
   if (name && !/^[A-Za-z0-9][\w.-]{1,127}$/.test(name)) throw Error("Check the container name " + name + ".");
   if (!name) {
-    name = image.text.split("@")[0].split("/").pop()!.split(":")[0].replace(/[^\w.-]/g, "-");
+    name = nameFor(image.text, taken);
     notes.push("Named " + name + " after its image, because the command has no --name");
   }
   const reference = /[:@]/.test(image.text.split("/").pop()!) ? image.text : image.text + ":latest";

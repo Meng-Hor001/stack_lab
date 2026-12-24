@@ -81,6 +81,8 @@ function Browser({ initialKey,page, inventory, header, inspectContainer }: Props
   const emptyTitle = failed.length ? "Inventory unavailable" : !header.sources?.length ? "No connected runtimes" :
     network ? "No custom networks" : "No local " + page.toLowerCase();
   const builtin = network && !!rows.length && rows.every(row => row.details.some(([, value]) => value === "Built-in") && !row.services.length);
+  const about = image ? "An image is a packaged app. Containers are started from images." : network ? "A network lets containers talk to each other." :
+    "A volume keeps a container's data safe, even after the container is deleted.";
   const bare = !rows.length || builtin;
   function reset() {
     search("");
@@ -102,6 +104,7 @@ function Browser({ initialKey,page, inventory, header, inspectContainer }: Props
           {(desktop || demo) && <button className="btn primary" disabled={busy || !header.sources?.length}
             onClick={() => actions.create(runtimeFilter)}>{actions.createLabel}</button>}
         </div>
+        <p className="page-about">{about}</p>
         {!!failed.length && <div className="banner banner-danger res-note" role="alert"><Icon name="info" size={16}/><div><strong>Could not load {failed.join(", ")}</strong>Refresh to retry.</div></div>}
         {incomplete && <div className="banner banner-amber res-note" role="alert"><Icon name="info" size={16}/><div><strong>Attachment scan incomplete</strong>Unknown usage does not mean unused.</div></div>}
         {updated && <div className="res-note banner" role="status">{updated}<button className="btn small" onClick={()=>announce("")}>Dismiss</button></div>}
@@ -113,7 +116,7 @@ function Browser({ initialKey,page, inventory, header, inspectContainer }: Props
             <button className="btn" onClick={header.sources?.length ? header.onRefresh : header.openCenter}>{header.sources?.length ? "Refresh" : "Open Engine Center"}</button> :
             <a className="btn primary" href="?demo=1">Open demo</a>)}>
             {failed.length || !header.sources?.length ? "Check the runtime in Engine Center, then refresh this inventory." :
-              image ? "Pull or build an image in Docker, then refresh this inventory." :
+              image ? "Choose Download image to add one." :
               network ? "Docker’s built-in networks are available. Container attachments appear when a container joins a network." :
               "Volumes appear when Docker creates one or a container uses a named volume."}</PageState>
         </> : <>

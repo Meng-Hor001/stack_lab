@@ -186,6 +186,28 @@ fn bind_errors_expose_only_the_port() {
     assert!(port_conflict("unknown error").is_none());
 }
 
+/// Keeps a helper program from opening its own terminal window on Windows.
+fn quiet(command: &mut Command) -> &mut Command {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x08000000);
+    }
+    command
+}
+
+/// Lets command line modes print to the terminal that started this desktop program.
+#[cfg(windows)]
+pub fn attach_terminal() {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn AttachConsole(process: u32) -> i32;
+    }
+    const PARENT: u32 = u32::MAX;
+    // SAFETY: the call takes no pointers. It fails harmlessly when there is no terminal.
+    unsafe { AttachConsole(PARENT) };
+}
+
 fn execute(command: Command, logs: bool, timeout: Duration) -> Result<String> {
     execute_input(command, logs, timeout, None)
 }
@@ -205,12 +227,7 @@ fn execute_bytes(
     timeout: Duration,
     input: Option<String>,
 ) -> Result<Vec<u8>> {
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x08000000);
-    }
-    let mut child = command
+    let mut child = quiet(&mut command)
         .stdin(if input.is_some() {
             Stdio::piped()
         } else {

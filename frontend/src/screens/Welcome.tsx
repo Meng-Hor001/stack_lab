@@ -31,7 +31,7 @@ export function WelcomePage({ reached, error, setup, demo, connect }: {
       <img src="/icons/mark.svg" width="72" height="72" alt=""/>
       <h1>{reached ? "Setting up StackLab" : "Welcome to StackLab"}</h1>
       <p className="welcome-lead">{reached ? "This can take a few minutes. Keep StackLab open until it finishes." :
-        "See your containers, read their logs and test their APIs, all on this computer. Set up the engine once to start."}</p>
+        "Run websites, databases and APIs on this computer without installing each one. Every app gets its own container. Set up once to start."}</p>
       {reached ? <>
         <div className="welcome-progress" role="progressbar" aria-label="Setup progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
           <div style={{ width: percent + "%" }}/></div>

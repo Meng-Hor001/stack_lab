@@ -13,6 +13,7 @@ pub use lima as platform;
 #[cfg(windows)]
 pub use wsl as platform;
 
+use super::quiet;
 use crate::domain::Result;
 use sha2::{Digest, Sha256};
 use std::{
@@ -34,15 +35,6 @@ pub struct State {
 pub struct Download {
     pub url: &'static str,
     pub sha256: &'static str,
-}
-
-fn quiet(command: &mut Command) -> &mut Command {
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x08000000);
-    }
-    command
 }
 
 /// Setup steps print progress that StackLab does not need, and can run for minutes.

@@ -12,6 +12,9 @@ use std::{
 
 const MACHINE: &str = "stacklab";
 
+/// Memory of a new virtual machine in GB. Lima would take up to 4. Settings can raise it.
+const MEMORY: u32 = 2;
+
 struct Tools {
     lima: Download,
     docker: Download,
@@ -246,6 +249,7 @@ pub fn install() -> Result<()> {
         "--mount-type=virtiofs",
         // Projects in the home folder can be bind mounted for writing, as with Docker Desktop.
         "--mount-writable",
+        &format!("--memory={MEMORY}"),
         "template:docker",
     ]);
     if finish(command, None, Duration::from_secs(1800))? && ready(&home) {

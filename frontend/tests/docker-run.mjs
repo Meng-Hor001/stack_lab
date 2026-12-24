@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { composeFile, maskRun, readRun } from "../src/domain/dockerRun.ts";
+import { composeFile, downloadName, localImage, maskRun, nameFor, readRun } from "../src/domain/dockerRun.ts";
 
 const command = String.raw`docker run -d \
   --name orders-search \
@@ -57,4 +57,39 @@ test("secret values are covered in place and left out of the Compose file", () =
   assert.match(file, /MEILI_MASTER_KEY=\$\{MEILI_MASTER_KEY:\?Set this value\}/);
   assert.match(file, /"127\.0\.0\.1:7700:7700\/tcp"/);
   assert.match(composeFile(readRun("docker run -e 'PRICE=$5' nginx")), /PRICE=\$\$5/);
+});
+
+test("commands from Command Prompt and PowerShell keep their Windows folders", () => {
+  for (const end of ["^", "`"]) for (const line of ["\n", "\r\n"]) {
+    const source = ["docker run -d ", "  --name web ", "  -v C:\\Users\\me\\site:/data:ro ", "  -p 8080:80 nginx"].join(end + line);
+    const { draft } = readRun(source);
+    assert.equal(draft.name, "web");
+    assert.deepEqual(draft.binds, [{ name: "C:\\Users\\me\\site", destination: "/data", readonly: true }]);
+    assert.equal(maskRun(source).text.length, source.length);
+  }
+  assert.deepEqual(readRun(String.raw`docker run --volume=D:\data:/data nginx`).draft.binds[0].name, "D:\\data");
+  assert.deepEqual(readRun(String.raw`docker run -v D:\\data\\x:/data nginx`).draft.binds[0].name, "D:\\data\\x");
+  assert.deepEqual(readRun(String.raw`docker run -v /srv/my\ data:/data nginx`).draft.binds[0].name, "/srv/my data");
+  assert.throws(() => readRun("docker run nginx `whoami`"), /shell syntax/);
+});
+
+test("a command without --name gets a free name, and --pull is explained", () => {
+  assert.equal(readRun("docker run redis", ["redis", "redis-2"]).draft.name, "redis-3");
+  assert.equal(readRun("docker run --name redis redis", ["redis"]).draft.name, "redis");
+  assert.match(readRun("docker run --pull always redis").notes.join(), /--pull/);
+});
+
+test("a container is named after its image", () => {
+  assert.equal(nameFor("docker.io/library/postgres:16"), "postgres");
+  assert.equal(nameFor("localhost:5000/team/api@sha256:abc", ["api"]), "api-2");
+});
+
+test("an image is found and downloaded by its short or full name", () => {
+  assert.equal(downloadName("nginx"), "docker.io/library/nginx:latest");
+  assert.equal(downloadName("traefik/whoami:v1.11"), "docker.io/traefik/whoami:v1.11");
+  for (const name of ["ghcr.io/a/b:1", "localhost:5000/a:1", "docker.io/library/redis:7"]) assert.equal(downloadName(name), name);
+  assert.equal(localImage(["nginx:alpine"], downloadName("nginx:alpine")), "nginx:alpine");
+  assert.equal(localImage(["docker.io/library/nginx:alpine"], "nginx:alpine"), "docker.io/library/nginx:alpine");
+  assert.equal(localImage(["traefik/whoami:v1.11"], downloadName("traefik/whoami:v1.11")), "traefik/whoami:v1.11");
+  assert.equal(localImage(["redis:7"], "nginx:alpine"), undefined);
 });
