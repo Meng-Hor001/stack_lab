@@ -33,6 +33,7 @@
 - The API client accepts Authorization, Cookie, Host and API key headers and a login in the URL. It asks before sending credentials, warns when the connection is not encrypted, and waits up to 120 seconds for a response.
 - **History** in the API client stays at the bottom of the side panel.
 - The details of an image, volume or network have clear spacing again.
+- The values in a Compose project's window have the same text size as the rest of the window.
 
 ## 0.1.0
 

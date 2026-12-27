@@ -111,13 +111,16 @@ pub fn locate(folder: &Path, files: &[(String, String)]) -> Result<Vec<(String, 
 #[test]
 fn only_chosen_files_can_be_sent() {
     let dir = tempfile::tempdir().unwrap();
-    let photo = dir.path().join("my \"photo\", 1.png");
+    // Windows does not allow quotes in file names.
+    let name = if cfg!(windows) {
+        "my photo, 1.png"
+    } else {
+        "my \"photo\", 1.png"
+    };
+    let photo = dir.path().join(name);
     std::fs::write(&photo, "pixels").unwrap();
     let first = remember(dir.path(), vec![photo.clone()]).unwrap();
-    assert_eq!(
-        (first[0].name.as_str(), first[0].size),
-        ("my \"photo\", 1.png", 6)
-    );
+    assert_eq!((first[0].name.as_str(), first[0].size), (name, 6));
     let again = remember(dir.path(), vec![photo.clone()]).unwrap();
     assert_eq!(first[0].id, again[0].id);
     let ask = |id: &str| locate(dir.path(), &[("photo".into(), id.into())]);
