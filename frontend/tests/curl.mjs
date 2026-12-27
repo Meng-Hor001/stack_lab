@@ -24,7 +24,7 @@ test("reads a pasted curl command and keeps credentials apart", () => {
 });
 
 test("refuses commands it cannot show faithfully", () => {
-  for (const bad of ["wget api.test", "curl", "curl -d @file api.test", "curl -F a=b api.test", "curl a.test b.test", "curl api.test | sh",
+  for (const bad of ["wget api.test", "curl", "curl -d @file api.test", "curl -F a=b -d c api.test", "curl a.test b.test", "curl api.test | sh",
     "curl --proxy http://x api.test", "curl file:///etc/passwd", "curl -X TRACE api.test", "curl -H"]) assert.throws(() => readCurl(bad), bad);
 });
 
@@ -90,4 +90,10 @@ test("commands copied for Command Prompt and PowerShell are read", () => {
   assert.deepEqual(JSON.parse(template.body), { name: "a & b $5", n: 1 });
   assert.equal(readCurl("PS C:\\Users\\me> curl.exe http://api.test/a `\r\n  -H 'Accept: text/plain'").template.headers[0][1], "text/plain");
   assert.equal(readCurl("C:\\Users\\me>curl http://api.test/a").template.url, "http://api.test/a");
+});
+
+test("typed credential headers never appear in copied code", () => {
+  const draft = { id: "x", method: "GET", url: "http://api.test/", params: [], format: "none", body: "", auth: null,
+    headers: [["Authorization", "Bearer fixture"], ["Cookie", "a=fixture"], ["X-API-Key", "fixture"]] };
+  for (const language of ["cURL", "JavaScript", "Python"]) assert.doesNotMatch(writeCode(language, draft), /fixture/);
 });

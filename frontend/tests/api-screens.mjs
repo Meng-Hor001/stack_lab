@@ -74,15 +74,15 @@ test("desktop exposes native protocol clients and disables simulated clients", a
   const { HttpResponse } = await vite.ssrLoadModule("/src/components/HttpResponse.tsx");
   const {LiveGrpc,ClientGrant}=await vite.ssrLoadModule("/src/components/LiveProtocols.tsx");
   const {StreamClient}=await vite.ssrLoadModule("/src/components/StreamClient.tsx");
-  assert.match(renderToStaticMarkup(h(LiveGrpc)),/accept="\.proto"/);
+  assert.match(renderToStaticMarkup(h(LiveGrpc,{workspace:"w"})),/accept="\.proto"/);
   assert.match(renderToStaticMarkup(h(ClientGrant)),/Authorization code with PKCE/);
-  assert.match(renderToStaticMarkup(h(StreamClient)),/Stream URL.*Connect/s);
+  assert.match(renderToStaticMarkup(h(StreamClient,{workspace:"w"})),/Stream URL.*Connect/s);
   const rpc = renderToStaticMarkup(h(GrpcClient,{stacked:false}));
   assert.match(rpc, /gRPC calls are not available yet/);
   assert.match(rpc, /disabled="">Invoke/);
   assert.match(renderToStaticMarkup(h(OAuthPage,{state:{grant:"code"}})), /not available yet.*disabled="">Authorize in browser/s);
   const fail = error => renderToStaticMarkup(h(HttpResponse,{error,pending:false}));
   assert.match(fail("TLS verification failed. Check the certificate and hostname."), /Certificate verification failed/);
-  assert.match(fail("Request timed out. Check the service before retrying."), /Timed out 30 s/);
+  assert.match(fail("Request timed out. Check the service before retrying."), /Timed out 120 s/);
   assert.match(fail("HTTP request failed. Check the address and service."), /Request failed.*Check the address and service/s);
 });

@@ -11,11 +11,15 @@ export type LibraryAction =
 const preview = new Map<string,string>();
 
 const sample = (id:string) => preview.get(id) ?? (demo && id === "development" ? JSON.stringify(demoLibrary()) : undefined);
+/** Saved requests of a project, read without opening the API client. */
+export async function savedRequests(id:string) {
+  const data = desktop ? (await apiLibrary(id,0,null))[1] : sample(id);
+  return data ? validate(JSON.parse(data)).requests : [];
+}
 /** How many requests another project holds, or undefined when it cannot be read. */
 export async function countRequests(id:string) {
   try {
-    const data = desktop ? (await apiLibrary(id,0,null))[1] : sample(id);
-    return data ? validate(JSON.parse(data)).requests.length : 0;
+    return (await savedRequests(id)).length;
   } catch { return undefined; }
 }
 

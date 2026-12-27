@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { engine, multiRuntime, demo, desktop, engineState, inspectEngine, manageStacklab, type EngineReport } from "../inventory";
+import { engine, unified, demo, desktop, engineState, inspectEngine, manageStacklab, type EngineReport } from "../inventory";
 import { commandError } from "../ipc/errors";
 
 /** Tracks the StackLab engine service that the sidebar and Engine Center can start or stop. */
 export function useEngineControl(changed: () => void) {
-  const supported = demo || (desktop && (multiRuntime || engine==="native"));
+  const supported = demo || (desktop && (unified || engine==="native"));
   const [report, setReport] = useState<EngineReport>();
   const [pending, wait] = useState<"" | "Starting" | "Stopping">("");
   const [error, fail] = useState("");

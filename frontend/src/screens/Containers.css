@@ -135,7 +135,11 @@
 .container-files > p { margin: 0; color: var(--color-muted); }
 .files-path { display: flex; align-items: center; gap: 4px; }
 .files-path code { flex: 1; min-width: 0; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.files-list button { display: flex; width: 100%; height: 32px; padding: 0 8px; gap: 10px; justify-content: flex-start; border: 0; border-radius: 6px; background: transparent; font: 13px/18px var(--font-mono); }
+.files-actions { display: flex; gap: 8px; }
+.files-copy { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--color-soft); overflow-wrap: anywhere; }
+.files-copy[data-tone=mint] { color: var(--color-mint); }
+.files-list > div { display: flex; align-items: center; gap: 4px; }
+.files-list button:not(.icon-btn) { display: flex; flex: 1; min-width: 0; height: 32px; padding: 0 8px; gap: 10px; justify-content: flex-start; border: 0; border-radius: 6px; background: transparent; font: 13px/18px var(--font-mono); }
 .files-list button:enabled:hover { background: var(--color-raised); }
 .files-list span { flex: 1; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .container-files pre { max-height: 60vh; overflow: auto; padding: 12px; border: 1px solid var(--color-line); border-radius: 8px; background: var(--color-field); font: 12px/18px var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }

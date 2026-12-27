@@ -23,29 +23,32 @@ struct Info {
 use crate::domain::engine::Connection;
 #[cfg(unix)]
 use std::os::unix::fs::FileTypeExt;
-#[cfg(windows)]
 pub(super) fn get(socket: &str, path: &str) -> Result<String> {
+    get_within(socket, path, 5)
+}
+#[cfg(windows)]
+pub(super) fn get_within(socket: &str, path: &str, seconds: u32) -> Result<String> {
     use super::desktop::wsl;
     if socket == wsl::SOCKET {
-        return read(wsl::curl(), wsl::ENDPOINT, path);
+        return read(wsl::curl(), wsl::ENDPOINT, path, seconds);
     }
     let mut cmd = super::desktop_cli(socket);
     cmd.args(["system", "dial-stdio"]);
     let request = format!("GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
-    let raw=super::execute_bytes(cmd,false,Duration::from_secs(8),Some(request)).map_err(|_|"Cannot connect to Docker Desktop. Start Docker Desktop and check that its Docker CLI is installed.")?;
+    let raw=super::execute_bytes(cmd,false,Duration::from_secs(u64::from(seconds)+3),Some(request)).map_err(|_|"Cannot connect to Docker Desktop. Start Docker Desktop and check that its Docker CLI is installed.")?;
     super::http::body(path, &raw)
 }
 #[cfg(unix)]
-pub(super) fn get(socket: &str, path: &str) -> Result<String> {
+pub(super) fn get_within(socket: &str, path: &str, seconds: u32) -> Result<String> {
     let file = socket
         .strip_prefix("unix://")
         .ok_or("Local socket required.")?;
     let mut command = Command::new("/usr/bin/curl");
     command.env_clear();
-    read(command, file, path)
+    read(command, file, path, seconds)
 }
 
-fn read(mut command: Command, file: &str, path: &str) -> Result<String> {
+fn read(mut command: Command, file: &str, path: &str, seconds: u32) -> Result<String> {
     command.args([
         "-q",
         "--silent",
@@ -59,12 +62,12 @@ fn read(mut command: Command, file: &str, path: &str) -> Result<String> {
         "--unix-socket",
         file,
         "--max-time",
-        "5",
+        &seconds.to_string(),
         "--max-filesize",
         &LIMIT.to_string(),
         &format!("http://localhost{path}"),
     ]);
-    let response = execute(command, false, Duration::from_secs(6))
+    let response = execute(command, false, Duration::from_secs(u64::from(seconds) + 1))
         .map_err(|_| format!("GET {path} failed on {file} before a complete response arrived. Check the engine in Engine Center."))?;
     api_response(path, &response)
 }
@@ -410,6 +413,9 @@ impl Docker {
     #[cfg(windows)]
     pub fn connect(engine: Engine) -> Result<Self> {
         let socket = engine.socket()?;
+        if socket == super::desktop::wsl::SOCKET {
+            super::desktop::wsl::awake()?;
+        }
         let data = info(&socket)?;
         Ok(Self {
             engine,
@@ -429,8 +435,9 @@ impl Docker {
         let socket = engine.socket()?;
         let file = Path::new(socket.trim_start_matches("unix://"));
         let resolved = file.canonicalize().map_err(|err| match err.kind() {
-            ErrorKind::NotFound if engine == Engine::Local => format!(
-                "Local Docker socket is missing at {}. Start Docker or select StackLab Engine in Settings.",
+            ErrorKind::NotFound if matches!(engine, Engine::Local | Engine::Desktop) => format!(
+                "{} is not running. Its socket is missing at {}. Start it, then check again.",
+                engine.label(),
                 file.display()
             ),
             ErrorKind::NotFound => format!(
@@ -486,6 +493,10 @@ impl Docker {
             if path.canonicalize().ok().as_deref() != Some(Path::new(&self.connection.socket)) {
                 return Err("The selected engine socket moved or disappeared. Check the engine and restart StackLab if the path changed.".into());
             }
+        }
+        #[cfg(windows)]
+        if self.socket == super::desktop::wsl::SOCKET {
+            super::desktop::wsl::awake()?;
         }
         let data = info(&self.socket)?;
         #[cfg(target_os = "linux")]
@@ -691,6 +702,36 @@ impl Docker {
         let body = get(&self.socket, &path)?;
         self.verify()?;
         Ok((now, inventory_changed(&body)))
+    }
+
+    /// True when no container is running and nothing changed for this many minutes.
+    pub fn idle(&self, minutes: u64) -> Result<bool> {
+        let states = super::run(&self.socket, &["ps", "-a", "--format", "{{.State}}"])?;
+        if !at_rest(&states) {
+            return Ok(false);
+        }
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(|_| "Clock unavailable.")?
+            .as_secs();
+        let since = now.saturating_sub(minutes * 60);
+        let body = get(&self.socket, &format!("/events?since={since}&until={now}"))?;
+        Ok(!inventory_changed(&body))
+    }
+}
+
+/// Unknown states count as running.
+fn at_rest(states: &str) -> bool {
+    states
+        .lines()
+        .all(|state| matches!(state.trim(), "created" | "exited" | "dead" | ""))
+}
+
+#[test]
+fn only_stopped_containers_let_the_engine_rest() {
+    assert!(at_rest("") && at_rest("exited\ncreated"));
+    for state in ["running", "paused", "restarting", "removing", "unknown"] {
+        assert!(!at_rest(&format!("exited\n{state}")), "{state}");
     }
 }
 

@@ -1,7 +1,8 @@
+import { showWhatsNew } from "../components/WhatsNew";
 import { EngineResources, type EngineUse } from "../components/EngineResources";
 import { LocalHttps } from "../components/LocalHttps";
 import { useEffect, useState, type ReactNode } from "react";
-import { unified, apiCredentials, demo, desktop, disconnect, dockerDesktop, engine, engines, installed, profiles, remote, selectEngine, startWithComputer, switchDemo, type Engine } from "../inventory";
+import { unified, apiCredentials, demo, desktop, disconnect, dockerDesktop, engine, engines, installed, profiles, remote, selectEngine, startWithComputer, switchDemo, type Engine, keepInTray } from "../inventory";
 import { commandError } from "../ipc/errors";
 import { version } from "../components/About";
 import { ConfirmDialog } from "../components/ConfirmDialog";
@@ -13,7 +14,7 @@ import { sessionOnly, setSessionOnly } from "../state/credentialMode";
 import { useRequestHistory } from "../state/useRequestHistory";
 import { useWorkspaces } from "../state/Workspaces";
 import { setTheme, themeChoice, type Theme } from "../state/theme";
-import { firstPages, setCompactRows, setFirstPage, setStartsEngine, useCompactRows, useFirstPage, useStartsEngine, type FirstPage } from "../state/preferences";
+import { firstPages, setCompactRows, setFirstPage, setStartsEngine, setFollowsRedirects, setRestMinutes, restChoices, useFollowsRedirects, useRestMinutes, setKeepsInTray, useKeepsInTray, setNotifiesDesktop, setWatchesContainers, useNotifiesDesktop, useWatchesContainers, useCompactRows, useFirstPage, useStartsEngine, type FirstPage } from "../state/preferences";
 import type { Monitoring } from "../state/useMonitoring";
 import type { Updates } from "../state/useUpdates";
 import type { Session } from "../state/session";
@@ -29,13 +30,13 @@ const stores: Record<Store, [string, string]> = {
   session: ["Session-only credentials", "Credentials clear when StackLab closes"],
 };
 
-type Page = "general" | "engine" | "network" | "notifications" | "privacy" | "updates";
+export type SettingsPage = "general" | "engine" | "network" | "notifications" | "privacy" | "updates";
 /** Each page with the settings that search can find on it. */
-const pages: [Page, string, Parameters<typeof Icon>[0]["name"], string[]][] = [
-  ["general", "General", "settings", ["Theme", "Row size", "Start with your computer", "Start StackLab Engine", "First page", "Workspace"]],
-  ["engine", "Engine", "server", ["Memory limit", "CPU limit", "Engine profile", "Disconnect"]],
-  ["network", "Network", "network", ["Local HTTPS", "CA certificate"]],
-  ["notifications", "Notifications", "bell", ["CPU alert", "Memory alert", "Background checks"]],
+export const settingsPages: [SettingsPage, string, Parameters<typeof Icon>[0]["name"], string[]][] = [
+  ["general", "General", "settings", ["Theme", "Row size", "Start with your computer", "Start StackLab Engine", "Keep running in the tray", "First page", "Workspace"]],
+  ["engine", "Engine", "server", ["Memory limit", "CPU limit", "Stop when idle", "Engine profile", "Disconnect"]],
+  ["network", "Network", "network", ["Local HTTPS", "CA certificate", "Follow redirects"]],
+  ["notifications", "Notifications", "bell", ["Container problems", "Desktop notifications", "CPU alert", "Memory alert", "Background checks"]],
   ["privacy", "Privacy and history", "lock", ["Credentials", "Diagnostics", "Request history", "Workflow reports"]],
   ["updates", "Updates", "download", ["Check for updates", "Version"]],
 ];
@@ -56,8 +57,8 @@ function LimitSelect({ label, value, options, change }: { label: string; value: 
     <option value="">Off</option>{all.map(n => <option key={n} value={n}>{n}%</option>)}</Select>;
 }
 
-export function Settings({ header, containers, engineChanged, rows=[], monitoring, updates, engineSupported = false }: {
-  header: Session; containers: number; engineChanged?: () => void; rows?: import("../inventory").Container[];
+export function Settings({ section = "general", header, containers, engineChanged, rows=[], monitoring, updates, engineSupported = false }: {
+  section?: SettingsPage; header: Session; containers: number; engineChanged?: () => void; rows?: import("../inventory").Container[];
   monitoring?: Pick<Monitoring, "series" | "settings" | "save">; updates?: Updates; engineSupported?: boolean;
 }) {
   const { current } = useWorkspaces();
@@ -67,12 +68,18 @@ export function Settings({ header, containers, engineChanged, rows=[], monitorin
   const [problem, report] = useState("");
   const [dialog, open] = useState<"diagnostics" | "history" | null>(null);
   const [notice, notify] = useState<Notice | null>(null);
-  const [page, go] = useState<Page>("general");
+  const [page, go] = useState<SettingsPage>(section);
   const [query, search] = useState("");
   const wanted = query.trim().toLowerCase();
-  const shown = pages.map(([key, name, icon, terms]) => ({ key, name, icon, found: wanted ? terms.filter(term => term.toLowerCase().includes(wanted)) : [] }))
+  const shown = settingsPages.map(([key, name, icon, terms]) => ({ key, name, icon, found: wanted ? terms.filter(term => term.toLowerCase().includes(wanted)) : [] }))
     .filter(({ name, found }) => !wanted || found.length || name.toLowerCase().includes(wanted));
-  const compact = useCompactRows(), startsEngine = useStartsEngine(), first = useFirstPage();
+  const compact = useCompactRows(), startsEngine = useStartsEngine(), first = useFirstPage(), redirects = useFollowsRedirects(), rest = useRestMinutes(), tray = useKeepsInTray(), watches = useWatchesContainers(), notifies = useNotifiesDesktop();
+  const [trayed, setTrayed] = useState<boolean>();
+  function keepTray(on: boolean) {
+    setKeepsInTray(on);
+    void keepInTray(on).then(setTrayed).catch(() => setTrayed(false));
+  }
+  useEffect(() => { if (desktop) void keepInTray(tray).then(setTrayed).catch(() => setTrayed(false)); }, []);
   const [startup, setStartup] = useState<boolean>();
   const [startupProblem, startupFailed] = useState("");
   async function startWith(enabled: boolean | null) {
@@ -119,7 +126,7 @@ export function Settings({ header, containers, engineChanged, rows=[], monitorin
             <Row title="Theme" hint="System follows your desktop."><div className="segmented" role="group" aria-label="Theme">
               {themes.map(([key, label]) => <button key={key} aria-pressed={theme === key}
                 onClick={() => { setTheme(key); chooseTheme(key); }}>{label}</button>)}</div></Row>
-            <Row title="Row size" hint="How much space the container list uses."><div className="segmented" role="group" aria-label="Row size">
+            <Row title="Row size" hint="How much space lists use."><div className="segmented" role="group" aria-label="Row size">
               <button aria-pressed={!compact} onClick={() => setCompactRows(false)}>Comfortable</button>
               <button aria-pressed={compact} onClick={() => setCompactRows(true)}>Compact</button></div></Row>
           </Group>
@@ -128,6 +135,8 @@ export function Settings({ header, containers, engineChanged, rows=[], monitorin
               <Switch label="Start with your computer" on={!!startup} disabled={!desktop || startup === undefined} change={on => void startWith(on)}/></Row>
             <Row title="Start StackLab Engine" hint={engineSupported ? "Containers are ready without another click." : "This engine starts outside StackLab."}>
               <Switch label="Start StackLab Engine" on={startsEngine} disabled={!engineSupported} change={setStartsEngine}/></Row>
+            <Row title="Keep running in the tray" hint={!desktop ? "Needs the desktop app." : trayed === false ? "This desktop shows no system tray, so closing the window quits StackLab." : "Closing the window hides it. Open or quit StackLab from the tray icon."}>
+              <Switch label="Keep running in the tray" on={tray && !!trayed} disabled={!trayed} change={keepTray}/></Row>
             <Row title="First page" hint="The page you see when StackLab opens."><Select aria-label="First page" value={first} onChange={e => setFirstPage(e.target.value as FirstPage)}>
               {firstPages.map(name => <option key={name}>{name}</option>)}</Select></Row>
           </Group>
@@ -138,9 +147,14 @@ export function Settings({ header, containers, engineChanged, rows=[], monitorin
         </>}
         {page === "engine" && <>
           {limited && <EngineResources changed={engineChanged} use={use}/>}
+          {desktop && engineSupported && <Group title="Save memory">
+            <Row title="Stop StackLab Engine when idle" hint="Stops it when no container has run for this long and you are not using StackLab. Start it again from the sidebar. This also ends a build or download you started in a terminal.">
+              <Select aria-label="Stop StackLab Engine when idle" value={String(rest)} onChange={e => setRestMinutes(Number(e.target.value))}>
+                {restChoices.map(minutes => <option key={minutes} value={String(minutes)}>{minutes ? "After " + minutes + " minutes" : "Never"}</option>)}</Select></Row>
+          </Group>}
           <Group title="Connection">
-            <Row title={unified ? "Engine" : "Engine profile"} hint={unified ? "StackLab Engine also shows the containers of Docker and Podman on this computer." : "The profile StackLab reads containers from."}>
-              {unified ? <span>{engines.native}</span> : <Select aria-label="Engine profile" value={demo ? "local" : engine} disabled={!desktop}
+            <Row title={unified ? "Engine" : "Main engine"} hint={unified ? "Containers of Docker, Docker Desktop and Podman on this computer are shown too." : "StackLab tells you when this engine is unavailable. Containers of the other running engines are shown too."}>
+              {unified ? <span>{engines.native}</span> : <Select aria-label="Main engine" value={demo ? "local" : engine} disabled={!desktop}
                 onChange={e => { if (e.target.value !== engine) selectEngine(e.target.value as Engine); }}>
                 {profiles.filter(key => key !== "remote" || engine === key || remote.available()).map(key => <option key={key} value={key}>{engines[key]}</option>)}
               </Select>}</Row>
@@ -149,18 +163,27 @@ export function Settings({ header, containers, engineChanged, rows=[], monitorin
                 <button className="btn danger" disabled={!installed} onClick={() => demo ? switchDemo(false) : disconnect()}>Disconnect</button>}</Row>
           </Group>
         </>}
-        {page === "network" && <Group title="Local HTTPS (experimental)">
+        {page === "network" && <><Group title="API client">
+          <Row title="Follow redirects" hint="Opens the new address when a server answers with a redirect. Credentials are never sent to another server.">
+            <Switch label="Follow redirects" on={redirects} change={setFollowsRedirects}/></Row>
+        </Group><Group title="Local HTTPS (experimental)">
           <div className="settings-block"><p>Opens a container at an https address on this computer. Needs Caddy 2. Published ports keep working.</p>
             {desktop ? <LocalHttps rows={rows} workspace={current?.name ?? "local"}/> : <p>Needs the desktop app.</p>}</div>
-        </Group>}
-        {page === "notifications" && monitoring && <Group title="Container alerts">
+        </Group></>}
+        {page === "notifications" && monitoring && <><Group title="Alerts">
+          <Row title="Container problems" hint={desktop ? "Tells you when a container fails, keeps restarting or becomes unhealthy. Containers you stop stay quiet." : "Needs the desktop app."}>
+            <Switch label="Container problems" on={watches && desktop} disabled={!desktop} change={setWatchesContainers}/></Row>
+          <Row title="Desktop notifications" hint={desktop ? "Also shows alerts on your desktop when StackLab is hidden or behind another window." : "Needs the desktop app."}>
+            <Switch label="Desktop notifications" on={notifies && desktop} disabled={!desktop} change={setNotifiesDesktop}/></Row>
+        </Group>
+        <Group title="CPU and memory">
           <Row title="CPU alert" hint="Shows a notice when a container stays above this. 100% is one full core.">
             <LimitSelect label="CPU alert" value={monitoring.settings.cpu} options={[50, 80, 100, 200, 400]} change={cpu => monitoring.save({ ...monitoring.settings, cpu })}/></Row>
           <Row title="Memory alert" hint="Part of the container's own memory limit.">
             <LimitSelect label="Memory alert" value={monitoring.settings.memory} options={[70, 80, 90, 95]} change={memory => monitoring.save({ ...monitoring.settings, memory })}/></Row>
           <Row title="Background checks" hint="Keep checking while another page is open or the window is minimized.">
             <Switch label="Background checks" on={monitoring.settings.background} change={background => monitoring.save({ ...monitoring.settings, background })}/></Row>
-        </Group>}
+        </Group></>}
         {page === "privacy" && <>
           <Group title="Privacy">
             <Row title={title} hint={<span role="status">{problem || detail}</span>}>
@@ -184,9 +207,9 @@ export function Settings({ header, containers, engineChanged, rows=[], monitorin
           <Row title="Check for updates automatically" hint={desktop ? "Nothing downloads without your click." : "Needs the installed desktop app."}>
             <Switch label="Check for updates automatically" on={updates.automatic} disabled={updates.busy || !desktop} change={updates.enable}/></Row>
           <Row title={"Version " + version} hint={<span role="status">{updates.message || "The version you are using."}</span>}>
+            {desktop && <button className="btn" onClick={() => showWhatsNew()}>What’s new</button>}
             {updates.latest?.installable && !updates.progress && <button className="btn primary" disabled={updates.busy} onClick={() => void updates.install()}>Download and install</button>}
             <button className="btn" disabled={updates.busy || !desktop} onClick={() => void updates.check()}>{updates.checkFailed ? "Try again" : "Check now"}</button></Row>
-          {updates.latest?.notes && <div className="settings-block"><p>{updates.latest.notes}</p></div>}
           {updates.latest && !updates.latest.installable && <div className="settings-block"><p>Open About to download this version.</p></div>}
         </Group>}
       </div>

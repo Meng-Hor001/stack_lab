@@ -3,6 +3,7 @@ pub mod library;
 pub use configuration::*;
 pub mod diagnosis;
 pub mod engine;
+pub mod prompt;
 pub mod requests;
 pub mod resources;
 pub mod workspace;

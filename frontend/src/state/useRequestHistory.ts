@@ -2,6 +2,7 @@ import {useEffect,useRef,useState} from "react";
 import {demo,desktop,requestHistory} from "../inventory";
 import {demoHistory} from "../demo/requests";
 import {commandError} from "../ipc/errors";
+import {forgetSent} from "./openTabs";
 import type {HistoryAction,HistoryEntry} from "../domain/requests";
 
 export type WorkflowRun = {at:number;container:string;engine:string;report:{passed:boolean;started:boolean;steps:{index:number;expected:number;actual:number;ms:number;passed:boolean}[]}};
@@ -16,6 +17,7 @@ export function useRequestHistory(workspace?:string) {
   const [error,fail] = useState("");
   const queue = useRef(Promise.resolve());
   function apply(action:HistoryAction) {
+    if (action.kind === "clear" && workspace) forgetSent(workspace);
     if (!desktop) {
       if (action.kind === "enable") memory = {...memory,enabled:action.enabled};
       if (action.kind === "clear") memory = {...memory,entries:[]};

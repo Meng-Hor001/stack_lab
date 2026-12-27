@@ -1,4 +1,5 @@
 import {ContainerArchive} from "../components/ContainerArchive";
+import { CopyContainer } from "../components/CopyContainer";
 import { WorkflowDialog } from "../components/WorkflowDialog";
 import { ComposeProject } from "../components/ComposeProject";
 import { ResourceLinks } from "../components/ResourceLinks";
@@ -56,6 +57,7 @@ export function Containers({ links,page, navigate, state, series, openPort }: Pr
   const [settings,setSettings]=useState<Settings>();
   const [events,setEvents]=useState<HistoryEntry[]>([]);
   const [archive,backup]=useState<Container>();
+  const [moving,copyOver]=useState<Container[]>();
   const [copyFrom,duplicate] = useState<Container>();
   const dialog = useRef<HTMLDialogElement>(null);
   const [height, resize] = useState(412),
@@ -304,7 +306,7 @@ export function Containers({ links,page, navigate, state, series, openPort }: Pr
       lock(false);
     }
   }
-  /** The desktop app confirms stop, restart and remove in a system dialog, and starting is safe, so neither is asked twice. */
+  /** The desktop app confirms stop, restart and remove in its own window, and starting is safe, so neither is asked twice. */
   function ask(item: Container, action: Action) {
     if (desktop || action === "start") void execute(item, action);
     else show(action);
@@ -506,8 +508,10 @@ export function Containers({ links,page, navigate, state, series, openPort }: Pr
               filtered={!!(q || status || runtime) && !none} retry={() => void refresh()} clear={clear}
               navigate={navigate} working={working} begin={starter => void begin(starter)} create={() => show("create")} error={error}/> :
               <div className="inventory-scroll">
-              <ContainerTable batch={actionable ? review : undefined} reload={() => {tell(""); void refresh();}} checked={checked} check={actionable ? check : undefined}
-                visible={visible} row={row} busy={busy} select={select} usage={series && (r => currentUsage(series, r, Date.now()))}
+              <ContainerTable batch={actionable ? review : undefined} copy={actionable ? copyOver : undefined}
+                project={first => desktop && first.runtime && first.runtime.engine !== "native" && !isRemote(first.runtime) && sources.some(s => s.engine === "native") ?
+                  rows.filter(r => r.compose_project === first.compose_project && r.runtime?.engine === first.runtime?.engine && r.runtime?.server === first.runtime?.server) : undefined}  reload={() => {tell(""); void refresh();}} checked={checked} check={actionable ? check : undefined}
+                visible={visible} row={row} busy={busy} select={select} engines={sources.length > 1} usage={series && (r => currentUsage(series, r, Date.now()))}
                 more={stale ? undefined : showMenu} menu={menu ? anchor?.key : undefined}
                 action={actionable ? (key, verb) => {
                   const item = rows.find(r => rowKey(r) === key);
@@ -555,6 +559,10 @@ export function Containers({ links,page, navigate, state, series, openPort }: Pr
           {desktop && !isRemote(target.runtime) && target.ports.some(healthPort) && <button role="menuitem" onClick={()=>choose(openWorkflow)}>Run workflow</button>}
           {desktop && !isRemote(target.runtime) && <button role="menuitem" disabled={!["created","exited"].includes(target.state)}
             title="Stop the container before backing it up" onClick={()=>choose(backup)}>Back up container</button>}
+          {desktop && target.runtime && target.runtime.engine !== "native" && !isRemote(target.runtime) &&
+            <button role="menuitem" disabled={!["created","exited"].includes(target.state) || !sources.some(s => s.engine === "native")}
+              title={sources.some(s => s.engine === "native") ? "Stop the container before copying it" : "Start StackLab Engine first"}
+              onClick={()=>choose(r=>copyOver([r]))}>Copy to StackLab Engine</button>}
           <button role="menuitem" onClick={()=>choose(r=>void reviewContainer(r,"events"))}>Event history</button>
         </>}
         <button role="menuitem" disabled={busy || stale} onClick={()=>choose(()=>show("configure"))}>Resource limits and restart</button>
@@ -576,6 +584,7 @@ export function Containers({ links,page, navigate, state, series, openPort }: Pr
           <button disabled={busy || !actionable || !selected.length} className="btn danger" onClick={applyBatch}>{verb} selected</button>
         </div>
       </dialog>
+      {moving && <CopyContainer key={moving.map(rowKey).join()} rows={moving} state={state} close={()=>copyOver(undefined)}/>}
       {workflow && <WorkflowDialog row={workflow} close={()=>openWorkflow(undefined)} refresh={refresh}/>}
       <ContainerDialog settings={settings} events={events} namedVolumes={copyFrom?.runtime && links?.groups?.find(g=>
         g.runtime===copyFrom.runtime?.label && g.data.server===copyFrom.runtime.server)?.data.references

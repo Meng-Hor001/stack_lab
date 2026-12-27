@@ -17,7 +17,7 @@ function jsonLines(value: string) {
 /** Turns a transport failure into the short label and hint shown beside the request. */
 function failure(message: string) {
   if (/^TLS|certificate/i.test(message)) return { label:"TLS error", tone:"danger", title:"Certificate verification failed", hint:"Verify this origin’s TLS certificate and try again." };
-  if (/timed out/i.test(message)) return { label:"Timed out 30 s", tone:"danger", title:"Request timed out", hint:"No HTTP response was received within 30 seconds." };
+  if (/timed out/i.test(message)) return { label:"Timed out 120 s", tone:"danger", title:"Request timed out", hint:"No HTTP response was received within 120 seconds." };
   if (/^Request cancelled/.test(message)) return { label:"Cancelled", tone:"amber", title:"Request cancelled", hint:message.replace(/^Request cancelled\.\s*/, "") };
   return { label:"Not sent", tone:"danger", title:"Request failed", hint:message };
 }
@@ -39,13 +39,15 @@ function remark(reply: Reply) {
   return [text?.slice(0,160) ?? statusText(reply.status), "The server returned this HTTP response."];
 }
 
-export function HttpResponse({ baseline,pin,prior, result, pending, error, waiting, changed, hint, importSchema }: {
+export function HttpResponse({ baseline,pin,prior, result, pending, error, waiting, changed, hint, importSchema, mock }: {
   baseline?:Reply; pin:(value?:Reply)=>void;
   prior?:Reply; result?:Reply; pending:boolean; error:string;
   /** Host shown while the request is running. */
   waiting?:string;
   /** The draft no longer matches the response on screen. */
   changed?:boolean; hint?:string; importSchema?:(reply:Reply)=>void;
+  /** Adds this reply to the mock server. */
+  mock?:(reply:Reply)=>void;
 }) {
   const [tab, select] = useState("Body");
   const [pretty, format] = useState(true);
@@ -101,6 +103,7 @@ export function HttpResponse({ baseline,pin,prior, result, pending, error, waiti
         </div>
         <div className="api-tools" hidden={!tools}>
             {schema && importSchema && <button className="btn ghost small" onClick={() => importSchema(result)}>Import</button>}
+            {mock && !result.binary && !result.truncated && <button className="btn ghost small" title="Return this reply from the mock server" onClick={() => mock(result)}>Mock</button>}
             {tab === "Body" && json && <button className="btn ghost small" onClick={() => format(!pretty)}>{pretty ? "Raw" : "Pretty"}</button>}
             {!binary && text && <button className="icon-btn" aria-label="Find in response" title="Find in response"
               aria-pressed={finding} onClick={() => showFind(!finding)}><Icon name="search" size={16}/></button>}
@@ -127,6 +130,8 @@ export function HttpResponse({ baseline,pin,prior, result, pending, error, waiti
           <button className="icon-btn" disabled={!count} aria-label="Next match" onClick={() => move(1)}><Icon name="chevron" className="rotate-90"/></button>
           <button className="icon-btn" aria-label="Close search" onClick={() => showFind(false)}><Icon name="close"/></button>
         </div>}
+        {!!result.redirects?.length && <details className="api-redirects"><summary>Redirected {result.redirects.length === 1 ? "once" : result.redirects.length + " times"} to <code>{result.redirects.at(-1)![1]}</code></summary>
+          <ol>{result.redirects.map(([code,url],i) => <li key={i}><b>{code}</b> <code>{url}</code></li>)}</ol></details>}
         {note && <div className="api-notes"><div className="banner banner-amber" role="status"><Icon name="info" size={18}/>
           <div><strong>{note[0]}</strong>{note[1]}</div></div></div>}
         <pre tabIndex={0} title={result.url}>{text && count ? <>{text.slice(0,offset)}<mark ref={highlight}>{text.slice(offset,offset+query.length)}</mark>{text.slice(offset+query.length)}</> : binary ? "Binary response, preview unavailable" : tab === "Body" && pretty && json ? jsonLines(json) : text || "(empty response)"}</pre>

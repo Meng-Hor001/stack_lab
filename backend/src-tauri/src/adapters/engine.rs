@@ -46,12 +46,18 @@ impl Engine {
             };
         }
         #[cfg(target_os = "linux")]
+        if self == Self::Desktop {
+            let home = std::env::var("HOME").map_err(|_| "Home directory unavailable.")?;
+            return desktop_endpoint(&home);
+        }
+        #[cfg(target_os = "linux")]
         self.endpoint(std::env::var("XDG_RUNTIME_DIR").ok().as_deref())
     }
     #[cfg(target_os = "linux")]
     fn endpoint(self, runtime: Option<&str>) -> Result<String> {
         let path = match self {
             Self::Local => "/var/run/docker.sock".to_owned(),
+            Self::Desktop => return Err("Docker Desktop uses a socket in the home folder.".into()),
             Self::Remote => return Err("Remote Docker has no local endpoint.".into()),
             Self::Rootless | Self::Stacklab | Self::Native | Self::Podman => {
                 let dir = runtime
@@ -72,6 +78,14 @@ impl Engine {
         };
         Ok(format!("unix://{path}"))
     }
+}
+
+#[cfg(target_os = "linux")]
+fn desktop_endpoint(home: &str) -> Result<String> {
+    if !Path::new(home).is_absolute() {
+        return Err("Home directory unavailable.".into());
+    }
+    Ok(format!("unix://{home}/.docker/desktop/docker.sock"))
 }
 
 const UNIT: &str = "stacklab-engine.service";
@@ -343,6 +357,16 @@ mod tests {
         assert_eq!(
             Engine::Podman.endpoint(dir).unwrap(),
             "unix:///run/user/123/podman/podman.sock"
+        );
+        assert_eq!(
+            desktop_endpoint("/home/test").unwrap(),
+            "unix:///home/test/.docker/desktop/docker.sock"
+        );
+        assert!(desktop_endpoint("relative").is_err());
+        assert!(Engine::Desktop.endpoint(dir).is_err());
+        assert_eq!(
+            serde_json::from_str::<Engine>("\"desktop\"").unwrap(),
+            Engine::Desktop
         );
         assert!(Engine::Podman.endpoint(None).is_err());
         assert!(Engine::Podman.endpoint(Some("relative")).is_err());

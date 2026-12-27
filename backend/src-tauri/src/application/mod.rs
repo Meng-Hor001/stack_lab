@@ -1,6 +1,7 @@
 pub mod requests;
 pub mod workflow;
 pub mod workspace;
+use crate::domain::prompt::Prompt;
 use crate::domain::{engine::*, *};
 use std::{
     sync::Mutex,
@@ -9,6 +10,7 @@ use std::{
 
 pub struct Session<C> {
     local: Mutex<Option<C>>,
+    desktop: Mutex<Option<C>>,
     rootless: Mutex<Option<C>>,
     stacklab: Mutex<Option<C>>,
     native: Mutex<Option<C>>,
@@ -19,6 +21,7 @@ impl<C> Session<C> {
     fn slot(&self, engine: Engine) -> &Mutex<Option<C>> {
         match engine {
             Engine::Local => &self.local,
+            Engine::Desktop => &self.desktop,
             Engine::Rootless => &self.rootless,
             Engine::Stacklab => &self.stacklab,
             Engine::Native => &self.native,
@@ -31,6 +34,7 @@ impl<C> Default for Session<C> {
     fn default() -> Self {
         Self {
             local: Mutex::new(None),
+            desktop: Mutex::new(None),
             rootless: Mutex::new(None),
             stacklab: Mutex::new(None),
             native: Mutex::new(None),
@@ -47,6 +51,25 @@ impl<C: Provider> Session<C> {
         let mut guard = self.slot(target).try_lock().map_err(|_| ENGINE_BUSY)?;
         *guard = C::manage(target, start)?;
         Ok(())
+    }
+    /// Stops StackLab Engine when `quiet` agrees. Holding the lock keeps StackLab from using it
+    /// in between. An engine that cannot be reached is left alone.
+    pub fn rest(&self, quiet: impl FnOnce(&C) -> Result<bool>) -> Result<bool> {
+        let mut guard = self.native.try_lock().map_err(|_| BUSY)?;
+        if guard.is_none() {
+            match C::connect(Engine::Native) {
+                Ok(client) => *guard = Some(client),
+                Err(_) => return Ok(false),
+            }
+        }
+        let idle = match guard.as_ref() {
+            Some(client) => client.verify().is_ok() && quiet(client)?,
+            None => false,
+        };
+        if idle {
+            *guard = C::manage(Engine::Native, false)?;
+        }
+        Ok(idle)
     }
     /// Changes the engine while no other operation can start or stop it.
     #[cfg_attr(target_os = "linux", allow(dead_code))]
@@ -173,7 +196,7 @@ impl<C: Provider + Lifecycle> Session<C> {
         id: &str,
         name: &str,
         action: Action,
-        confirm: impl FnOnce(String) -> bool,
+        confirm: impl FnOnce(Prompt) -> bool,
     ) -> Result<String> {
         self.access(engine, |client| change(client, id, name, action, confirm))
     }
@@ -221,7 +244,7 @@ fn change(
     id: &str,
     name: &str,
     action: Action,
-    confirm: impl FnOnce(String) -> bool,
+    confirm: impl FnOnce(Prompt) -> bool,
 ) -> Result<String> {
     check_id(id)?;
     let inspect = || {
@@ -236,18 +259,22 @@ fn change(
     }
     let time = Instant::now();
     if action != Action::Start
-        && !confirm(format!(
-            "{action:?} {} ({}) on {} {}?\n{}",
-            before.name,
-            &id[..12],
-            client.place(),
-            client.server(),
-            if action == Action::Remove {
-                "The writable layer will be lost. Volumes are retained."
+        && !confirm(Prompt {
+            title: format!("{action:?} {}?", before.name),
+            lines: vec![if action == Action::Remove {
+                "Files saved inside the container are deleted. Volumes are kept."
             } else {
-                "Active connections may be interrupted."
+                "Open connections to it may be interrupted."
             }
-        ))
+            .into()],
+            facts: vec![
+                ("Container ID".into(), id[..12].into()),
+                ("Runs on".into(), client.place()),
+                ("Engine ID".into(), client.server().into()),
+            ],
+            action: format!("{action:?}"),
+            danger: action == Action::Remove,
+        })
     {
         return Err(CANCELLED.into());
     }

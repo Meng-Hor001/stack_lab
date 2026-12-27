@@ -44,7 +44,7 @@ export function PasteCurl({ resolve, open, close }: { resolve: (url: string) => 
         {error && <div className="banner banner-danger" role="alert"><Icon name="info" size={16}/>{error}</div>}
         {template && <dl className="sheet-facts"><div><dt>Request</dt><dd>{template.method} {template.url}</dd></div>
           <div><dt>Headers</dt><dd>{template.headers.length}</dd></div>
-          <div><dt>Body</dt><dd>{{ none: "None", json: "JSON", raw: "Text", form: "Form" }[template.format]}</dd></div>
+          <div><dt>Body</dt><dd>{{ none: "None", json: "JSON", raw: "Text", form: "Form", multipart: "Upload" }[template.format]}</dd></div>
           {auth && <div><dt>Credential</dt><dd>Moved to Auth. It is not saved</dd></div>}</dl>}
         {pasted?.notes.map(note => <small key={note}>{note}</small>)}
         <small>Nothing is sent until you press Send.</small></div>

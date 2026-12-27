@@ -1,0 +1,21 @@
+.job-log { height: 220px; margin-top: 14px; padding: 10px 12px; overflow: auto; border: 1px solid var(--color-line); border-radius: 8px; background: var(--color-field); font: 12px/18px var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.account-list { display: grid; margin-top: 16px; border: 1px solid var(--color-line); border-radius: 8px; background: var(--color-field); }
+.account-list > div { display: flex; align-items: center; gap: 12px; padding: 10px 14px; font-size: 13px; }
+.account-list > div + div { border-top: 1px solid var(--color-line); }
+.account-list span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.account-list small { display: block; color: var(--color-muted); }
+.sheet-pick { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.sheet-pick code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; font-size: 13px; color: var(--color-ink); }
+.sheet-check { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--color-soft); }
+.hub-search { display: grid; gap: 10px; }
+.hub-search > div:first-child { display: flex; gap: 8px; align-items: end; }
+.hub-search .field { flex: 1; }
+.hub-results { display: grid; max-height: 260px; overflow: auto; border: 1px solid var(--color-line); border-radius: 8px; background: var(--color-field); }
+.hub-search > .link { justify-self: start; }
+.hub-results button { display: grid; white-space: normal; grid-template-columns: minmax(0,1fr) auto; gap: 2px 12px; height: auto; padding: 9px 12px; border: 0; border-radius: 0; background: transparent; text-align: left; font-size: 13px; line-height: 18px; }
+.hub-results button + button { border-top: 1px solid var(--color-line); }
+.hub-results button:enabled:hover { background: var(--color-raised); }
+.hub-results b { font-weight: 500; color: var(--color-ink); overflow-wrap: anywhere; }
+.hub-results b i { margin-left: 8px; font-style: normal; font-weight: 400; color: var(--color-mint); }
+.hub-results small { color: var(--color-muted); }
+.hub-results button > span { grid-column: 1 / -1; color: var(--color-soft); overflow-wrap: anywhere; }

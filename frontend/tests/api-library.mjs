@@ -75,7 +75,7 @@ test("field switches survive storage, import and removal of blank rows, without 
   const wire = resolveRequest({...saved,auth:null},env);
   assert.deepEqual(wire.params,[["name","Jo"]]);
   assert.deepEqual(wire.headers,[["X-Name","Jo"]]);
-  assert.deepEqual(Object.keys(wire).sort(),["auth","body","format","headers","id","method","params","url"]);
+  assert.deepEqual(Object.keys(wire).sort(),["auth","body","format","headers","id","method","params","redirects","url"]);
   assert.throws(() => validate({...library,requests:[{...request,disabledHeaders:[1]}]}));
 });
 
@@ -221,4 +221,13 @@ test("variable warnings match active fields and Auth restrictions", () => {
     format:"form",form:[["id","{{missing}}"]],body:"{{unused}}"};
   assert.deepEqual(variableIssues(draft,null,env),["token is for Auth only","Set missing in the active environment"]);
   assert.deepEqual(variableIssues(request,auth,{...env,variables:copyVariables(env)}),["Set token in the active environment"]);
+});
+
+test("secret variables work in credential headers only from the editor", () => {
+  const draft = {...request,headers:[["Authorization","Bearer {{token}}"]],disabledHeaders:[],auth:null};
+  const secret = env.variables.find(v => v.key === "token").value;
+  assert.deepEqual(variableIssues(draft,null,env),[]);
+  assert.deepEqual(resolveRequest({...draft,id:"a"},env,true).headers[0],["Authorization","Bearer " + secret]);
+  assert.throws(() => resolveRequest({...draft,id:"a"},env),/secret variables/);
+  assert.equal(destination("https://good.test@evil.test/a"),"https://evil.test");
 });

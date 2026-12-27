@@ -6,8 +6,14 @@ export type Auth = { kind: "basic" | "bearer" | "key"; name: string; secret: str
 export type Draft = {
   link?: Link;
   id: string; method: Method; url: string; params: Pair[]; headers: Pair[];
-  format: "none" | "raw" | "json"; body: string; auth: Auth | null;
+  format: "none" | "raw" | "json" | "multipart"; body: string; auth: Auth | null;
+  /** Opens the address a redirect names. Token requests leave it out. */
+  redirects?: boolean;
+  /** Text fields and files of a multipart form. */
+  form?: Pair[]; files?: FileField[];
 };
+/** `id` names a file the user picked on this computer. The desktop keeps its location. */
+export type FileField = { field:string; name:string; size?:number; id?:string };
 /** Milliseconds per step. `tls` is null without HTTPS. */
 export type Timing = { lookup:number; connect:number; tls:number|null; wait:number; download:number };
 export type Reply = {
@@ -15,6 +21,8 @@ export type Reply = {
   start?:number; end?:number;
   url: string; status: number; ms: number; headers: Pair[]; body: string;
   truncated: boolean; binary: boolean; bytes: number;
+  /** Status of each redirect that was followed and the address it led to. */
+  redirects?: [status:number, url:string][];
 };
 export type Entry = { time: string; method: Method; origin: string; status: number };
 
@@ -26,9 +34,51 @@ export function originOf(address: string) {
   } catch { return ""; }
 }
 
+/** Accepts a bare host such as localhost:8080/orders. The desktop applies the same default. */
+export function webAddress(text: string) {
+  const url = text.trim();
+  const full = /^(?:\[[\da-f:.]+\]|[\w.-]+)(?::\d{1,5})?(?=[/?]|$)/i.test(url) ? "http://" + url : url;
+  // Spaces after the server name are sent as %20. A server name cannot contain one.
+  const [, server, rest] = /^(https?:\/\/[^/?]*)(.*)$/is.exec(full) ?? [];
+  return server ? server + rest.replaceAll(" ","%20") : full;
+}
+
+/** Separates a login typed as user:password@host, and drops the # part, which HTTP never sends. */
+export function splitAddress(text: string): { url: string; login?: [string, string] } {
+  const plain = text.trim().replace(/#.*$/s, "");
+  const inside = /^(https?:\/\/)?([^/?\\\s]*)@/i.exec(plain);
+  if (!inside) return { url: webAddress(plain) };
+  const decode = (part: string) => { try { return decodeURIComponent(part); } catch { return part; } };
+  const at = inside[2].indexOf(":");
+  const login: [string, string] = at < 0 ? [decode(inside[2]), ""] : [decode(inside[2].slice(0, at)), decode(inside[2].slice(at + 1))];
+  return { url: webAddress((inside[1] ?? "") + plain.slice(inside[0].length)), login };
+}
+
+/** Headers that carry a credential. The desktop asks before sending them. */
+export const secretHeader = /^(authorization|cookie|x[-_]api[-_]key|api[-_]?key|x[-_]auth[-_]token|x[-_]access[-_]token)$/i;
+
+function addressProblem(url: string) {
+  if (!url) return "Enter a request URL.";
+  if (/[\\\s]/.test(url)) return "Remove spaces from the server name, and any backslashes or line breaks from the URL.";
+  const scheme = /^([a-z][a-z\d+.-]*):\/\//i.exec(url)?.[1];
+  if (scheme && /^kafka/i.test(scheme)) return "Kafka does not use HTTP. Send the request to the service that publishes the message.";
+  if (scheme && !/^https?$/i.test(scheme)) return "Use http:// or https:// instead of " + scheme + "://.";
+  if (!scheme && url.startsWith("/")) return "Add the server before the path, for example http://localhost:8080/orders.";
+  return originOf(url) ? "" : "Check the server name and port in the URL.";
+}
+
 export function prepare(draft: Draft): Draft {
-  const origin = originOf(draft.url);
-  if (!origin || /[\\#\s]/.test(draft.url)) throw Error("Enter an HTTP or HTTPS URL without credentials, fragments or spaces.");
+  const { url, login } = splitAddress(draft.url);
+  const problem = addressProblem(url);
+  if (problem) throw Error(problem);
+  const origin = originOf(url);
+  let auth = draft.auth;
+  if (login) {
+    if (auth || draft.headers.some(([key]) => /^authorization$/i.test(key.trim())))
+      throw Error("The URL has a username and Auth is set too. Keep one of them.");
+    if (!login[1]) throw Error("Add a password after the username in the URL, or use Auth.");
+    auth = { kind: "basic", name: login[0], secret: login[1], origin };
+  }
   if (draft.auth && (!draft.auth.secret || draft.auth.origin !== origin))
     throw Error("Review authentication for this origin.");
   if (draft.format === "json") {
@@ -40,8 +90,8 @@ export function prepare(draft: Draft): Draft {
       return [k.trim(), v];
     });
   }
-  return { ...draft, params: pairs(draft.params), headers: pairs(draft.headers),
-    body: draft.format === "none" ? "" : draft.body };
+  return { ...draft, url, auth, params: pairs(draft.params), headers: pairs(draft.headers),
+    body: draft.format === "none" || draft.format === "multipart" ? "" : draft.body };
 }
 
 export function historyEntry(method: Method, result: Reply): Entry {
@@ -89,14 +139,14 @@ export function pathNames(url:string) {
   const path = url.split(/[?#]/)[0];
   return [...new Set(Array.from(path.matchAll(slot), m => m[1]).filter((name):name is string => !!name))];
 }
-export const pathValue = (value = "") => /^[\w.~-]{1,128}$/.test(value) && value !== "." && value !== "..";
+export const pathValue = (value = "") => /^[\w.~-](?:[\w.~ -]{0,126}[\w.~-])?$/.test(value) && value !== "." && value !== "..";
 export function fillPath(url:string, values:Record<string,string>) {
   const end = url.search(/[?#]/);
   const path = end < 0 ? url : url.slice(0,end);
-  return path.replace(slot, (all,name?:string) => name && pathValue(values[name]) ? values[name] : all) + url.slice(path.length);
+  return path.replace(slot, (all,name?:string) => name && pathValue(values[name]) ? values[name].replaceAll(" ","%20") : all) + url.slice(path.length);
 }
 /** Path shape without its values, for example /orders/:order_id. */
 export function pathShape(url:string) {
-  try { return new URL(url.replace(slot, (all,name?:string) => name ? ":" + name : all)).pathname; }
+  try { return new URL(splitAddress(url.replace(slot, (all,name?:string) => name ? ":" + name : all)).url).pathname; }
   catch { return ""; }
 }

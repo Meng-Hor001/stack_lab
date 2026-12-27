@@ -21,7 +21,7 @@ export const { windowAction, isMaximized, resizeWindow } = desktopClient(bridge,
 const live = desktopClient(demo ? undefined : bridge, engine);
 const preview = demo ? demoInventory() : undefined;
 export const { inventory, resourceInventory, create, change, configure } = preview ?? live;
-export const { localHttps, sshImport, sshKeys, sshIdentities, apiLibrary, exportCollection, aboutSystem, openProject, openLocalPort, startWithComputer, checkUpdate, installUpdate, answerUpdate, hostMetrics, apiCredentials, requestHistory, requestLogs, protoMethods, grpcCall, streamOpen, streamControl, sendRequest, cancelRequest, recentLogs, health, containerStats, installRuntime, workspace } = live;
+export const { localHttps, sshImport, sshKeys, sshIdentities, apiLibrary, exportCollection, aboutSystem, openProject, openLocalPort, startWithComputer, checkUpdate, installUpdate, answerUpdate, hostMetrics, apiCredentials, requestHistory, requestLogs, protoMethods, grpcCall, streamOpen, streamControl, sendRequest, cancelRequest, recentLogs, health, containerStats, installRuntime, workspace, restEngine, pickFiles, keepInTray, showAlert, releaseNotes, imageSearch, pickBuildFolder, mockServer } = live;
 export const { inspectEngine, manageStacklab, engineResources, setEngineResources } = demo ? demoEngine() : live;
 
 export function resetDemo() {
@@ -47,8 +47,9 @@ export function runtimeClient(target: Engine) {
   return { ...client, ...actions };
 }
 
-/** StackLab Engine on Linux lists the containers of every runtime on this computer. */
-export const multiRuntime = desktop && unified;
+/** The desktop app lists the containers of every engine on this computer, so nobody has to switch. */
+export const multiRuntime = desktop;
+const local: Engine[] = unified ? ["native", "local", "desktop", "rootless", "stacklab", "podman"] : ["native", "local"];
 
 /** `resume` reopens a saved SSH host. Background polling never starts a connection. */
 export async function allContainers(resume = false): Promise<Fleet> {
@@ -56,10 +57,10 @@ export async function allContainers(resume = false): Promise<Fleet> {
     const snapshot = await inventory();
     return { rows: snapshot.rows, failures: [], sources: [{ ...snapshot, label: engineLabel, engine }] };
   }
-  const others: Engine[] = ["local", "rootless", "stacklab", "podman"];
-  const targets = multiRuntime ? ["native" as const, ...others, ...(remote.available() ? ["remote" as const] : [])] : [engine];
-  // Runtimes that are not installed or not running are skipped without a message.
-  return collect(targets, engines, others, async target => {
+  const hosted = engine === "remote" || platform !== "windows" && remote.available();
+  const targets: Engine[] = hosted ? [...local, "remote"] : local;
+  // Only the chosen engine and a saved host are reported when they fail. The others may not be installed or running.
+  return collect(targets, engines, local.filter(target => target !== engine), async target => {
     if (target === "remote" && resume) await remote.resume();
     return runtimeClient(target).inventory();
   });

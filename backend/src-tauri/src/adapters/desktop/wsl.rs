@@ -83,6 +83,14 @@ fn list(running: bool) -> Result<bool> {
     Ok(listed(&output))
 }
 
+/// Any command inside a stopped distribution starts it, so reads check this first.
+pub fn awake() -> Result<()> {
+    if system("wsl.exe").is_file() && list(true)? {
+        return Ok(());
+    }
+    Err("StackLab Engine is not running.".into())
+}
+
 fn available() -> Result<bool> {
     if !system("wsl.exe").is_file() {
         return Ok(false);

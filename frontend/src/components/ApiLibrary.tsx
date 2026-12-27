@@ -232,6 +232,7 @@ export function ApiLibrary({rows,store,open,selected,methods,history,showHistory
         return <div key={service.key}><Icon name="cube" size={16}/><span><b title={service.name}>{service.name}</b><small>{note}</small></span>
           <button className="icon-btn" aria-label={"Add requests from " + service.name} title={routes === null ? "New request to this container" : "Look for API routes"} disabled={!ready} onClick={() => explore?.(service)}><Icon name="plus" size={16}/></button></div>;
       })}</div></>}
+    <section className="library-past" aria-label="History">
     <div className="library-heading"><h2>History</h2>
       <button className="icon-btn quiet" aria-label="Open request history" title="Request history" onClick={showHistory}><Icon name="history" size={16}/></button></div>
     <div className="library-history">
@@ -240,6 +241,7 @@ export function ApiLibrary({rows,store,open,selected,methods,history,showHistory
         <strong data-tone={statusTone(entry.status)} title={statusText(entry.status) + ", " + new Date(entry.start).toLocaleString()}>{entry.status}</strong></button>)}
       {!history.length && <small className="library-none">No requests yet</small>}
     </div>
+    </section>
   </aside>;
 }
 

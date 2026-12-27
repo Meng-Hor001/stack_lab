@@ -4,6 +4,7 @@ import type { Runtime } from "../domain/runtimes";
 import { demo, desktop, runtimeClient } from "../inventory";
 import { commandError } from "../ipc/errors";
 import { Icon } from "./Icon";
+import { HubSearch, PushImage } from "./ImageTools";
 import { LogLine } from "./LogLine";
 import { Select } from "./Select";
 import { Toast } from "./Toast";
@@ -20,11 +21,13 @@ const createLabels = { Images: "Download image", Networks: "Create network", Vol
 const noun = { Images: "image", Networks: "network", Volumes: "volume" };
 
 export function useResourceActions(page: ResourcePage, sources: Runtime[], busy: boolean,
-  refresh: () => void, inspect: (row: ResourceRow) => void) {
+  refresh: () => void, inspect: (row: ResourceRow) => void, registries: () => void) {
   const [panel, open] = useState<Panel>();
   const [pending, progress] = useState("");
   const [feedback, report] = useState<{text: string; error?: boolean}>();
   const dialog = useRef<HTMLDialogElement>(null);
+  const reference = useRef<HTMLInputElement>(null);
+  const [pushing, push] = useState<ResourceRow>();
   useEffect(() => {
     if (panel) dialog.current?.showModal();
     else dialog.current?.close();
@@ -77,6 +80,8 @@ export function useResourceActions(page: ResourcePage, sources: Runtime[], busy:
           onClick={() => open({type:"run",row})}>Run container</button>}
         {row.target?.kind==="delete_image" && <button disabled={disabled || !source}
           onClick={()=>open({type:"tag",row})}>Add tag</button>}
+        {desktop && row.target?.kind==="delete_image" && row.target.tag && <button disabled={disabled || !source}
+          onClick={()=>{ open(undefined); push(row); }}>Push</button>}
         {row.candidates && <button disabled={disabled || !source || !row.candidates.length}
           title={row.candidates.length ? "Connect a running container" : "No unattached running containers on this runtime"}
           onClick={()=>open({type:"attach",row})}>Attach container</button>}
@@ -171,7 +176,7 @@ export function useResourceActions(page: ResourcePage, sources: Runtime[], busy:
     feedback: pending ? <span className="refresh-pill" role="status"><Icon name="refresh" size={14}/>{pending}…</span> :
       feedback ? <Toast notice={{ title: feedback.text.split(". ")[0].replace(/\.$/, ""), detail: feedback.text.split(". ").slice(1).join(". "),
         tone: feedback.error ? "danger" : "mint" }} dismiss={() => report(undefined)}/> : null,
-    dialog: <dialog ref={dialog} className="sheet" data-wide={panel?.type === "logs"} aria-label="Resource actions"
+    dialog: <><PushImage row={pushing} source={pushing && sourceOf(pushing)} close={() => push(undefined)} registries={registries}/><dialog ref={dialog} className="sheet" data-wide={panel?.type === "logs"} aria-label="Resource actions"
       onCancel={() => open(undefined)}>
       {panel?.type === "logs" && <><div className="sheet-body">
         <h2>Recent logs</h2><p>{panel.title}</p>
@@ -249,13 +254,14 @@ export function useResourceActions(page: ResourcePage, sources: Runtime[], busy:
               {sources.map(s => <option key={s.engine} value={s.engine}>{s.label}</option>)}
             </Select>
           </label>}
+        {pull && desktop && <HubSearch choose={name => { if (reference.current) reference.current.value = name; }}/>}
         <label className="field">{pull ? "Image reference" : panel.type === "run" ? "Container name" : page === "Networks" ? "Bridge network name" : "Local volume name"}
-          <input className="mono" name="name" required maxLength={pull ? 512 : 128} minLength={pull ? 1 : 2}
+          <input ref={reference} className="mono" name="name" required maxLength={pull ? 512 : 128} minLength={pull ? 1 : 2}
             pattern={pull ? undefined : "[a-zA-Z0-9][a-zA-Z0-9_.\\-]+"}
             placeholder={pull ? "docker.io/library/nginx:alpine" : "my-project"}/>
         </label></div></div>
         {footer(panel.type === "run" ? "Run container" : createLabel, panel.type === "run" && !sourceOf(panel.row))}
       </form>}
-    </dialog>,
+    </dialog></>,
   };
 }

@@ -75,7 +75,7 @@ Run the same command again to update. The script downloads the latest release, c
 - **macOS** installs to Applications, or to `~/Applications` if you cannot write there. The app is ad hoc signed and not notarized. Files downloaded by a terminal command are not checked by Gatekeeper.
 - **Windows x64** runs the unsigned setup for your user only, without administrator rights.
 
-To install a specific release on Linux or macOS, add `-s -- --version 0.1.0` after `sh`. On Windows, set the `STACKLAB_VERSION` environment variable first.
+To install a specific release on Linux or macOS, add `-s -- --version 0.2.0` after `sh`. On Windows, set the `STACKLAB_VERSION` environment variable first.
 
 ### Install from a file
 
@@ -85,8 +85,8 @@ on Linux, `shasum -a 256` on macOS or `Get-FileHash` in PowerShell.
 
 | Platform | Install | Remove |
 | --- | --- | --- |
-| Arch Linux x86-64 | `sudo pacman -U ./stacklab-0.1.0-1-x86_64.pkg.tar.zst` | `sudo pacman -R stacklab` |
-| Ubuntu x86-64 | `sudo apt install ./StackLab_0.1.0_amd64.deb` | `sudo apt remove stack-lab` |
+| Arch Linux x86-64 | `sudo pacman -U ./stacklab-0.2.0-1-x86_64.pkg.tar.zst` | `sudo pacman -R stacklab` |
+| Ubuntu x86-64 | `sudo apt install ./StackLab_0.2.0_amd64.deb` | `sudo apt remove stack-lab` |
 | Linux AppImage | Grant execute permission and open the file. FUSE 2 may be required. | Delete the AppImage |
 | Windows x64 | Run the unsigned setup executable | Settings → Apps → Installed apps → StackLab → Uninstall |
 | macOS | Drag StackLab from the DMG to Applications. This build is ad hoc signed and may be blocked by Gatekeeper. | Move StackLab from Applications to Trash |
@@ -109,8 +109,10 @@ Open **Tools → API client** for standalone HTTP requests, collections and envi
 
 Open **Monitoring** to compare CPU, memory, network and disk use across running containers. See the [monitoring guide](docs/releases/v1.14.0.md) for history, alerts and limits.
 
+Open **Logs** to read up to 12 containers together, and **Tools → Disk cleanup** to delete images, stopped containers and volumes that nothing uses.
+
 Open **Containers** for the full list. Compose projects are grouped in it; choose **Compose** in the status menu to show only those.
-Press Ctrl+K to find containers. Use the refresh icon on the inventory page for a new snapshot.
+Press Ctrl+K to search containers, images, saved requests and settings, or to run a command. Use the refresh icon on the inventory page for a new snapshot.
 Open **Settings** to manage workspaces, appearance, engine resources, local HTTPS, credentials and request history. Choose a page in the menu on the left.
 Use the arrow on the sidebar's edge to collapse it to icons and to expand it again.
 StackLab remembers your choice on this device.
@@ -125,6 +127,12 @@ Images, Networks and Volumes share their inventory with the sidebar. In a resour
 details, click an attached container name to open its details on the same runtime.
 Empty lists offer a next step based on the current connection and filters.
 
+### Tray icon and alerts
+
+The tray icon opens the window, starts or stops StackLab Engine and quits. Turn on **Settings → General → Keep running in the tray** to hide the window when you close it.
+
+StackLab tells you when a container fails, keeps restarting or becomes unhealthy. If the window is hidden or behind another one, it also sends a desktop notification. Containers you stop stay quiet. Change this in **Settings → Notifications**.
+
 ## Changes in 0.1.3
 
 **All containers** lists every reachable local runtime together. Search by runtime
@@ -137,7 +145,7 @@ check exposes your IP address to GitHub. Turn off **Check for updates automatica
 **About** to stop it. No container data, credentials or workspace information is included.
 ### Signed updates from v1.9.0
 
-Install the first updater-enabled release manually. From v1.14.0, a card in the sidebar shows each new version. Choose **Update now** to download a compatible package, review the native confirmation and restart. The updater checks a version-bound signature against the public key shipped with the app. If you cancel at confirmation, the downloaded package is discarded. On v1.9.0 and v1.9.1, open **About → Check for updates** instead. Arch packages update in the app from v1.14.0, using pacman with administrator approval. See [release signing](docs/updater.md) for maintainer setup and platform details.
+Install the first updater-enabled release manually. From v1.14.0, a card in the sidebar shows each new version. Choose **See what’s new** to read the changes of every version since yours. This loads the release notes from GitHub. Choose **Update now** to download a compatible package, review the native confirmation and restart. The updater checks a version-bound signature against the public key shipped with the app. If you cancel at confirmation, the downloaded package is discarded. On v1.9.0 and v1.9.1, open **About → Check for updates** instead. Arch packages update in the app from v1.14.0, using pacman with administrator approval. See [release signing](docs/updater.md) for maintainer setup and platform details.
 
 ## Changes in 0.1.2
 
@@ -167,6 +175,14 @@ Select an image in **Images** to compare its digest with the registry, pull a ch
 2. Store the archive privately. It includes image layers, the writable filesystem and image configuration, which can contain environment secrets. The archive is unencrypted. Back up mounted data and databases separately.
 3. Select **Containers → Restore**, select a connected runtime, enter an unused container name and choose your archive. Restore only files you trust. The SHA-256 checksum detects corruption and cannot establish authorship.
 4. Review the new stopped container. It starts with networking disabled. Reconfigure networks, mounts, ports, restart policies and resource limits separately. Loading an image can leave an image in the destination runtime if creation fails.
+
+### Move from Docker Desktop to StackLab Engine
+
+1. Keep Docker Desktop, Docker or Podman running. Its containers appear in **Containers**. Start StackLab Engine too.
+2. Stop the container, then choose **More actions → Copy to StackLab Engine**. Review what is copied and what is not. For a whole Compose project, stop all of it and choose **Copy to StackLab** on the project's row. Containers that share a volume share the copy too.
+3. Start the new container and check your data before you delete the original. Both use the same ports, so run one at a time.
+
+The copy keeps the container's files, environment, ports, limits, restart policy, networks and volume data with its owners. Mounted folders are shared, not copied. Extra privileges, devices and similar settings are left out and listed first. The copied image contains the container's environment, which can include passwords. A failed or cancelled copy is removed from StackLab Engine. For a project, that means every container of it. Copies need free disk space for a temporary archive of the largest part.
 
 ### Local and remote volume recovery
 
@@ -211,7 +227,7 @@ See [volume recovery checks and format limits](docs/releases/v1.6.0.md).
   full IDs in the native confirmation. Detaching can interrupt traffic.
 - **Images → Add tag** adds a local repository and explicit tag such as
   `team/orders:dev`. StackLab checks for existing tags, confirms the image ID
-  and verifies the result. No registry push occurs.
+  and verifies the result. Adding a tag does not push it.
 - The desktop checks recent Docker events every four seconds while visible.
   It refreshes on changes, retries unavailable engines and periodically reloads
   inventory to cover missed events. A changed engine identity requires review
@@ -224,7 +240,7 @@ See [volume recovery checks and format limits](docs/releases/v1.6.0.md).
 - Create supports NAME=value environment lines and named volumes such as app-data:/data or app-config:/etc/app:ro. The engine may create missing volumes. Avoid secrets in environment variables. On Windows, StackLab writes overrides to a temporary plaintext file under `%LOCALAPPDATA%` and removes it when Docker returns. A forced shutdown can leave a `stacklab-<UUID>.env` file there.
 - On **Containers**, click **Terminal** at the bottom right with no selection to open your default local shell in your home directory. It runs as your desktop user, even when Docker is offline. Select a running container first to open a shell inside it. Choose **View logs** in Container details to see logs. The first container tab uses `/bin/sh`. Select `/bin/bash` and click **+** after the last tab for Bash if installed. Up to six tabs share the selected container. A dot on each tab shows whether its shell is live, connecting or ended. Double-click a tab to rename it and middle-click to close it. Ctrl+Shift+T opens a tab, Ctrl+Shift+W closes it and Ctrl+PageDown or Ctrl+PageUp switches tabs. Drag the splitter to resize the terminal. Click the arrow at the top right to hide the terminal while its shells keep running. Click **×** on a tab to close it or **×** at the far right to close all terminal sessions. Ctrl+Shift+C copies a selection.
 - Container terminal commands run inside the selected container with its configured permissions. Use `exit` to end the shell. Changing containers or leaving Containers closes local sessions. Closing a tab does not guarantee that processes started in the container stop. On Linux, **External** opens a separate terminal emulator.
-- **Files** lists directories and previews up to 64 KiB of text using `/bin/sh` and `head` in a running container.
+- **Files** lists directories and previews up to 64 KiB of text using `/bin/sh` and `head` in a running container. Save a file or folder to your computer, or use **Add files** and **Add folder** to copy into the open directory. Links and special files are left out.
 - Select containers or a Compose group. Stop targets running members. Delete targets only eligible stopped members. Review names, runtimes and IDs. Desktop confirms each removal and stops the batch on cancellation or error. Already removed containers cannot be restored. Named volumes remain.
 
 Open **Engine Center** to select and verify a connection, then return to
@@ -242,7 +258,10 @@ Search by name, ID, mount path, subnet or container. Select a row or use its
 **Start**, **Stop**, **Restart** and **View logs** for attached containers.
 The browser demo keeps the resource pages read-only.
 
-- **Images** — Pull a tagged image (for example `docker.io/library/nginx:alpine`).
+- **Images** — Pull a tagged image (for example `docker.io/library/nginx:alpine`), or search Docker Hub and choose a tag.
+- **Images → Build image** — Choose a project folder, a Dockerfile and a name. Builds run on engines on this computer. Do not put passwords in build arguments, because they can stay in the image.
+- **Images → Registries** — Sign in to download and push private images. Passwords stay in the system credential store, and StackLab checks them with the registry before it saves them.
+- **Images → Push** — Upload a tagged image to the registry in its name. Docker Hub needs a sign-in and your user name in the tag.
   Pulling can move a tag. **Run container** starts the selected image ID with
   its default command and no published ports. For custom configuration, use
   **Containers → Create container**. Only run images you trust.
@@ -283,15 +302,15 @@ Put a path value in braces, such as `/orders/{order_id}`, to fill it in under **
 
 For public clients, choose **Authorization code with PKCE**. Register an unused loopback redirect address without a query. Enter the authorization and token endpoints, client ID, redirect address and API URL. Copy the generated link into your browser. After sign-in, copy the entire redirected address back to StackLab within ten minutes. The browser may show a connection error because StackLab does not start a listener. Keep both URLs private. If the provider issues a refresh token, StackLab renews the grant on the next send after expiry. Close the tab to discard the session.
 
-**gRPC** supports native unary calls from a self-contained `.proto` file up to 256 KiB. Choose the file, select the method, enter a host and port, then enter a JSON request. For server reflection, install grpcurl on PATH and use **List services**. TLS is the default. Plaintext works only on loopback. Calls have a 25-second deadline.
+**gRPC** supports native unary calls from a self-contained `.proto` file up to 256 KiB. Choose the file, select the method, enter a host and port, then enter a JSON request. For server reflection, install grpcurl on PATH and use **List services**. TLS is the default. Plaintext works only on loopback. Calls have a 25-second deadline. StackLab remembers the address, method, message and `.proto` file for each workspace.
 
-**Streams** is available in the desktop API client. Enter a WSS URL to send text and receive WebSocket messages, or an HTTPS URL to receive server-sent events. Loopback also accepts WS and HTTP. Review the origin and connect. The viewer shows the latest 100 messages. Disconnect or switch protocols to stop. Connections do not reconnect automatically.
+**Streams** is available in the desktop API client. Enter a WSS URL to send text and receive WebSocket messages, or an HTTPS URL to receive server-sent events. Loopback also accepts WS and HTTP. Review the origin and connect. The viewer shows the latest 100 messages. Disconnect or switch protocols to stop. Connections do not reconnect automatically. The address and your message stay when you leave. Passwords and tokens in them are not written to disk.
 
 - Click **+** beside **Collections** to create a collection. Use the folder button on a collection to add a folder. Click **+** on either row to create a GET request. Name it inline or press F2 to rename it later.
 - Drag a saved request onto another collection or folder. Right-click a row to duplicate it and its saved contents. StackLab remembers collapsed rows per workspace.
 - Click **Save** or press Ctrl+S (⌘S on Mac) to update a request. A new scratch tab asks for a name and location on first save. Use Ctrl+Shift+S (⌘Shift+S on Mac) to save a copy. Open the **…** menu to rename, move or delete a request.
 - Uncheck a parameter, header or form field to keep it in the template without sending it. In **Body**, choose JSON, raw text or a URL-encoded form. **Format** and **Minify** preserve large IDs, duplicate keys and string contents. Send with Ctrl+Enter (⌘Enter on Mac).
-- A dot marks unsaved edits. StackLab asks before closing edited tabs or leaving the client with unsaved changes or requests in progress. Save changes before quitting the app.
+- A dot marks unsaved edits. Open tabs and unsaved edits come back when you return to the client or restart StackLab, separately for each workspace. Session authentication and responses last until you quit. Passwords, tokens and credential headers are never written to disk, so enter them again after a restart. StackLab asks before closing an edited tab or leaving while a request is in progress.
 - Click **+** beside **Environments** at the bottom of the library. Add a variable named `baseUrl` with a value such as `http://127.0.0.1:18080`, then use `{{baseUrl}}/health` in the URL bar. Switch environments with the selector in that section. Use the pencil beside **Environments** to edit variables.
 - Type `{{` to see matching variable names. Use the arrow keys and Enter or Tab to insert one. Missing variables disable Send. Create another environment with **Copy variables from** to reuse settings with blank secrets. When the sidebar is hidden, switch environments from the request tab strip.
 - Mark sensitive variables as **Secret**. Use `{{token}}` in the Auth secret field for a variable named `token`. Secret values and Auth settings clear when you leave the client. Saved URLs, parameters, headers, bodies and ordinary variables are plain text. Changing the destination clears Auth. Editing the URL to point to another origin also clears headers. Switching environments keeps headers and asks for review before sending them to a new origin.
@@ -341,9 +360,13 @@ containing those values. Keep the original backup.
 
 **History** stores metadata for up to 100 completed requests per desktop workspace,
 including unsaved requests. It records the origin, method, start time, status,
-elapsed time and optional container ID. It excludes URL paths, query values,
-headers, logs and bodies. Turn off recording to stop new entries or use
-**Clear** to remove existing entries. A workspace backup may contain history.
+elapsed time and optional container ID. Select an entry to open the request again.
+For that, StackLab keeps the URL, parameters, headers and body on this computer,
+outside the workspace database and its backups. Known password, token and
+credential fields are removed first, so check free text and custom fields
+yourself. Bodies over 100,000 characters are not kept, and the oldest requests
+make room for new ones. Turn off recording to stop new entries or use **Clear**
+to remove existing entries. A workspace backup may contain the metadata.
 
 ### Collection testing
 
@@ -357,7 +380,9 @@ StackLab JSON preserves saved checks. Bruno and Postman exports omit them.
 
 ### Authentication
 
-Use **Auth** for session credentials. **Save credential** optionally stores
+Use **Auth** for session credentials. You can also type Authorization, Cookie or
+API key headers, or a login in the URL. StackLab confirms the server before
+sending any of these and warns when the connection is not encrypted. **Save credential** optionally stores
 a literal credential in Linux Secret Service, macOS Keychain or Windows
 Credential Manager. Select **Use** to attach it to a request. It must match
 the current workspace, origin and, for linked services, the runtime, engine,
@@ -390,16 +415,21 @@ origin and ignore schema servers and examples.
 **API client** sends real HTTP requests from the desktop. Select a published
 service or enter a manual URL, then review the destination before sending.
 Only use services you trust. A native confirmation
-shows the destination before authenticated requests. Redirects and retries are
-disabled. Cancelling a request cannot undo a server-side write. Leaving this
-screen or switching workspaces clears the editor and session authentication.
+shows the destination before authenticated requests. Redirects are followed
+unless you turn off **Settings → Network → Follow redirects**. Another server
+never receives your credentials, custom headers or request body, and a public
+server cannot redirect to this computer. To upload files, choose **Body → Upload**
+and add up to 20 files. A saved request remembers its files on this computer only.
+Collections you export contain the file names, so choose the files again after
+importing. Requests are not retried. Cancelling a request cannot undo a server-side write. Session
+authentication stays in memory and clears when you quit.
 The browser demo simulates responses without network traffic.
 
 </details>
 
 StackLab Engine, Local Docker, Rootless Docker, Rootless Podman and Private Docker are
 supported on Linux. On Linux, StackLab connects to StackLab Engine and also lists the
-containers of the other runtimes that are running. Runtimes that are not running are skipped. Redirects into unsupported runtime sockets are rejected.
+containers of the other runtimes that are running. Runtimes that are not running are skipped. Open **Engine Center → Local Docker** or **Docker Desktop** to see whether it is running and how to start it. Redirects into unsupported runtime sockets are rejected.
 Removing a runtime profile from the app does not uninstall system services.
 
 ## Workspaces
@@ -424,7 +454,7 @@ boundaries, test scope and remaining work.
 
 Choose **Set up StackLab** on first launch to use the built-in StackLab Engine without Docker Desktop. See [what it installs](docs/local-tools.md#stacklab-engine-on-windows-and-macos).
 
-To use Docker Desktop instead, start it with Linux containers and choose **Connect your engine → Local Docker**. StackLab does not install or start Docker Desktop, and actions affect your existing Docker containers.
+Containers in Docker Desktop appear in the same list while it is running with Linux containers. To use only Docker Desktop, choose **Connect your engine → Local Docker**. StackLab does not install or start Docker Desktop, and actions affect your existing Docker containers.
 
 Windows uses the local docker_engine named pipe. macOS uses ~/.docker/run/docker.sock or /var/run/docker.sock. Remote contexts are ignored. For development, install Node, pnpm, Rust and the native Tauri build prerequisites, then run `pnpm install` and `pnpm dev`.
 
@@ -492,7 +522,7 @@ package setup flow. The AppImage does not embed Podman.
 ## Engine Center
 
 Open **Engine Center** in the sidebar of the desktop app. Select
-a runtime to see its socket, resolved path, API response and setup checks.
+a runtime to see its socket, resolved path, API response and any failed setup checks.
 Returning to Containers refreshes the combined inventory. Browser previews
 cannot probe local services.
 
@@ -528,7 +558,7 @@ independent storage. Changing Docker CLI contexts does not move resources.
 
 The first-launch wizard reviews setup for one runtime. That choice does not
 filter the container list. Linux checks the profiles below. Windows and macOS
-use Docker Desktop. Profiles sharing a resolved socket appear once. Click the
+check StackLab Engine and Docker Desktop. Profiles sharing a resolved socket appear once. Click the
 connection count for socket paths, engine IDs and unavailable profiles. Docker
 CLI contexts remain unchanged.
 
@@ -548,6 +578,7 @@ snapshot remains visible with actions disabled.
 | --- | --- |
 | StackLab Engine (default) | `$XDG_RUNTIME_DIR/stacklab-runtime/docker.sock` |
 | Local Docker | `/var/run/docker.sock` |
+| Docker Desktop | `$HOME/.docker/desktop/docker.sock` |
 | Rootless Docker | `$XDG_RUNTIME_DIR/docker.sock` |
 | Private Docker | `$XDG_RUNTIME_DIR/stacklab-engine/docker.sock` |
 

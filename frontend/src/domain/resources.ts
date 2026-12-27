@@ -1,5 +1,5 @@
 export type ResourcePage = "Images" | "Networks" | "Volumes";
-export type Page = "Backup Center" | "API client" | "Overview" | "Monitoring" | "Containers" | "Engine Center" | "Settings" | ResourcePage;
+export type Page = "Logs" | "Disk cleanup" | "Backup Center" | "API client" | "Overview" | "Monitoring" | "Containers" | "Engine Center" | "Settings" | ResourcePage;
 type Endpoint = { network_id: string; aliases: string[] | null; ipv4: string; ipv6: string };
 type Mount = { kind: string; name: string | null; destination: string; writable: boolean };
 export type Resources = {
@@ -40,7 +40,7 @@ type Entry = {
   details: [string, string][];
   services: { id: string; name: string; state: string; info?: string }[];
 };
-function size(bytes: number | null) {
+export function size(bytes: number | null) {
   if (bytes == null) return "Unavailable";
   if (bytes < 1000) return bytes + " B";
   const unit = Math.min(3, Math.floor(Math.log10(bytes) / 3));

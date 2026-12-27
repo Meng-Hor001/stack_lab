@@ -35,6 +35,16 @@ export function desktopBridge(win: Window) {
   return win.__TAURI__?.core;
 }
 
+/** A question written by the desktop. `facts` are name and value pairs. */
+export type Prompt = {title:string; lines:string[]; facts:[string,string][]; action:string; danger:boolean};
+/** Commands of the confirmation window. The desktop refuses them to the main window. */
+export function confirmClient(bridge: ReturnType<typeof desktopBridge>) {
+  return {
+    prompt: async () => await bridge?.invoke<Prompt | null>("confirm_prompt") ?? null,
+    answer: async (accept: boolean) => { await bridge?.invoke<void>("confirm_answer",{accept}); },
+  };
+}
+
 export function desktopClient(bridge: ReturnType<typeof desktopBridge>, engine: Engine) {
   async function call<T>(name: string, args?: Record<string, unknown>): Promise<T> {
     if (!bridge) throw Error("Open StackLab desktop with pnpm dev to connect to Docker.");
@@ -54,6 +64,8 @@ export function desktopClient(bridge: ReturnType<typeof desktopBridge>, engine: 
     openLocalPort: (port: number) => call<void>("open_local_port", { port }),
     /** Reads the setting when `enabled` is null. */
     startWithComputer: (enabled: boolean | null) => call<boolean>("start_with_computer", { enabled }),
+    /** What the versions up to this one bring, newest first. Null asks for the installed version. */
+    releaseNotes: (version: string | null) => call<import("../domain/releaseNotes").Release[]>("release_notes", { version }),
     checkUpdate: () => call<UpdateOffer | null>("check_update"),
     installUpdate: (version:string, receive:(progress:UpdateProgress)=>void) =>
       call<void>("install_update",{version,output:new Channel<UpdateProgress>(receive)}),
@@ -66,6 +78,9 @@ export function desktopClient(bridge: ReturnType<typeof desktopBridge>, engine: 
     volumeControl:(job:string,cancel:boolean)=>call<[number,number,number]>("volume_control",{job,cancel}),
     archive:(server:string,generation:string,container:string|null,name:string)=>
       call<string>("container_archive",{engine,server,generation,container,name}),
+    /** `engine` is the source. Read progress and cancel with `volumeControl`. */
+    copyContainers:(items:[id:string,name:string][],server:string,generation:string,job:string)=>
+      call<string>("copy_container",{engine,items,server,generation,job}),
     projectArchive:(server:string,generation:string,request:BackupRequest)=>
       call<BackupStatus>("project_archive",{engine,server,generation,request}),
     composeWorkspace:(server:string,generation:string,operation:ComposeOperation,token?:string,yaml?:string,profiles?:string[])=>
@@ -85,10 +100,35 @@ export function desktopClient(bridge: ReturnType<typeof desktopBridge>, engine: 
     streamOpen:(session:string,address:string,receive:(event:[string,string])=>void) =>
       call<void>("stream_open",{session,address,output:new Channel<[string,string]>(receive)}),
     streamControl:(session:string,text:string|null)=>call<void>("stream_control",{session,text}),
-    sendRequest: (draft: HttpDraft) => call<HttpReply>("send_request", { draft }),
+    sendRequest: ({ files, ...draft }: HttpDraft) => call<HttpReply>("send_request", { draft: { ...draft,
+      ...(files ? { files: files.map(file => [file.field, file.id ?? ""]) } : {}) } }),
+    /** Sign-ins for private images. The desktop never returns a password. */
+    registryAccounts: (action: import("../domain/imageTools").RegistryAction) =>
+      call<import("../domain/imageTools").RegistryAccount[]>("registry_accounts", { engine, action }),
+    imageSearch: (query: import("../domain/imageTools").HubQuery) => call<import("../domain/imageTools").HubResult[]>("image_search", { query }),
+    /** Read progress and cancel this, a build and a file copy with `volumeControl`. */
+    pushImage: (server: string, id: string, reference: string, job: string, receive: (lines: string[]) => void) =>
+      call<void>("push_image", { engine, server, id: id.replace(/^sha256:/, ""), reference, job, output: new Channel<string[]>(receive) }),
+    pickBuildFolder: () => call<import("../domain/imageTools").BuildFolder>("pick_build_folder"),
+    buildImage: (server: string, request: import("../domain/imageTools").BuildRequest, job: string, receive: (lines: string[]) => void) =>
+      call<string>("build_image", { engine, server, request, job, output: new Channel<string[]>(receive) }),
+    /** The desktop asks where the files are on this computer. */
+    containerFiles: (server: string, id: string, action: import("../domain/imageTools").FileAction, job: string) =>
+      call<string>("container_files", { engine, server, id, action, job }),
+    mockServer: (action: import("../domain/mocks").MockAction) => call<import("../domain/mocks").MockStatus>("mock_server", { action }),
+    pickFiles: () => call<{ id: string; name: string; size: number }[]>("pick_files"),
+    /** Whether closing the window keeps StackLab in the system tray. Returns whether there is a tray. */
+    keepInTray: (enabled: boolean) => call<boolean>("keep_in_tray", { enabled }),
+    containerProblems: (since: number) => call<[number, import("../domain/alerts").Problem[]]>("container_problems", { engine, since }),
+    /** Shows a desktop notification, unless the user is looking at StackLab. Returns whether it did. */
+    showAlert: (title: string, detail: string) => {
+      const plain = (text: string) => text.replace(/[\x00-\x1f\x7f-\x9f]/g, " ").slice(0, 70);
+      return call<boolean>("show_alert", { title: plain(title), detail: plain(detail) });
+    },
     cancelRequest: (id: string) => call<boolean>("cancel_request", { id }),
     inventoryEvents: (since:number) => call<[number,boolean]>("inventory_events",{engine,since}),
     inventory: () => call<Snapshot>("list_containers", { engine }),
+    diskUsage: () => call<import("../domain/cleanup").DiskUsage>("disk_usage", { engine }),
     resourceInventory: () => call<Resources>("resource_inventory", { engine }),
     checkImage:(server:string,generation:string,id:string,ref:{host:string;repository:string;tag:string})=>
       call<import("../domain/imageReview").ImageCheck>("image_review",{engine,server,generation,request:{kind:"check",id,...ref}}),
@@ -139,6 +179,8 @@ export function desktopClient(bridge: ReturnType<typeof desktopBridge>, engine: 
       if (!bridge || (target !== "native" && target !== "stacklab")) throw Error("Select StackLab Engine on desktop.");
       await call<void>("manage_stacklab", { engine: target, start });
     },
+    /** Stops StackLab Engine if nothing ran for this long. Returns whether it stopped. */
+    restEngine: (minutes: number) => call<boolean>("rest_engine", { minutes }),
   };
 }
 

@@ -47,7 +47,8 @@
         "depends": [
           "libsqlite3-0",
           "curl"
-        ]
+        ],
+        "recommends": ["libayatana-appindicator3-1"]
       }
     }
   }

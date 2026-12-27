@@ -1,4 +1,5 @@
 import { ImageReview } from "../components/ImageReview";
+import { BuildImage, Registries } from "../components/ImageTools";
 import {VolumeArchive} from "../components/VolumeArchive";
 import { useEffect, useMemo, useState } from "react";
 import type { ResourceSnapshot } from "../state/useOverview";
@@ -9,6 +10,7 @@ import { deletionBlock, compareResources, matchesResource, resourceRows, type Pa
   type ResourceRow, type ResourceSort } from "../domain/resources";
 import type { Session } from "../state/session";
 import { PageState, ProgressLine } from "../components/PageState";
+import { useCompactRows } from "../state/preferences";
 import { Status } from "../components/Status";
 import { Select } from "../components/Select";
 import "./ResourceView.css";
@@ -37,7 +39,9 @@ function selectionKey(row: ResourceRow) {
 }
 
 function Browser({ initialKey,page, inventory, header, inspectContainer }: Props) {
+  const compact = useCompactRows();
   const [updated, announce] = useState("");
+  const [tool, show] = useState<"build" | "registries">();
   const [query, search] = useState("");
   const [runtime, choose] = useState("");
   const [usage, filter] = useState<ResourceRow["usage"] | "all">("all");
@@ -47,7 +51,7 @@ function Browser({ initialKey,page, inventory, header, inspectContainer }: Props
   const rows = useMemo(() => resourceRows(groups ?? [], page), [groups,page]);
   const refreshing = header.busy || !!inventory?.refreshing || (!!header.sources?.length && !inventory);
   const actions = useResourceActions(page, header.sources ?? [], refreshing, header.onRefresh,
-    row => select(row.key));
+    row => select(row.key), () => show("registries"));
   const busy = refreshing || !!actions.pending;
   const failed = inventory?.failed ?? [];
   const incomplete = groups?.some(g => g.data.references === null);
@@ -93,13 +97,17 @@ function Browser({ initialKey,page, inventory, header, inspectContainer }: Props
     <ProgressLine active={refreshing}/>
     {actions.feedback ?? (refreshing && <span className="refresh-pill" role="status"><Icon name="refresh" size={14}/>Refreshing {page.toLowerCase()}…</span>)}
     {actions.dialog}
+    {desktop && image && <><Registries sources={header.sources ?? []} open={tool === "registries"} close={() => show(undefined)}/>
+      <BuildImage sources={header.sources ?? []} open={tool === "build"} close={() => show(undefined)} built={header.onRefresh}/></>}
     <div className="resource-split" data-detail={!bare && !!active}>
-      <section className="res-inventory" aria-label={page + " inventory"}>
+      <section className="res-inventory" data-compact={compact} aria-label={page + " inventory"}>
         <div className="page-head">
           <h1>{page}</h1>
           {inventory && <small>{builtin ? "0 custom networks" : bare ? "0 on " + place : rows.length}</small>}
           <div className="spacer"/>
           {desktop && page==="Volumes" && <VolumeArchive header={header} active={active} busy={busy}/>}
+          {desktop && image && <button className="btn" onClick={() => show("registries")}>Registries</button>}
+          {desktop && image && <button className="btn" disabled={busy || !header.sources?.length} onClick={() => show("build")}>Build image</button>}
           <button className="icon-btn" aria-label="Refresh inventory" title="Refresh inventory" disabled={busy} onClick={header.onRefresh}><Icon name="refresh" size={18}/></button>
           {(desktop || demo) && <button className="btn primary" disabled={busy || !header.sources?.length}
             onClick={() => actions.create(runtimeFilter)}>{actions.createLabel}</button>}
@@ -116,7 +124,7 @@ function Browser({ initialKey,page, inventory, header, inspectContainer }: Props
             <button className="btn" onClick={header.sources?.length ? header.onRefresh : header.openCenter}>{header.sources?.length ? "Refresh" : "Open Engine Center"}</button> :
             <a className="btn primary" href="?demo=1">Open demo</a>)}>
             {failed.length || !header.sources?.length ? "Check the runtime in Engine Center, then refresh this inventory." :
-              image ? "Choose Download image to add one." :
+              image ? "Download an image, or build one from your project." :
               network ? "Docker’s built-in networks are available. Container attachments appear when a container joins a network." :
               "Volumes appear when Docker creates one or a container uses a named volume."}</PageState>
         </> : <>
@@ -218,13 +226,13 @@ function Inspector({ header, updated, page, row, back, actions, inspectContainer
   return <aside className="container-inspector res-inspector" aria-label={page + " details"}>
     <div className="inspector-head"><h2>{label(page.toLowerCase().slice(0, -1))} details</h2>
       <button className="icon-btn" aria-label={"Close " + page.toLowerCase() + " details"} onClick={back}><Icon name="close" size={16}/></button></div>
-    <div className="container-details">
-      <div className="container-identity">
+    <div className="container-details inspector-scroll">
+      <div className="res-identity">
         <span className="glyph"><Icon name={image ? "stacks" : network ? "network" : "volume"} size={22}/></span>
         <div><h3>{row.title}{row.cells[0] !== "<none>" && <Copy value={row.title} name={image ? "image reference" : "name"}/>}</h3>
           <span>{row.runtime}</span></div>
       </div>
-      <div className="port-cards">{network ? <div className="res-figure"><div><small>Subnet</small><strong className="res-address">{row.subnet ?? "None"}</strong>
+      <div className="res-figures">{network ? <div className="res-figure"><div><small>Subnet</small><strong className="res-address">{row.subnet ?? "None"}</strong>
           {detail("Gateway") && <code>Gateway {detail("Gateway")}</code>}</div></div> :
         <div className="res-figure"><div><small>{image ? "Size" : "Usage"}</small><span><strong>{unit ? amount : "–"}</strong>{unit}</span></div>
           <div><small>{image ? "Used by" : "Attached to"}</small><span><strong>{linked}</strong>{row.services.length === 1 ? "container" : "containers"}</span></div></div>}</div>

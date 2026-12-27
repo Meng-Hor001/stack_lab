@@ -1,21 +1,30 @@
+pub mod alerts;
 pub mod api;
 pub mod autostart;
 pub mod backup;
+pub mod build;
 pub mod compose;
 mod controls;
+pub mod copy;
 mod create;
+pub mod uploads;
 // Linux uses only the limit types, because every platform has the same commands.
 #[cfg_attr(target_os = "linux", allow(dead_code))]
 pub mod desktop;
 pub mod engine;
+pub mod files;
 pub mod grpc;
 pub mod host;
 pub mod https;
+pub mod hub;
 pub mod image_review;
 pub mod keychain;
+mod lines;
 pub mod logs;
+pub mod mock;
 mod ports;
 pub mod proto;
+pub mod registry;
 mod relay;
 #[cfg(unix)]
 pub mod remote;
@@ -25,6 +34,7 @@ pub mod streams;
 pub mod terminal;
 pub mod tools;
 pub mod updates;
+pub mod usage;
 use engine::Engine;
 pub mod inventory;
 pub mod metrics;
@@ -208,7 +218,7 @@ pub fn attach_terminal() {
     unsafe { AttachConsole(PARENT) };
 }
 
-fn execute(command: Command, logs: bool, timeout: Duration) -> Result<String> {
+pub(crate) fn execute(command: Command, logs: bool, timeout: Duration) -> Result<String> {
     execute_input(command, logs, timeout, None)
 }
 fn execute_input(
@@ -283,6 +293,9 @@ fn execute_bytes(
             return Err("Docker output exceeded 4 MiB.".into());
         }
         if !status.success() {
+            if registry::refused(&String::from_utf8_lossy(&other)) {
+                return Err(registry::REFUSED.into());
+            }
             if String::from_utf8_lossy(&other).contains("Failed to open() /dev/net/tun") {
                 return Err(
                     "Rootless networking cannot open /dev/net/tun. Check the host TUN device."

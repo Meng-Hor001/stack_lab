@@ -3,6 +3,8 @@ use super::{Action, Container, Draft, Result};
 #[serde(rename_all = "lowercase")]
 pub enum Engine {
     Local,
+    /// Docker Desktop on Linux, which has its own socket. Elsewhere it is `Local`.
+    Desktop,
     Rootless,
     Stacklab,
     Native,
@@ -25,6 +27,7 @@ impl Engine {
     pub fn label(self) -> &'static str {
         match self {
             Self::Local => "Local Docker",
+            Self::Desktop => "Docker Desktop",
             Self::Rootless => "Rootless Docker",
             Self::Stacklab => "Private Docker",
             Self::Native => "StackLab Engine",

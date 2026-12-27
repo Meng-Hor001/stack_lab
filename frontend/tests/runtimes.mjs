@@ -53,7 +53,7 @@ test("same ID on two runtimes routes commands to the owning profile with an unmo
       [cmd,engine,cmd === "create_container" ? undefined : id])));
 });
 
-test("Docker Desktop reviews setup once and scans only the local profile", async () => {
+test("Docker Desktop reviews setup once and checks for updates", async () => {
   let saved;
   const win = { navigator:{userAgent:"Windows"}, location:{reload(){}},
     localStorage:{getItem:()=>saved, setItem:(_, value)=> {saved=value;}} };
@@ -115,7 +115,21 @@ test("Linux reads every local runtime and reports only StackLab Engine when all 
     __TAURI__:{core:{invoke:async (_,args)=>{calls.push(args.engine);throw Error("offline");}}}};
   const api=await import("../src/inventory.ts?pinned");
   await assert.rejects(api.allContainers(),error => error.message === "StackLab Engine · offline");
-  assert.deepEqual(calls.sort(),["local","native","podman","rootless","stacklab"]);
+  assert.deepEqual(calls.sort(),["desktop","local","native","podman","rootless","stacklab"]);
+});
+
+test("Windows and macOS list Docker Desktop and StackLab Engine together",async()=>{
+  for (const [userAgent,chosen,up,failures] of [["Windows NT 10.0","native",["native","local"],[]],["Macintosh","native",["native","local"],[]],
+    ["Windows NT 10.0","native",["local"],["StackLab Engine"]],["Macintosh","local",["local"],[]],["Windows NT 10.0","local",["native"],["Local Docker"]]]) {
+    const calls=[];
+    globalThis.window={location:{search:""},navigator:{userAgent},localStorage:{getItem:k=>k==="stacklab.engine"?chosen:null},
+      __TAURI__:{core:{invoke:async (_,{engine})=>{calls.push(engine);if(!up.includes(engine))throw Error("offline");return snapshot("/run/"+engine,engine);}}}};
+    const api=await import("../src/inventory.ts?together="+encodeURIComponent(userAgent+chosen+up));
+    const fleet=await api.allContainers();
+    assert.deepEqual(calls.sort(),["local","native"]);
+    assert.deepEqual(fleet.sources.map(s=>s.engine),up);
+    assert.deepEqual(fleet.failures,failures);
+  }
 });
 
 test("interrupted and partial inventory reads preserve unprocessed Docker events", async () => {

@@ -1,5 +1,39 @@
 # StackLab changes
 
+## 0.2.0
+
+- Free disk space from **Tools → Disk cleanup**. It lists images, stopped containers and volumes that nothing uses, and you choose what to delete. Volumes are never selected for you.
+- Read the logs of several containers together in **Logs**. Follow one request, or open it in the API client.
+- Press Ctrl+K anywhere to search containers, images, saved requests and settings, or to run a command.
+- New website with a full documentation page.
+- The API client remembers your open tabs and unsaved edits after you switch screens, change workspace or restart. Passwords and tokens are never written to disk.
+- Select an entry in **History** to open the full request again, without its passwords and tokens.
+- On Linux, **Engine Center** shows whether Docker and Podman are running and how to add their containers to StackLab.
+- **Copy to StackLab Engine** copies a stopped container from Docker, Docker Desktop or Podman with its files, settings, ports and volume data. The original is not changed.
+- Copy a whole Compose project to StackLab Engine in one step. If one container cannot be copied, none are kept.
+- The API client follows redirects and shows each step. Credentials are never sent to another server. Turn this off in **Settings → Network**.
+- Upload files from the API client. Choose **Body → Upload** to send files and text fields together. Uploads also work with cURL, Postman and Bruno imports and exports.
+- Build an image from the Dockerfile of your project in **Images → Build image**. Follow the output while it runs, and cancel it at any time.
+- Sign in to Docker Hub, GitHub and other registries in **Images → Registries** to download private images. Passwords stay in your system's credential store.
+- Push an image to its registry from its menu in **Images**.
+- Search Docker Hub and choose a tag in **Images → Download image**.
+- Copy files and folders between your computer and a running container in its **Files** tab.
+- Test your app before the real API is ready. **API client → Mock** answers requests on this computer with the replies you write, or with a real response you saved.
+- StackLab has a system tray icon to open the window, start or stop StackLab Engine, and quit. Turn on **Settings → General → Keep running in the tray** to hide the window when you close it.
+- Get an alert when a container fails, keeps restarting or becomes unhealthy, also while StackLab is in the tray. Containers you stop yourself stay quiet. Choose what to see in **Settings → Notifications**.
+- See what a new version brings before you update. **See what’s new** lists the changes of every version since yours. **About** shows the notes of the version you have.
+- Opening StackLab again shows the window that is already open instead of starting a second copy.
+- gRPC and Streams remember what you typed after you leave the screen or restart. Passwords and tokens are never written to disk.
+- **Settings → Engine → Stop StackLab Engine when idle** frees memory when no container has run for a while. It is off until you choose a time.
+- Containers from Docker Desktop appear beside those in StackLab Engine on Linux, Windows and macOS, without switching engines.
+- **Containers** remembers which Compose projects you closed.
+- **Engine Center** lists setup checks only when something is missing.
+- Confirmations now open in StackLab's own window, with clear details and a button that names the action.
+- Enter an address such as `localhost:8080/orders` in the API client without typing `http://`, and use spaces in the path and query. Errors now say what is wrong with the URL, and explain when a port does not serve HTTP, such as a Kafka broker.
+- The API client accepts Authorization, Cookie, Host and API key headers and a login in the URL. It asks before sending credentials, warns when the connection is not encrypted, and waits up to 120 seconds for a response.
+- **History** in the API client stays at the bottom of the side panel.
+- The details of an image, volume or network have clear spacing again.
+
 ## 0.1.0
 
 Version numbers restart here. This release is newer than 1.25.0.

@@ -2,6 +2,8 @@ use super::{execute, Command, Duration, Result};
 
 const FAILURE: &str = "Could not check for updates. Check your connection and try again.";
 
+const NOTES: &str = "Could not load the release notes. Check your connection and try again.";
+
 fn version(value: &str) -> Option<[u32; 3]> {
     let mut parts = value.split('.');
     let mut numbers = [0; 3];
@@ -24,7 +26,75 @@ fn newer(raw: &str, installed: &str) -> Result<Option<String>> {
     Ok((version(tag).ok_or(FAILURE)? > version(installed).ok_or(FAILURE)?).then(|| tag.to_owned()))
 }
 
+#[derive(Debug, serde::Serialize)]
+pub struct Release {
+    pub version: String,
+    pub date: String,
+    pub notes: String,
+}
+
+/// The releases an update brings, newest first, or only the installed one without a target.
+fn between(raw: &str, installed: &str, target: Option<&str>) -> Result<Vec<Release>> {
+    const MISSING: &str = "The notes for this version are not available. View them on GitHub.";
+    let list: Vec<serde_json::Value> = serde_json::from_str(raw).map_err(|_| NOTES)?;
+    let mut found: Vec<([u32; 3], Release)> = list
+        .iter()
+        .filter(|item| item["draft"] != true && item["prerelease"] != true)
+        .filter_map(|item| {
+            let name = item["tag_name"].as_str()?.strip_prefix('v')?;
+            let release = Release {
+                version: name.into(),
+                date: item["published_at"].as_str()?.chars().take(40).collect(),
+                notes: item["body"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .chars()
+                    .take(20000)
+                    .collect(),
+            };
+            Some((version(name)?, release))
+        })
+        .collect();
+    let own = version(installed).ok_or(NOTES)?;
+    let last = target.map_or(Some(own), version).ok_or(NOTES)?;
+    // Version numbers restarted at 0.1.0, so some older releases have higher numbers.
+    let since = found
+        .iter()
+        .find(|(number, _)| *number == own)
+        .map(|(_, release)| release.date.clone());
+    found.retain(|(number, release)| {
+        *number == last
+            || (target.is_some()
+                && *number > own
+                && *number < last
+                && since.as_ref().is_some_and(|since| release.date > *since))
+    });
+    found.sort_by_key(|(number, _)| std::cmp::Reverse(*number));
+    if found.first().is_none_or(|(number, _)| *number != last) {
+        return Err(MISSING.into());
+    }
+    Ok(found.into_iter().map(|(_, release)| release).collect())
+}
+
+pub fn notes(target: Option<&str>) -> Result<Vec<Release>> {
+    let raw = download("?per_page=30", "4000000").map_err(|_| NOTES)?;
+    between(&raw, env!("CARGO_PKG_VERSION"), target)
+}
+
 pub fn latest() -> Result<Option<String>> {
+    newer(&download("/latest", "524288")?, env!("CARGO_PKG_VERSION"))
+}
+
+fn download(path: &str, most: &str) -> Result<String> {
+    fetch(
+        &format!("https://api.github.com/repos/Meng-Hor001/stack_lab/releases{path}"),
+        most,
+    )
+    .map_err(|_| FAILURE.into())
+}
+
+/// Reads one public HTTPS address without cookies, credentials or redirects.
+pub(super) fn fetch(address: &str, most: &str) -> Result<String> {
     let mut curl = Command::new(if cfg!(windows) {
         "curl.exe"
     } else {
@@ -44,13 +114,12 @@ pub fn latest() -> Result<Option<String>> {
         "--max-time",
         "8",
         "--max-filesize",
-        "524288",
+        most,
         "--user-agent",
         "StackLab-Desktop",
-        "https://api.github.com/repos/Meng-Hor001/stack_lab/releases/latest",
+        address,
     ]);
-    let raw = execute(curl, false, Duration::from_secs(10)).map_err(|_| FAILURE)?;
-    newer(&raw, env!("CARGO_PKG_VERSION"))
+    execute(curl, false, Duration::from_secs(10))
 }
 
 pub fn stable(value: &str) -> bool {
@@ -216,6 +285,46 @@ pub async fn check(app: &tauri::AppHandle) -> Result<Option<Offer>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    #[ignore = "reads the published releases from GitHub"]
+    fn live_notes() {
+        let found = notes(None).unwrap();
+        assert_eq!(found[0].version, env!("CARGO_PKG_VERSION"));
+        assert!(found.len() == 1 && found[0].notes.contains("- "));
+        assert!(notes(Some("999.0.0")).is_err());
+    }
+    #[test]
+    fn notes_cover_every_version_since_the_installed_one() {
+        let item = |tag: &str, date: &str| serde_json::json!({"tag_name": tag, "published_at": date, "body": tag, "draft": false, "prerelease": false});
+        let mut list = vec![
+            item("v0.3.0", "2027-02-01T00:00:00Z"),
+            item("v0.2.0", "2027-01-02T00:00:00Z"),
+            item("v0.10.0", "2027-03-01T00:00:00Z"),
+            item("v0.2.1", "2027-01-09T00:00:00Z"),
+            item("v1.26.0", "2026-12-24T10:21:37Z"),
+            item("v0.1.0", "2026-12-24T10:21:56Z"),
+            // From before the numbers restarted.
+            item("v1.25.0", "2026-12-22T12:35:28Z"),
+            item("v0.1.10", "2026-12-18T09:07:37Z"),
+            item("nightly", "2027-01-03T00:00:00Z"),
+        ];
+        let ask = |list: &[serde_json::Value], target| {
+            between(&serde_json::json!(list).to_string(), "0.1.0", target)
+                .map(|found| found.into_iter().map(|r| r.version).collect::<Vec<_>>())
+        };
+        assert_eq!(
+            ask(&list, Some("0.3.0")).unwrap(),
+            ["0.3.0", "0.2.1", "0.2.0"]
+        );
+        assert_eq!(ask(&list, None).unwrap(), ["0.1.0"]);
+        assert!(ask(&list, Some("0.4.0")).is_err() && ask(&[], None).is_err());
+        list[1]["prerelease"] = true.into();
+        assert_eq!(ask(&list, Some("0.2.1")).unwrap(), ["0.2.1"]);
+        // Without the installed release there is no date to compare with.
+        list.remove(5);
+        assert_eq!(ask(&list, Some("0.3.0")).unwrap(), ["0.3.0"]);
+        assert!(between("damaged", "0.1.0", None).is_err());
+    }
     #[test]
     fn updater_requires_exact_release_platform_and_origin() {
         let url="https://github.com/Meng-Hor001/stack_lab/releases/download/v1.9.1/StackLab_1.9.1_x64-setup.exe";

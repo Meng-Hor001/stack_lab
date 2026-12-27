@@ -3,6 +3,7 @@ import { executeRun, planRun, type Outcome, type Step } from "../domain/collecti
 import { pathNames } from "../domain/requests";
 import { publishedServices } from "../domain/serviceLink";
 import { simulateHttp } from "../demo/requests";
+import { followsRedirects } from "../state/preferences";
 import { cancelRequest, demo, desktop, exportCollection, sendRequest, type Container } from "../inventory";
 import type { ApiStore } from "../state/useApiLibrary";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -44,7 +45,7 @@ export function CollectionRunner({store,rows,root,close}:{
         if (!desktop) throw Error();
         const cancel = () => void cancelRequest(draft.id).catch(()=>{});
         controller.signal.addEventListener("abort",cancel);
-        try { return await sendRequest(draft); }
+        try { return await sendRequest({...draft,redirects:draft.redirects && followsRedirects()}); }
         finally { controller.signal.removeEventListener("abort",cancel); }
       },controller.signal,row => record(old=>[...old,row]),keepGoing);
     } finally { running.current = null; wait(false); }

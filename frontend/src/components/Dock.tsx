@@ -6,7 +6,7 @@ import { LogLine } from "./LogLine";
 import { PageState } from "./PageState";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { commandError } from "../ipc/errors";
-import { example, fixtureService } from "../demo/requests";
+import { demoLogs } from "../demo/requests";
 import { demo, desktop, runtimeClient, engine, type Container } from "../inventory";
 import { Select } from "./Select";
 import { TAB_LIMIT, freeNumber, type TabShortcut } from "../ipc/terminal";
@@ -163,7 +163,7 @@ let opening = Promise.resolve();
 function Logs({ row, visible, offline, open, close, terminal, metrics }: Props & { close: () => void; terminal?: () => void }) {
   const [skipped,skip] = useState(0);
   const [ended,end] = useState(false);
-  const [logs, setLogs] = useState<string[]>(demo && fixtureService(row) ? example : []);
+  const [logs, setLogs] = useState<string[]>(demo ? demoLogs(row.id) : []);
   const [filter, setFilter] = useState("");
   const [stream, setStream] = useState("");
   const [follow, setFollow] = useState(true);

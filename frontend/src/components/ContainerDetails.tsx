@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { example, fixtureService } from "../demo/requests";
+import { demoLogs } from "../demo/requests";
 import { bytes, currentUsage, percent, seriesKey, type Series } from "../domain/monitoring";
 import { parseLog } from "../domain/logs";
 import { isRemote } from "../domain/runtimes";
@@ -40,7 +40,7 @@ function RecentLogs({ row, count, open, busy, full = false }: { row: Container; 
   /** The Logs tab reads like a terminal: whole lines, newest at the bottom. */
   full?: boolean }) {
   const end = useRef<HTMLElement>(null);
-  const [lines, show] = useState<string[] | undefined>(demo ? fixtureService(row) ? example : [] : undefined);
+  const [lines, show] = useState<string[] | undefined>(demo ? demoLogs(row.id) : undefined);
   const [error, fail] = useState("");
   useEffect(() => {
     if (!desktop) return;

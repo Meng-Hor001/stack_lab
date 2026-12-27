@@ -1,0 +1,11 @@
+{
+  "identifier": "confirm",
+  "local": true,
+  "windows": [
+    "confirm-*"
+  ],
+  "permissions": [
+    "confirm-commands",
+    "core:window:allow-start-dragging"
+  ]
+}

@@ -28,6 +28,7 @@ function unique(name:string, used:Set<string>) {
   used.add(result.toLowerCase());
   return result;
 }
+export const fileName = (path:string) => (path.split(/[\\/]/).at(-1) ?? "").slice(0,512);
 function pairs(data:unknown) {
   const rows:Pair[] = [], disabled:number[] = [];
   for (const item of list(data)) {
@@ -66,8 +67,16 @@ function request(input:unknown, name:string, group:string):Saved {
       saved.format = "form";
       saved.form = fields.rows;
       saved.disabledForm = fields.disabled;
+    } else if (body.mode === "formdata") {
+      const rows = list(body.formdata).map(object), text = rows.filter(row => row.type !== "file");
+      const fields = pairs(text);
+      saved.format = "multipart";
+      saved.form = fields.rows;
+      saved.disabledForm = fields.disabled;
+      saved.files = rows.filter(row => row.type === "file" && row.disabled !== true).flatMap(row =>
+        (Array.isArray(row.src) && row.src.length ? row.src : [row.src]).map(src => ({field:str(row.key),name:fileName(typeof src === "string" ? src : "")})));
     } else if (body.mode && body.mode !== "none") {
-      throw Error("Unsupported body in " + name + ". Use raw text, JSON or URL-encoded fields.");
+      throw Error("Unsupported body in " + name + ". Use raw text, JSON or form fields.");
     }
     if (method === "HEAD" && saved.format !== "none") throw Error("Remove the HEAD body in " + name);
   }
@@ -107,7 +116,8 @@ function fields(rows:Pair[],disabled:number[] = []) {
   return rows.map(([key,value],i) => ({key,value,disabled:disabled.includes(i)}));
 }
 function item(r:Saved) {
-  const body = r.format === "form" ? {mode:"urlencoded",urlencoded:fields(r.form ?? [],r.disabledForm)} :
+  const body = r.format === "multipart" ? {mode:"formdata",formdata:[...fields(r.form ?? [],r.disabledForm).map(row => ({...row,type:"text"})),
+    ...(r.files ?? []).map(({field,name}) => ({key:field,type:"file",src:name}))]} : r.format === "form" ? {mode:"urlencoded",urlencoded:fields(r.form ?? [],r.disabledForm)} :
     r.format === "none" ? undefined : {mode:"raw",raw:r.body,options:{raw:{language:r.format === "json" ? "json" : "text"}}};
   let url:string | Json = r.url;
   if (r.params.length) {

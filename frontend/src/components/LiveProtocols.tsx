@@ -2,6 +2,7 @@ import {useEffect,useRef,useState} from "react";
 import {cancelRequest,grpcCall,protoMethods,sendRequest} from "../inventory";
 import {bearer,oauthOrigin,tokenRequest,beginCode,exchange,session,type Session} from "../domain/oauthClient";
 import {commandError} from "../ipc/errors";
+import {keepDraft,protocolDrafts} from "../state/openTabs";
 
 export function ClientGrant({back,apply}:{back:()=>void;apply:(url:string,token:Session)=>void}) {
   const [code,choose]=useState(false);
@@ -57,14 +58,16 @@ export function ClientGrant({back,apply}:{back:()=>void;apply:(url:string,token:
   </form></div>;
 }
 
-export function LiveGrpc(){
-  const [address,host]=useState("");
-  const [method,choose]=useState("");
-  const [message,edit]=useState("{}");
-  const [plain,toggle]=useState(false);
+export function LiveGrpc({workspace}:{workspace:string}){
+  const [kept]=useState(()=>protocolDrafts(workspace).rpc);
+  const [address,host]=useState(kept?.address ?? "");
+  const [method,choose]=useState(kept?.method ?? "");
+  const [message,edit]=useState(kept?.message || "{}");
+  const [plain,toggle]=useState(kept?.plain ?? false);
   const [busy,wait]=useState(false);
   const [output,show]=useState("");
-  const [schema,setSchema]=useState<{source:string;methods:string[]}>();
+  const [schema,setSchema]=useState<{source:string;methods:string[]}|undefined>(kept?.schema);
+  useEffect(()=>{if(address||method||schema||message!=="{}"||kept)keepDraft(workspace,{rpc:{address,method,message,plain,schema}});},[address,method,message,plain,schema]);
   async function load(file:File){
     wait(true);show("");setSchema(undefined);choose("");
     try {

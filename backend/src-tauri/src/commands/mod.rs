@@ -1,7 +1,9 @@
 mod error;
 pub mod projects;
+pub mod prompt;
 pub mod requests;
 pub mod terminal;
+use crate::adapters::alerts::Quiet;
 use error::{Code, Failure, Reply};
 pub mod workspace;
 use crate::{
@@ -9,22 +11,17 @@ use crate::{
     domain::{engine::Engine, *},
 };
 type Session = crate::application::Session<crate::adapters::Docker>;
+use crate::domain::prompt::Prompt;
 use tauri::{AppHandle, Manager};
-use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
+use tauri_plugin_dialog::DialogExt;
 async fn work<T: Send + 'static>(job: impl FnOnce() -> Result<T> + Send + 'static) -> Reply<T> {
     tauri::async_runtime::spawn_blocking(job)
         .await
         .map_err(|_| Failure::new(Code::Interrupted, "Docker task interrupted."))?
         .map_err(Failure::from)
 }
-fn confirm(app: &AppHandle, title: &str, message: impl Into<String>) -> bool {
-    let started = std::time::Instant::now();
-    app.dialog()
-        .message(message.into())
-        .title(title)
-        .buttons(MessageDialogButtons::OkCancel)
-        .blocking_show()
-        && started.elapsed() <= std::time::Duration::from_secs(60)
+pub(crate) fn confirm(app: &AppHandle, title: &str, message: impl Into<String>) -> bool {
+    prompt::ask(app, Prompt::text(title, &message.into()))
 }
 
 #[tauri::command]
@@ -60,9 +57,10 @@ pub async fn change_container(
     action: Action,
 ) -> Reply<String> {
     work(move || {
+        let _quiet = Quiet::new(&id);
         app.state::<Session>()
-            .change(engine, &id, &name, action, |msg| {
-                confirm(&app, "StackLab", msg)
+            .change(engine, &id, &name, action, |question| {
+                prompt::ask(&app, question)
             })
     })
     .await
@@ -110,6 +108,11 @@ pub async fn container_usage(
 }
 
 #[tauri::command]
+pub async fn disk_usage(app: AppHandle, engine: Engine) -> Reply<crate::adapters::usage::Usage> {
+    work(move || app.state::<Session>().reader(engine)?.disk_usage()).await
+}
+
+#[tauri::command]
 pub async fn resource_inventory(
     app: AppHandle,
     engine: Engine,
@@ -120,6 +123,66 @@ pub async fn resource_inventory(
 #[tauri::command]
 pub async fn manage_stacklab(app: AppHandle, engine: Engine, start: bool) -> Reply<()> {
     work(move || app.state::<Session>().manage_stacklab(engine, start)).await
+}
+
+/// Containers that stopped by themselves or became unhealthy since the last check.
+#[tauri::command]
+pub async fn container_problems(
+    app: AppHandle,
+    engine: Engine,
+    since: u64,
+) -> Reply<(u64, Vec<crate::adapters::alerts::Problem>)> {
+    work(move || app.state::<Session>().reader(engine)?.problems(since)).await
+}
+
+/// Shows a desktop notification, unless the user is looking at StackLab. Returns whether it did.
+#[tauri::command]
+pub async fn show_alert(app: AppHandle, title: String, detail: String) -> Reply<bool> {
+    use tauri_plugin_notification::NotificationExt;
+    work(move || {
+        let looking = app.get_webview_window("main").is_some_and(|main| {
+            main.is_visible().unwrap_or(false) && main.is_focused().unwrap_or(false)
+        });
+        if looking {
+            return Ok(false);
+        }
+        // Some desktops read tags in the text.
+        let plain = |text: String| text.replace(['<', '>', '&'], " ");
+        app.notification()
+            .builder()
+            .title(plain(title))
+            .body(plain(detail))
+            .show()
+            .map_err(|_| "This desktop cannot show notifications.")?;
+        Ok(true)
+    })
+    .await
+}
+
+/// Whether closing the window keeps StackLab in the system tray. Returns whether there is a tray.
+#[tauri::command]
+pub async fn keep_in_tray(app: AppHandle, enabled: bool) -> Reply<bool> {
+    work(move || {
+        let tray = app.state::<crate::tray::Tray>();
+        tray.keep(enabled);
+        Ok(tray.visible())
+    })
+    .await
+}
+
+/// Stops StackLab Engine if nothing ran or changed for `minutes`. Returns whether it stopped.
+#[tauri::command]
+pub async fn rest_engine(app: AppHandle, minutes: u64) -> Reply<bool> {
+    work(move || {
+        // Taking the transfer slot keeps a copy from starting meanwhile.
+        if begin_job("rest".into()).is_err() {
+            return Ok(false);
+        }
+        let result = app.state::<Session>().rest(|engine| engine.idle(minutes));
+        *VOLUME_JOB.lock().map_err(|_| BUSY)? = None;
+        result
+    })
+    .await
 }
 
 #[cfg(unix)]
@@ -208,6 +271,14 @@ pub async fn check_update(app: AppHandle) -> Reply<Option<crate::adapters::updat
     crate::adapters::updates::check(&app)
         .await
         .map_err(Failure::from)
+}
+
+/// What the versions up to `version` bring, or the installed one without it.
+#[tauri::command]
+pub async fn release_notes(
+    version: Option<String>,
+) -> Reply<Vec<crate::adapters::updates::Release>> {
+    work(move || crate::adapters::updates::notes(version.as_deref())).await
 }
 
 /// The answer that a verified update is waiting for.
@@ -374,7 +445,14 @@ pub async fn delete_resources(
             if client.server != server {
                 return Err("Runtime changed. Refresh before continuing.".into());
             }
-            client.delete_resources(&actions, |msg| confirm(&app, "StackLab", msg))
+            client.delete_resources(&actions, |msg| {
+                let mut question = Prompt::text("Delete resources", &msg);
+                // Long selections are reviewed in groups. Only the last one deletes.
+                let more = msg.starts_with("Review ");
+                question.action = if more { "Next" } else { "Delete" }.into();
+                question.danger = !more;
+                prompt::ask(&app, question)
+            })
         })
     })
     .await
@@ -392,7 +470,9 @@ pub async fn resource_action(
             if client.server != server {
                 return Err("Runtime changed. Refresh before continuing.".into());
             }
-            client.resource_action(&action, |msg| confirm(&app, "StackLab", msg))
+            client.resource_action(&action, &accounts(&app)?, |msg| {
+                confirm(&app, action.title(), msg)
+            })
         })
     })
     .await
@@ -458,6 +538,16 @@ pub async fn configure_container(
     .await
 }
 
+/// Containers that stop during work the user allowed raise no alert.
+fn allowed(quiet: &std::cell::RefCell<Option<Quiet>>, yes: bool) -> bool {
+    if yes {
+        // One lasts until the work ends, even when it asks twice.
+        quiet
+            .borrow_mut()
+            .get_or_insert_with(|| Quiet::new(crate::adapters::alerts::ALL));
+    }
+    yes
+}
 #[tauri::command]
 pub async fn compose_project(
     app: AppHandle,
@@ -470,9 +560,10 @@ pub async fn compose_project(
         let file=app.dialog().file().add_filter("Compose YAML",&["yaml","yml"]).blocking_pick_file()
             .ok_or(CANCELLED)?.into_path().map_err(|_|"Choose a local file.")?;
         if !confirm(&app,"Read trusted Compose project",format!("Resolve {}? Compose can read environment files and referenced resources. Continue only if you trust this project.", file.display())) {return Err(CANCELLED.into());}
+        let quiet=Default::default();
         app.state::<Session>().access(engine,|docker|{
             if docker.server!=server || docker.connection.generation!=generation {return Err(CONTAINER_GONE.into());}
-            docker.project(&file,up,|message|confirm(&app,if up {"Compose up"} else {"Compose down"},message))
+            docker.project(&file,up,|message|allowed(&quiet,confirm(&app,if up {"Compose up"} else {"Compose down"},message)))
         })
     }).await
 }
@@ -591,7 +682,7 @@ use std::sync::{atomic::Ordering, Arc, Mutex};
 static VOLUME_JOB: Mutex<Option<(String, Arc<Job>)>> = Mutex::new(None);
 
 #[tauri::command]
-pub fn volume_control(job: String, cancel: bool) -> Reply<(u8, u64, u64)> {
+pub fn volume_control(job: String, cancel: bool) -> Reply<(u16, u64, u64)> {
     let guard = VOLUME_JOB.lock().map_err(|_| Failure::from(BUSY))?;
     if let Some((_, entry)) = guard.as_ref().filter(|(key, _)| key == &job) {
         if cancel {
@@ -606,6 +697,50 @@ pub fn volume_control(job: String, cancel: bool) -> Reply<(u8, u64, u64)> {
     Ok((0, 0, 0))
 }
 
+/// One transfer runs at a time. `volume_control` reads its progress and can cancel it.
+fn begin_job(id: String) -> Result<Arc<Job>> {
+    let task = Arc::new(Job::default());
+    let mut guard = VOLUME_JOB.lock().map_err(|_| BUSY)?;
+    if guard.is_some() {
+        return Err(BUSY.into());
+    }
+    *guard = Some((id, task.clone()));
+    Ok(task)
+}
+
+#[tauri::command]
+pub async fn copy_container(
+    app: AppHandle,
+    engine: Engine,
+    items: Vec<(String, String)>,
+    server: String,
+    generation: String,
+    job: String,
+) -> Reply<String> {
+    work(move || {
+        let task = begin_job(job)?;
+        let result = (|| {
+            let session = app.state::<Session>();
+            let source = session.reader(engine)?;
+            if source.server != server || source.connection.generation != generation {
+                return Err(CONTAINER_GONE.into());
+            }
+            let target = session.reader(Engine::Native)?;
+            let folder = app
+                .path()
+                .app_local_data_dir()
+                .map_err(|_| "Local storage unavailable.")?;
+            std::fs::create_dir_all(&folder).map_err(|_| "Local storage unavailable.")?;
+            target.copy_from(&source, &items, &folder, &task, |prompt| {
+                prompt::ask(&app, prompt)
+            })
+        })();
+        *VOLUME_JOB.lock().map_err(|_| BUSY)? = None;
+        result
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn volume_archive(
     app: AppHandle,
@@ -617,14 +752,7 @@ pub async fn volume_archive(
     job: String,
 ) -> Reply<String> {
     work(move || {
-        let task = Arc::new(Job::default());
-        {
-            let mut guard = VOLUME_JOB.lock().map_err(|_| BUSY)?;
-            if guard.is_some() {
-                return Err(BUSY.into());
-            }
-            *guard = Some((job, task.clone()));
-        }
+        let task = begin_job(job)?;
         let result = (|| {
             let picker = app
                 .dialog()
@@ -686,6 +814,7 @@ pub async fn compose_workspace(
 ) -> Reply<serde_json::Value> {
     use crate::adapters::compose::workspace::{Projects, Selection};
     work(move || {
+        let quiet = Default::default();
         let selected = app.state::<Projects>();
         let mut guard = selected.0.try_lock().map_err(|_| BUSY)?;
         let file = if request.operation == "open" {
@@ -722,9 +851,214 @@ pub async fn compose_workspace(
                 .as_mut()
                 .ok_or("Open a Compose project first.")?
                 .handle(d, request, |message| {
-                    confirm(&app, "Docker Compose", message)
+                    allowed(&quiet, confirm(&app, "Docker Compose", message))
                 })
         })
     })
     .await
+}
+
+fn accounts(app: &AppHandle) -> Result<crate::adapters::registry::Accounts> {
+    Ok(crate::adapters::registry::Accounts::new(
+        &requests::uploads(app)?,
+    ))
+}
+
+/// Runs one long transfer. `volume_control` reads its progress and can cancel it.
+fn transfer<T>(id: String, run: impl FnOnce(&Job) -> Result<T>) -> Result<T> {
+    let task = begin_job(id)?;
+    let result = run(&task);
+    *VOLUME_JOB.lock().map_err(|_| BUSY)? = None;
+    result
+}
+
+/// Lists, adds or removes registry sign-ins. No password is ever returned.
+#[tauri::command]
+pub async fn registry_accounts(
+    app: AppHandle,
+    engine: Engine,
+    action: crate::adapters::registry::Action,
+) -> Reply<Vec<crate::adapters::registry::Account>> {
+    use crate::adapters::registry::Action;
+    work(move || {
+        let accounts = accounts(&app)?;
+        match action {
+            Action::List => {}
+            Action::Save {
+                host,
+                user,
+                password,
+            } => {
+                let docker = app.state::<Session>().reader(engine)?;
+                accounts.save(&docker, &host, &user, &password)?;
+            }
+            Action::Remove { host } => accounts.remove(&host)?,
+        }
+        Ok(accounts.list())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn image_search(
+    query: crate::adapters::hub::Query,
+) -> Reply<Vec<crate::adapters::hub::Found>> {
+    work(move || crate::adapters::hub::look(&query)).await
+}
+
+#[tauri::command]
+pub async fn push_image(
+    app: AppHandle,
+    engine: Engine,
+    server: String,
+    id: String,
+    reference: String,
+    job: String,
+    output: tauri::ipc::Channel<Vec<String>>,
+) -> Reply<()> {
+    work(move || {
+        transfer(job, |task| {
+            let docker = app.state::<Session>().reader(engine)?;
+            if docker.server != server {
+                return Err("Runtime changed. Refresh before continuing.".into());
+            }
+            docker.push_image(
+                &id,
+                &reference,
+                &accounts(&app)?,
+                task,
+                &mut |lines| {
+                    let _ = output.send(lines);
+                },
+                |question| prompt::ask(&app, question),
+            )
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn pick_build_folder(app: AppHandle) -> Reply<crate::adapters::build::Chosen> {
+    work(move || {
+        let folder = app
+            .dialog()
+            .file()
+            .blocking_pick_folder()
+            .ok_or(CANCELLED)?
+            .into_path()
+            .map_err(|_| "Choose a folder on this computer.")?;
+        app.state::<crate::adapters::build::Folder>().choose(folder)
+    })
+    .await
+}
+
+/// Builds the picked folder and returns the ID of the new image.
+#[tauri::command]
+pub async fn build_image(
+    app: AppHandle,
+    engine: Engine,
+    server: String,
+    request: crate::adapters::build::Request,
+    job: String,
+    output: tauri::ipc::Channel<Vec<String>>,
+) -> Reply<String> {
+    work(move || {
+        transfer(job, |task| {
+            let docker = app.state::<Session>().reader(engine)?;
+            if docker.server != server {
+                return Err("Runtime changed. Refresh before continuing.".into());
+            }
+            docker.build_image(
+                &app.state::<crate::adapters::build::Folder>(),
+                &request,
+                &accounts(&app)?,
+                task,
+                &mut |lines| {
+                    let _ = output.send(lines);
+                },
+                |question| prompt::ask(&app, question),
+            )
+        })
+    })
+    .await
+}
+
+/// Copies files into or out of a running container. The user picks the place on this computer.
+#[tauri::command]
+pub async fn container_files(
+    app: AppHandle,
+    engine: Engine,
+    server: String,
+    id: String,
+    action: crate::adapters::files::Action,
+    job: String,
+) -> Reply<String> {
+    use crate::adapters::files::{local_name, Action};
+    const LOCAL: &str = "Choose a place on this computer.";
+    work(move || {
+        transfer(job, |task| {
+            let picker = app.dialog().file();
+            let docker = || {
+                let docker = app.state::<Session>().reader(engine)?;
+                if docker.server != server {
+                    return Err(String::from(CONTAINER_GONE));
+                }
+                Ok(docker)
+            };
+            let scratch = requests::uploads(&app)?;
+            match &action {
+                Action::Save { path, folder } => {
+                    let name = local_name(path);
+                    let to = if *folder {
+                        picker
+                            .set_title("Choose where to save the folder")
+                            .blocking_pick_folder()
+                            .ok_or(CANCELLED)?
+                            .into_path()
+                            .map_err(|_| LOCAL)?
+                            .join(name)
+                    } else {
+                        picker
+                            .set_file_name(name)
+                            .blocking_save_file()
+                            .ok_or(CANCELLED)?
+                            .into_path()
+                            .map_err(|_| LOCAL)?
+                    };
+                    docker()?.save_files(&id, path, *folder, &to, &scratch, task)
+                }
+                Action::Add { path, folder } => {
+                    let picked = if *folder {
+                        picker.blocking_pick_folder().map(|one| vec![one])
+                    } else {
+                        picker.blocking_pick_files()
+                    }
+                    .ok_or(CANCELLED)?;
+                    let sources = picked
+                        .into_iter()
+                        .map(|file| file.into_path().map_err(|_| LOCAL.into()))
+                        .collect::<Result<Vec<_>>>()?;
+                    docker()?.add_files(&id, &server, path, &sources, &scratch, task, |question| {
+                        prompt::ask(&app, question)
+                    })
+                }
+            }
+        })
+    })
+    .await
+}
+
+/// Starts, stops or reads the mock API server.
+#[tauri::command]
+pub async fn mock_server(
+    state: tauri::State<'_, crate::adapters::mock::Mock>,
+    action: crate::adapters::mock::Action,
+) -> Reply<crate::adapters::mock::Status> {
+    use crate::adapters::mock::Action;
+    match action {
+        Action::Start { setup } => state.start(setup).await?,
+        Action::Stop => state.stop(),
+        Action::Status => {}
+    }
+    Ok(state.status())
 }

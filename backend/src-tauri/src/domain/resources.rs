@@ -44,6 +44,23 @@ pub enum ResourceAction {
     },
 }
 
+impl ResourceAction {
+    pub fn title(&self) -> &'static str {
+        match self {
+            Self::TagImage { .. } => "Tag image",
+            Self::ConnectNetwork { .. } => "Connect network",
+            Self::DisconnectNetwork { .. } => "Disconnect network",
+            Self::PullImage { .. } => "Pull image",
+            Self::CreateNetwork { .. } => "Create network",
+            Self::CreateVolume { .. } => "Create volume",
+            Self::DeleteNetwork { .. } => "Delete network",
+            Self::DeleteVolume { .. } => "Delete volume",
+            Self::DeleteImage { .. } => "Delete image",
+            Self::RunImage { .. } => "Run image",
+        }
+    }
+}
+
 fn name_ok(name: &str) -> bool {
     (2..=128).contains(&name.len())
         && name.as_bytes()[0].is_ascii_alphanumeric()
@@ -63,7 +80,7 @@ fn image_id(id: &str) -> bool {
     valid_id(id.strip_prefix("sha256:").unwrap_or(id))
 }
 
-fn reference_ok(s: &str) -> bool {
+pub fn reference_ok(s: &str) -> bool {
     (1..=512).contains(&s.len())
         && s.as_bytes()[0].is_ascii_alphanumeric()
         && s.bytes()
@@ -72,21 +89,21 @@ fn reference_ok(s: &str) -> bool {
         && !s.ends_with(':')
 }
 
+/// A repository with an explicit tag.
+pub fn tag_ok(reference: &str) -> bool {
+    reference_ok(reference)
+        && reference
+            .rsplit('/')
+            .next()
+            .and_then(|n| n.split_once(':'))
+            .is_some_and(|(repo, tag)| !repo.is_empty() && tag.len() <= 128 && !tag.contains(':'))
+}
+
 impl ResourceAction {
     pub fn validate(&self) -> Result<()> {
         use ResourceAction::*;
         let valid = match self {
-            TagImage { id, reference } => {
-                image_id(id)
-                    && reference_ok(reference)
-                    && reference
-                        .rsplit('/')
-                        .next()
-                        .and_then(|n| n.split_once(':'))
-                        .is_some_and(|(repo, tag)| {
-                            !repo.is_empty() && tag.len() <= 128 && !tag.contains(':')
-                        })
-            }
+            TagImage { id, reference } => image_id(id) && tag_ok(reference),
             ConnectNetwork {
                 id,
                 name,

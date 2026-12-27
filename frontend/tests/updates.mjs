@@ -37,3 +37,18 @@ test("new versions stay visible and automatic checks respect the saved choice", 
     assert.equal(automatic, expected);
   }
 });
+
+test("release notes show the changes without commands, links or policies", async () => {
+  const { readNotes, pieces } = await import("../src/domain/releaseNotes.ts");
+  const { readFile } = await import("node:fs/promises");
+  const notes = await readFile(new URL("../../docs/releases/v0.1.0.md", import.meta.url), "utf8");
+  const [intro, changes, ...rest] = readNotes(notes);
+  assert.match(intro.text[0], /^\*\*Version numbers restart/);
+  assert.equal(intro.text.length, 1, "install commands and their labels are left out");
+  assert.deepEqual([changes.title, changes.items.length, changes.text], ["What is new", 10, []]);
+  assert.equal(rest.length, 0);
+  assert.deepEqual(readNotes("## Fixes\r\n- One\r\n  more\r\n- [Two](https://x.test) <img src=x>\r\n\r\n[Privacy policy](https://x.test)"),
+    [{ title: "Fixes", text: [], items: ["One more", "Two <img src=x>"] }]);
+  assert.deepEqual(readNotes(""), []);
+  assert.deepEqual(pieces("Use **Logs** and `docker run`."), [{ text: "Use " }, { text: "Logs", kind: "strong" }, { text: " and " }, { text: "docker run", kind: "code" }, { text: "." }]);
+});

@@ -1,4 +1,5 @@
 import {emptyLibrary, limit, reviewTemplate, validate, type Library, type Saved} from "./apiLibrary.ts";
+import {fileName} from "./postman.ts";
 import {methods,type Method,type Pair} from "./requests.ts";
 
 type RecordData = Record<string,unknown>;
@@ -54,7 +55,7 @@ export function readBruno(raw:string) {
       const method=text(req.method).toUpperCase() as Method;
       const body=record(req.body??{mode:"none"});
       const mode=text(body.mode);
-      if (!methods.includes(method) || !["none","text","json","formUrlEncoded"].includes(mode)) {
+      if (!methods.includes(method) || !["none","text","json","formUrlEncoded","multipartForm"].includes(mode)) {
         skipped.add("unsupported methods or bodies");continue;
       }
       if (entry.examples || req.tests || req.script || req.assert || req.vars || req.auth || entry.settings)
@@ -67,6 +68,11 @@ export function readBruno(raw:string) {
       if (mode==="formUrlEncoded") {
         const form=pairs(body.formUrlEncoded);
         r.format="form";r.form=form.rows;r.disabledForm=form.disabled;
+      } else if (mode==="multipartForm") {
+        const rows=list(body.multipartForm).map(record), form=pairs(rows.filter(row=>row.type!=="file"));
+        r.format="multipart";r.form=form.rows;r.disabledForm=form.disabled;
+        r.files=rows.filter(row=>row.type==="file" && row.enabled!==false).flatMap(row=>
+          (Array.isArray(row.value) && row.value.length ? row.value : [""]).map(path=>({field:text(row.name),name:fileName(text(path))})));
       } else if (mode!=="none") {
         r.format=mode==="json"?"json":"raw";
         r.body=text(body[mode]);
@@ -91,8 +97,10 @@ export function writeBruno(lib:Library,id:string) {
     return lib.requests.filter(r=>r.group===group).map((r,i)=>{
       reviewTemplate(r);
       if (!r.url) throw Error("Add a URL to each request before exporting.");
-      const mode=({none:"none",raw:"text",json:"json",form:"formUrlEncoded"} as const)[r.format];
-      const body=mode==="none"?{mode}:{mode,[mode]:mode==="formUrlEncoded"?fields(r.form??[],r.disabledForm):r.body};
+      const mode=({none:"none",raw:"text",json:"json",form:"formUrlEncoded",multipart:"multipartForm"} as const)[r.format];
+      const body=mode==="none"?{mode}:{mode,[mode]:mode==="formUrlEncoded"?fields(r.form??[],r.disabledForm):
+        mode==="multipartForm"?[...fields(r.form??[],r.disabledForm).map(row=>({...row,type:"text"})),
+          ...(r.files??[]).map(file=>({uid:uid(),type:"file",name:file.field,value:[file.name],enabled:true}))]:r.body};
       const params=fields(r.params,r.disabledParams);
       if (params.length && r.url.includes("?")) throw Error("Move URL query values into Params before exporting to Bruno.");
       const query=params.filter(p=>p.enabled).map(p=>encodeURIComponent(p.name)+"="+encodeURIComponent(p.value)).join("&");

@@ -7,6 +7,7 @@ import "./EngineCenter.css";
 
 const choices = [
   ["native", platform === "windows" ? "Built in, runs in WSL 2" : platform === "macos" ? "Built in, runs in a virtual machine" : "Managed rootless engine"],
+  ["desktop", "Docker Desktop on Linux"],
   ["podman", "Existing user socket"],
   ["rootless", "User Docker socket"],
   ["stacklab", "Private Docker service"],

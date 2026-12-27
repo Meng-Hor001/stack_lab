@@ -1,5 +1,10 @@
 use super::{run, Docker, Inventory};
+use crate::adapters::{
+    execute,
+    registry::{host_of, signed, Accounts},
+};
 use crate::domain::{resources::ResourceAction, valid_id, Result, CANCELLED};
+use std::time::Duration;
 use ResourceAction::*;
 
 const CHANGED: &str = "The target changed. Refresh the inventory before trying again.";
@@ -207,9 +212,10 @@ impl Docker {
         );
         confirm_deletions(&location, &prompts, confirm)?;
         for (index, (action, prompt)) in actions.iter().zip(prompts).enumerate() {
-            self.apply_confirmed(action, &prompt).map_err(|error| {
-                format!("Verified {index} of {} deletions. {error}", actions.len())
-            })?;
+            self.apply_confirmed(action, &prompt, None)
+                .map_err(|error| {
+                    format!("Verified {index} of {} deletions. {error}", actions.len())
+                })?;
         }
         Ok(())
     }
@@ -217,14 +223,20 @@ impl Docker {
     pub fn resource_action(
         &self,
         action: &ResourceAction,
+        accounts: &Accounts,
         confirm: impl FnOnce(String) -> bool,
     ) -> Result<()> {
         action.validate()?;
         let before = self.inventory()?;
         let prompt = match action {
-            PullImage { reference } => format!(
-                "Download {reference} from its registry? This can replace an existing local tag."
-            ),
+            PullImage { reference } => {
+                let host = host_of(reference);
+                let account = accounts
+                    .user(&host)
+                    .map(|user| format!(" Signs in to {host} as {user}."))
+                    .unwrap_or_default();
+                format!("Download {reference} from its registry? This can replace an existing local tag.{account}")
+            }
             RunImage { id, name } => {
                 let image = before.images.iter().find(|i| i.id == *id).ok_or(CHANGED)?;
                 let tag = image
@@ -251,10 +263,15 @@ impl Docker {
         )) {
             return Err(CANCELLED.into());
         }
-        self.apply_confirmed(action, &prompt)
+        self.apply_confirmed(action, &prompt, Some(accounts))
     }
 
-    fn apply_confirmed(&self, action: &ResourceAction, prompt: &str) -> Result<()> {
+    fn apply_confirmed(
+        &self,
+        action: &ResourceAction,
+        prompt: &str,
+        accounts: Option<&Accounts>,
+    ) -> Result<()> {
         self.verify()?;
         let args: Vec<&str> = match action {
             TagImage { id, reference } => vec!["image", "tag", "--", id, reference],
@@ -320,7 +337,17 @@ impl Docker {
             }
         }
         self.verify()?;
-        run(&self.socket, &args)?;
+        match (action, accounts) {
+            (PullImage { reference }, Some(accounts)) => {
+                let sign_in = accounts.sign_in(&[host_of(reference)])?;
+                let mut command = signed(&self.socket, sign_in.as_ref())?;
+                command.args(&args);
+                execute(command, false, Duration::from_secs(1800))?;
+            }
+            _ => {
+                run(&self.socket, &args)?;
+            }
+        }
         let after = self.inventory().map_err(|_| UNVERIFIED)?;
         let verified = match action {
             TagImage { id, reference } => run(
@@ -504,6 +531,8 @@ mod tests {
             _ => return Err("Select a test runtime.".into()),
         };
         let docker = Docker::connect(engine)?;
+        let folder = tempfile::tempdir().unwrap();
+        let accounts = crate::adapters::registry::tests::accounts(folder.path());
         let initial = docker.inventory()?;
         if initial.references.is_none() {
             return Err("Reference scan incomplete.".into());
@@ -514,7 +543,7 @@ mod tests {
             CreateVolume { name: name.clone() },
             CreateNetwork { name: name.clone() },
         ] {
-            docker.resource_action(&create, |_| true)?;
+            docker.resource_action(&create, &accounts, |_| true)?;
             let snapshot = docker.inventory()?;
             let delete = match create {
                 CreateVolume { .. } => DeleteVolume {
@@ -538,10 +567,12 @@ mod tests {
                 },
             };
             assert_eq!(
-                docker.resource_action(&delete, |_| false).unwrap_err(),
+                docker
+                    .resource_action(&delete, &accounts, |_| false)
+                    .unwrap_err(),
                 CANCELLED
             );
-            docker.resource_action(&delete, |_| true)?;
+            docker.resource_action(&delete, &accounts, |_| true)?;
         }
         Ok(())
     }
@@ -607,6 +638,8 @@ fn live_management() -> Result<()> {
                 .any(|t| t == "alpine:3.21" || t == "docker.io/library/alpine:3.21")
         })
         .ok_or("Pull alpine:3.21 first.")?;
+    let folder = tempfile::tempdir().unwrap();
+    let accounts = crate::adapters::registry::tests::accounts(folder.path());
     let name = format!("sl-{}", uuid::Uuid::new_v4().simple());
     let tag = format!("localhost/{name}:test");
     let socket = &docker.socket;
@@ -620,7 +653,7 @@ fn live_management() -> Result<()> {
     let mut network = String::new();
     let perform = |action| {
         eprintln!("Checking {action:?}");
-        docker.resource_action(&action, |_| true)
+        docker.resource_action(&action, &accounts, |_| true)
     };
     let result = (|| -> Result<()> {
         perform(TagImage {

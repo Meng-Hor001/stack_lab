@@ -86,6 +86,9 @@ impl Workflow {
             );
         }
         Draft {
+            redirects: false,
+            form: vec![],
+            files: vec![],
             id: uuid::Uuid::new_v4().to_string(),
             url: format!("http://127.0.0.1:{}{}", self.port.host, check.path),
             method: "GET".into(),

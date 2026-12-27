@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { prepare, historyEntry, originOf, methods } from "../src/domain/requests.ts";
+import { fillPath, pathValue, prepare, webAddress, pathShape, historyEntry, originOf, methods } from "../src/domain/requests.ts";
 import { demoInventory } from "../src/demo/containers.ts";
 import { simulateHttp } from "../src/demo/requests.ts";
 import { desktopClient } from "../src/ipc/client.ts";
@@ -30,7 +30,6 @@ test("editor checks JSON and credential origins before submission", () => {
   assert.equal(prepare({ ...draft, auth }).auth, auth);
   assert.throws(() => prepare({ ...draft, auth, url: url.replace("18080", "18081") }));
   assert.throws(() => prepare({ ...draft, format: "json", body: "{" }));
-  assert.throws(() => prepare({ ...draft, url: "https://user:pwd@example.test" }));
   assert.throws(() => prepare({ ...draft, headers: [["", "value"]] }));
 });
 
@@ -64,4 +63,42 @@ test("request correlation requires the exact field and value",()=>{
   assert.ok(matchesRequestId(JSON.stringify({"x-request-id":second}),second));
   for (const line of ["GET /"+first,"X-Request-ID="+second,"other-x-request-id="+first,"X-Request-ID="+first+"a"])
     assert.ok(!matchesRequestId(line,first));
+});
+
+test("bare hosts use http and each URL problem is named",()=>{
+  const send = address => prepare({...draft,url:address}).url;
+  assert.equal(send("localhost:8080/orders"),"http://localhost:8080/orders");
+  assert.equal(send(" http://localhost:8080/orders\n"),"http://localhost:8080/orders");
+  assert.equal(send("[::1]:8080/a"),"http://[::1]:8080/a");
+  assert.equal(send("https://example.test/a"),"https://example.test/a");
+  assert.equal(webAddress("{{base_url}}/orders"),"{{base_url}}/orders");
+  assert.equal(pathShape("localhost:8080/orders/{id}"),"/orders/:id");
+  for (const [address,message] of [["",/Enter a request URL/],["/orders",/Add the server/],["kafka://localhost:9092",/Kafka does not use HTTP/],
+    ["ftp://localhost",/instead of ftp/],["http://local host",/Remove spaces/],["http://localhost:99999",/server name and port/]])
+    assert.throws(()=>send(address),message);
+  const auth = {kind:"bearer",name:"",secret:"dummy",origin:"http://localhost:8080"};
+  assert.equal(prepare({...draft,url:"localhost:8080/a",auth}).auth,auth);
+  assert.throws(()=>prepare({...draft,url:"localhost:8081/a",auth}),/Review authentication/);
+});
+
+test("a login in the URL becomes Basic auth for that server only",()=>{
+  for (const address of ["http://user:p%40ss@localhost:8080/a#part","user:p%40ss@localhost:8080/a"]) {
+    const sent = prepare({...draft,url:address});
+    assert.equal(sent.url,"http://localhost:8080/a");
+    assert.deepEqual(sent.auth,{kind:"basic",name:"user",secret:"p@ss",origin:"http://localhost:8080"});
+  }
+  assert.equal(prepare({...draft,url:"https://api.test/a#part"}).url,"https://api.test/a");
+  assert.equal(prepare({...draft,url:"http://localhost/a?mail=x@y.test"}).auth,null);
+  assert.throws(()=>prepare({...draft,url:"http://user@localhost"}),/Add a password/);
+  assert.throws(()=>prepare({...draft,url:"http://user:p@localhost",headers:[["Authorization","Bearer x"]]}),/Keep one/);
+});
+
+test("spaces after the server name are sent as %20",()=>{
+  const send = address => prepare({...draft,url:address}).url;
+  assert.equal(send("localhost:8080/my orders?name=John Smith"),"http://localhost:8080/my%20orders?name=John%20Smith");
+  assert.equal(send("https://api.test?q=a b"),"https://api.test?q=a%20b");
+  assert.equal(send("http://localhost/a%20b"),"http://localhost/a%20b");
+  for (const bad of ["http://local host/a","local host/a","http://localhost/a\nb"]) assert.throws(()=>send(bad),/Remove spaces/);
+  assert.equal(fillPath("http://localhost/users/{name}",{name:"John Smith"}),"http://localhost/users/John%20Smith");
+  for (const bad of [" ","a ","a/b"," a"]) assert.ok(!pathValue(bad),bad);
 });

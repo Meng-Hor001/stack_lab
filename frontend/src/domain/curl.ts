@@ -1,5 +1,6 @@
 import type { Template } from "./apiLibrary.ts";
-import { methods, originOf, type Auth, type Draft, type Method, type Pair } from "./requests.ts";
+import { secretHeader, methods, originOf, type Auth, type Draft, type FileField, type Method, type Pair } from "./requests.ts";
+import { fileName } from "./postman.ts";
 import { shellWords } from "./shellWords.ts";
 
 export type Pasted = { template: Template; auth: Auth | null; notes: string[] };
@@ -8,7 +9,7 @@ const aliases: Record<string, string> = { X: "request", H: "header", d: "data", 
   G: "get", I: "head", o: "output", m: "max-time", x: "proxy", k: "insecure", L: "location", s: "silent", S: "show-error", v: "verbose",
   i: "include", f: "fail", N: "no-buffer", g: "globoff", O: "remote-name", w: "write-out", T: "upload-file", c: "cookie-jar", E: "cert", K: "config", r: "range" };
 const valued = new Set(["request", "header", "url", "data", "data-raw", "data-binary", "data-ascii", "data-urlencode", "json", "user",
-  "user-agent", "referer", "cookie", "oauth2-bearer", "output", "max-time", "connect-timeout", "write-out", "retry", "retry-delay", "cookie-jar"]);
+  "user-agent", "referer", "cookie", "oauth2-bearer", "output", "max-time", "connect-timeout", "write-out", "retry", "retry-delay", "cookie-jar", "form", "form-string"]);
 const ignored = new Set(["silent", "show-error", "verbose", "include", "fail", "fail-with-body", "no-buffer", "globoff", "compressed", "remote-name",
   "http1.1", "http2", "output", "write-out", "retry", "retry-delay", "progress-bar", "no-progress-meter"]);
 const keyHeader = /^(x-api-key|api-key|apikey|x-auth-token|x-access-token)$/i;
@@ -28,7 +29,7 @@ function fromCommandPrompt(source: string) {
 export function readCurl(source: string, resolve = originOf): Pasted {
   const words = shellWords(fromCommandPrompt(source.trim().replace(/^(?:[$#]|PS [^>\n]*>|[A-Za-z]:\\[^>\n]*>)\s*/, ""))).map(word => word.text);
   if (!/^(.*[\\/])?curl(\.exe)?$/i.test(words[0] ?? "")) throw Error("Paste a command that starts with curl.");
-  const notes = new Set<string>(), headers: Pair[] = [], data: string[] = [];
+  const notes = new Set<string>(), headers: Pair[] = [], data: string[] = [], fields: Pair[] = [], files: FileField[] = [];
   let url = "", method = "", user: string | undefined, bearer = "", get = false, head = false, json = false;
 
   function option(name: string, value: string) {
@@ -55,9 +56,18 @@ export function readCurl(source: string, resolve = originOf): Pasted {
     } else if (name === "get") get = true;
     else if (name === "head") head = true;
     else if (name === "insecure") notes.add("Certificates are always checked");
-    else if (name === "location") notes.add("Redirects are not followed");
+    else if (name === "location") notes.add("Settings decides whether redirects are followed");
     else if (["max-time", "connect-timeout"].includes(name)) notes.add("StackLab uses its own time limits");
-    else if (name === "form") throw Error("File and multipart forms are not supported yet.");
+    else if (name === "form" || name === "form-string") {
+      const i = value.indexOf("="), key = value.slice(0, i), rest = value.slice(i + 1);
+      if (i < 1) throw Error("A form field needs a name and a value.");
+      if (name === "form" && rest.startsWith("<")) throw Error("This command reads a field from a file. Paste the text instead.");
+      if (name === "form" && rest.startsWith("@")) {
+        const path = /^@"((?:[^"\\]|\\.)*)"/.exec(rest)?.[1].replace(/\\(.)/g, "$1") ?? rest.slice(1).split(";")[0];
+        files.push({ field: key, name: fileName(path) });
+        notes.add("Choose the files again in Body. StackLab does not open files named in a command");
+      } else fields.push([key, name === "form" ? rest.replace(/;type=[^;]*$/, "").replace(/^"(.*)"$/s, "$1") : rest]);
+    }
     else if (!ignored.has(name)) throw Error("StackLab does not support --" + name + ".");
   }
   function address(value: string) {
@@ -92,8 +102,10 @@ export function readCurl(source: string, resolve = originOf): Pasted {
   }
   let body = data.join(json ? "" : "&");
   if (get && body) { url += (url.includes("?") ? "&" : "?") + body; body = ""; }
+  const uploads = fields.length > 0 || files.length > 0;
+  if (uploads && data.length) throw Error("This command mixes --data and --form. Keep one of them.");
   const sends = data.length > 0 && !get;
-  const verb = (method || (head ? "HEAD" : sends ? "POST" : "GET")) as Method;
+  const verb = (method || (head ? "HEAD" : sends || uploads ? "POST" : "GET")) as Method;
   if (!methods.includes(verb)) throw Error("StackLab does not support the " + verb.slice(0, 20) + " method.");
   const origin = resolve(url);
   if (!origin && !url.includes("{{")) throw Error("Use an HTTP or HTTPS URL.");
@@ -123,7 +135,12 @@ export function readCurl(source: string, resolve = originOf): Pasted {
   const type = kept.find(([key]) => /^content-type$/i.test(key))?.[1].split(";")[0].trim().toLowerCase();
   const isJson = () => { try { JSON.parse(body); return true; } catch { return false; } };
   const template: Template = { method: verb, url, params: [], headers: kept, format: "none", body: "" };
-  if (sends) {
+  if (uploads) {
+    template.format = "multipart";
+    template.form = fields;
+    template.files = files;
+    template.headers = kept.filter(([key]) => !/^content-type$/i.test(key));
+  } else if (sends) {
     if (json || type === "application/json" || !type && /^\s*[[{]/.test(body) && isJson()) {
       template.format = isJson() ? "json" : "raw";
       template.body = body;
@@ -150,23 +167,26 @@ export type Language = typeof languages[number];
 export function writeCode(language: Language, draft: Draft) {
   const url = new URL(draft.url);
   for (const [key, value] of draft.params) url.searchParams.append(key, value);
-  const headers = [...draft.headers];
+  const headers = draft.headers.map(([key, value]): Pair => [key, secretHeader.test(key) ? "YOUR_VALUE" : value]);
   if (draft.format === "json" && !headers.some(([key]) => /^content-type$/i.test(key))) headers.push(["Content-Type", "application/json"]);
-  const { auth, method, body } = draft;
+  const { auth, method, body, form: fields = [], files = [] } = draft, upload = draft.format === "multipart";
   if (auth?.kind === "bearer") headers.push(["Authorization", "Bearer YOUR_TOKEN"]);
   if (auth?.kind === "key") headers.push([auth.name, "YOUR_KEY"]);
   if (auth?.kind === "basic") headers.push(["Authorization", "Basic YOUR_BASE64_LOGIN"]);
   if (language === "cURL") {
     const quote = (text: string) => "'" + text.replaceAll("'", "'\\''") + "'";
     return ["curl " + (method === "HEAD" ? "--head " : method === "GET" && !body ? "" : "-X " + method + " ") + quote(url.href),
-      ...headers.map(([key, value]) => "-H " + quote(key + ": " + value)), ...(body ? ["--data-raw " + quote(body)] : [])].join(" \\\n  ");
+      ...headers.map(([key, value]) => "-H " + quote(key + ": " + value)), ...(body ? ["--data-raw " + quote(body)] : []),
+      ...fields.map(([key, value]) => "--form-string " + quote(key + "=" + value)), ...files.map(file => "-F " + quote(file.field + "=@\"" + file.name.replace(/[\\"]/g, "\\$&") + "\""))].join(" \\\n  ");
   }
   const text = (value: string) => JSON.stringify(value);
   const table = headers.map(([key, value]) => "    " + text(key) + ": " + text(value) + ",").join("\n");
-  if (language === "JavaScript") return "const response = await fetch(" + text(url.href) + ", {\n  method: " + text(method) + ",\n" +
-    (headers.length ? "  headers: {\n" + table + "\n  },\n" : "") + (body ? "  body: " + text(body) + ",\n" : "") + "});\nconsole.log(response.status, await response.text());";
+  if (language === "JavaScript") return (upload ? "// Set each file to a File, such as input.files[0].\nconst form = new FormData();\n" + [...fields.map(([key, value]) => "form.append(" + text(key) + ", " + text(value) + ");\n"),
+    ...files.map((file, i) => "form.append(" + text(file.field) + ", file" + (i + 1) + ", " + text(file.name) + ");\n")].join("") + "\n" : "") + "const response = await fetch(" + text(url.href) + ", {\n  method: " + text(method) + ",\n" +
+    (headers.length ? "  headers: {\n" + table + "\n  },\n" : "") + (upload ? "  body: form,\n" : body ? "  body: " + text(body) + ",\n" : "") + "});\nconsole.log(response.status, await response.text());";
   // Python reads a JSON string, but not the surrogate pairs it uses for some characters. Those stay unescaped here.
   return "import requests\n\nresponse = requests.request(\n    " + text(method) + ",\n    " + text(url.href) + ",\n" +
-    (headers.length ? "    headers={\n" + table.replace(/^/gm, "    ") + "\n    },\n" : "") + (body ? "    data=" + text(body) + ".encode(),\n" : "") +
+    (headers.length ? "    headers={\n" + table.replace(/^/gm, "    ") + "\n    },\n" : "") + (upload ? "    files=[\n" + [...fields.map(([key, value]) => "        (" + text(key) + ", (None, " + text(value) + ")),\n"),
+      ...files.map(file => "        (" + text(file.field) + ", open(" + text(file.name) + ", \"rb\")),\n")].join("") + "    ],\n" : body ? "    data=" + text(body) + ".encode(),\n" : "") +
     "    timeout=30,\n)\nprint(response.status_code, response.text)";
 }

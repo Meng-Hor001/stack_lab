@@ -27,10 +27,10 @@ pub struct Job {
     pub cancelled: AtomicBool,
     pub transferred: std::sync::atomic::AtomicU64,
     pub total: std::sync::atomic::AtomicU64,
-    pub stage: std::sync::atomic::AtomicU8,
+    pub stage: std::sync::atomic::AtomicU16,
 }
 impl Job {
-    fn check(&self) -> Result<()> {
+    pub(super) fn check(&self) -> Result<()> {
         if self.cancelled.load(Ordering::Relaxed) {
             Err(CANCELLED.into())
         } else {

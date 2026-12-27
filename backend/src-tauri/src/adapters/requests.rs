@@ -29,6 +29,27 @@ fn option(config: &mut String, key: &str, value: &str) {
     }
     config.push_str("\"\n");
 }
+/// Common types curl does not know. It sends the others as plain binary data.
+fn content_type(path: &str) -> Option<&'static str> {
+    let ending = path.rsplit_once('.')?.1.to_ascii_lowercase();
+    Some(match ending.as_str() {
+        "csv" => "text/csv",
+        "md" => "text/markdown",
+        "json" => "application/json",
+        "yaml" | "yml" => "application/yaml",
+        "zip" => "application/zip",
+        "gz" => "application/gzip",
+        "webp" => "image/webp",
+        "avif" => "image/avif",
+        "mp3" => "audio/mpeg",
+        "wav" => "audio/wav",
+        "mp4" => "video/mp4",
+        "webm" => "video/webm",
+        "docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        _ => return None,
+    })
+}
 fn configuration(req: &Request) -> String {
     let mut config = String::new();
     option(&mut config, "url", &req.url);
@@ -48,6 +69,16 @@ fn configuration(req: &Request) -> String {
     if let Some(body) = &req.body {
         option(&mut config, "data-raw", body);
     }
+    for (name, value) in req.form.iter().flatten() {
+        option(&mut config, "form-string", &format!("{name}={value}"));
+    }
+    for (name, path) in &req.files {
+        let path = path.to_string_lossy();
+        // The location is quoted once for curl's form option, and again for its configuration.
+        let quoted = path.replace('\\', "\\\\").replace('"', "\\\"");
+        let kind = content_type(&path).map_or(String::new(), |kind| format!(";type={kind}"));
+        option(&mut config, "form", &format!("{name}=@\"{quoted}\"{kind}"));
+    }
     config
 }
 const MAX: usize = HEADER_LIMIT + LIMIT + 1;
@@ -58,6 +89,9 @@ fn utc_ms() -> u64 {
         .as_millis() as u64
 }
 pub fn send(req: Request, cancel: &AtomicBool) -> Result<Response> {
+    send_within(req, cancel, 30)
+}
+pub fn send_within(req: Request, cancel: &AtomicBool, seconds: u64) -> Result<Response> {
     let input = configuration(&req);
     let utc_start = utc_ms();
     let start = Instant::now();
@@ -98,7 +132,7 @@ pub fn send(req: Request, cancel: &AtomicBool) -> Result<Response> {
             "--connect-timeout",
             "5",
             "--max-time",
-            "30",
+            &seconds.to_string(),
             "--include",
             "--write-out",
             // stderr carries only these numbers, so the response stays untouched.
@@ -129,7 +163,7 @@ pub fn send(req: Request, cancel: &AtomicBool) -> Result<Response> {
         Ok::<_, std::io::Error>(bytes)
     });
     let status = loop {
-        if cancel.load(Ordering::Acquire) || start.elapsed() > Duration::from_secs(31) {
+        if cancel.load(Ordering::Acquire) || start.elapsed() > Duration::from_secs(seconds + 1) {
             break None;
         }
         match child.try_wait() {
@@ -163,6 +197,18 @@ pub fn send(req: Request, cancel: &AtomicBool) -> Result<Response> {
             Some(35 | 51 | 58 | 60 | 77 | 90) => {
                 return Err("TLS verification failed. Check the certificate and hostname.".into())
             }
+            Some(26) => {
+                return Err("A file could not be read. Choose it again.".into())
+            }
+            Some(6) => {
+                return Err("Cannot find this host. Container names work only inside Docker. Use localhost and the published port.".into())
+            }
+            Some(7) => {
+                return Err("Cannot connect. Check that the service is running and its port is published.".into())
+            }
+            Some(1 | 52 | 56) => {
+                return Err("The server did not send a complete HTTP response. Check that this port serves HTTP. Kafka brokers do not.".into())
+            }
             _ => return Err("HTTP request failed. Check the address and service.".into()),
         }
     }
@@ -172,6 +218,62 @@ pub fn send(req: Request, cancel: &AtomicBool) -> Result<Response> {
     response.timing = timer.join().ok().and_then(|text| Timing::read(&text));
     mask_echoes(&mut response, &req.sensitive);
     Ok(response)
+}
+
+const HOPS: usize = 10;
+/// Sends a request and opens the addresses it is redirected to. `allowed` sees each new address.
+pub fn follow(
+    mut req: Request,
+    cancel: &AtomicBool,
+    seconds: u64,
+    allowed: impl Fn(&str) -> bool,
+) -> Result<Response> {
+    let started = Instant::now();
+    let mut path: Vec<(u16, String)> = Vec::new();
+    let mut first: Option<(String, u64)> = None;
+    let mut timing: Option<Timing> = None;
+    loop {
+        let left = seconds.saturating_sub(started.elapsed().as_secs()).max(1);
+        let next = req.redirects.then(|| req.clone());
+        let mut response = send_within(req, cancel, left).map_err(|error| match path.last() {
+            Some((_, url)) if error != CANCELLED => {
+                format!("{error} The server redirected the request to {url}.")
+            }
+            _ => error,
+        })?;
+        let (url, start) = first.get_or_insert((response.url.clone(), response.start));
+        timing = match (timing, response.timing) {
+            (Some(a), Some(b)) if !path.is_empty() => Some(a.add(b)),
+            (None, b) if path.is_empty() => b,
+            _ => None,
+        };
+        let target = next.and_then(|from| {
+            let (_, location) = response
+                .headers
+                .iter()
+                .find(|(name, _)| name.eq_ignore_ascii_case("location"))?;
+            from.redirected(response.status, location)
+        });
+        match target.filter(|target| allowed(&target.url)) {
+            Some(_) if path.len() == HOPS => {
+                return Err("The server redirected the request more than 10 times.".into())
+            }
+            Some(target) => {
+                path.push((response.status, target.url.clone()));
+                req = target;
+            }
+            None => {
+                response.url = url.clone();
+                response.start = *start;
+                if !path.is_empty() {
+                    response.ms = started.elapsed().as_millis();
+                }
+                response.timing = timing;
+                response.redirects = path;
+                return Ok(response);
+            }
+        }
+    }
 }
 
 fn mask_echoes(response: &mut Response, secrets: &[String]) {
@@ -262,6 +364,7 @@ fn parse(url: String, bytes: &[u8], ms: u128) -> Result<Response> {
             binary: text.is_none(),
             truncated,
             timing: None,
+            redirects: vec![],
         });
     }
 }
@@ -269,6 +372,152 @@ fn parse(url: String, bytes: &[u8], ms: u128) -> Result<Response> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Answers each connection with the next reply and returns what it was sent.
+    fn serve(replies: Vec<String>) -> (u16, thread::JoinHandle<Vec<String>>) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let seen = thread::spawn(move || {
+            replies
+                .into_iter()
+                .map(|reply| {
+                    let (mut stream, _) = listener.accept().unwrap();
+                    let mut text = Vec::new();
+                    let mut buf = [0; 4096];
+                    loop {
+                        let n = stream.read(&mut buf).unwrap();
+                        text.extend(&buf[..n]);
+                        let sent = String::from_utf8_lossy(&text).into_owned();
+                        let body = sent.split_once("\r\n\r\n").map(|(_, body)| body.len());
+                        if n == 0
+                            || body.is_some_and(|n| n >= 4 || !sent.contains("Content-Length"))
+                        {
+                            stream.write_all(reply.as_bytes()).unwrap();
+                            return sent;
+                        }
+                    }
+                })
+                .collect()
+        });
+        (port, seen)
+    }
+    fn moved(status: u16, to: &str) -> String {
+        format!("HTTP/1.1 {status} Moved\r\nLocation: {to}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+    }
+    const DONE: &str = "HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\ndone";
+    fn post(port: u16) -> Request {
+        Request {
+            redirects: true,
+            form: None,
+            files: vec![],
+            url: format!("http://127.0.0.1:{port}/start"),
+            method: "POST".into(),
+            headers: vec![("Authorization".into(), "Bearer dummy-token".into())],
+            body: Some("data".into()),
+            approval: None,
+            sensitive: vec!["dummy-token".into()],
+        }
+    }
+    #[test]
+    #[ignore = "requires permission to bind disposable loopback sockets"]
+    fn loopback_upload() {
+        let dir = tempfile::tempdir().unwrap();
+        // Characters that could end an option early. Windows forbids some of them in names.
+        let name = if cfg!(windows) {
+            "a, b;type=x.csv"
+        } else {
+            "a\", b;type=x \\n.csv"
+        };
+        let file = dir.path().join(name);
+        let data = "x".repeat(300_000) + "END-OF-FILE";
+        std::fs::write(&file, &data).unwrap();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let (mut seen, mut buf) = (Vec::new(), [0; 65536]);
+            while !seen.ends_with(b"--\r\n") {
+                let n = stream.read(&mut buf).unwrap();
+                assert!(n > 0);
+                seen.extend(&buf[..n]);
+            }
+            stream.write_all(DONE.as_bytes()).unwrap();
+            String::from_utf8(seen).unwrap()
+        });
+        let mut request = post(port);
+        request.body = None;
+        request.form = Some(vec![("note".into(), "@/etc/passwd;type=x\n\"hi\"".into())]);
+        request.files = vec![("report".into(), file)];
+        let reply = follow(request, &AtomicBool::new(false), 20, |_| true).unwrap();
+        assert_eq!(reply.body, "done");
+        let seen = server.join().unwrap();
+        assert!(seen.starts_with("POST /start") && seen.contains("multipart/form-data; boundary="));
+        assert!(
+            seen.contains("\r\n\r\n@/etc/passwd;type=x\n\"hi\"\r\n"),
+            "text is sent as it is"
+        );
+        assert!(
+            seen.contains("name=\"report\"; filename=\"a")
+                && seen.contains("Content-Type: text/csv")
+        );
+        assert!(seen.contains(&data) && !seen.contains("root:"));
+        let mut gone = post(port);
+        gone.body = None;
+        gone.form = Some(vec![]);
+        gone.files = vec![("report".into(), dir.path().join("missing"))];
+        assert!(send(gone, &AtomicBool::new(false)).is_err());
+    }
+    #[test]
+    #[ignore = "requires permission to bind disposable loopback sockets"]
+    fn loopback_redirects() {
+        let quiet = AtomicBool::new(false);
+        let (other, other_saw) = serve(vec![DONE.into()]);
+        let (port, saw) = serve(vec![
+            moved(307, "/again"),
+            moved(302, &format!("http://127.0.0.1:{other}/end")),
+        ]);
+        let reply = follow(post(port), &quiet, 20, |_| true).unwrap();
+        assert_eq!((reply.status, reply.body.as_str()), (200, "done"));
+        assert_eq!(reply.url, format!("http://127.0.0.1:{port}/start"));
+        assert_eq!(
+            reply.redirects,
+            [
+                (307, format!("http://127.0.0.1:{port}/again")),
+                (302, format!("http://127.0.0.1:{other}/end"))
+            ]
+        );
+        assert!(reply.timing.is_some());
+        let saw = saw.join().unwrap();
+        assert!(
+            saw[1].starts_with("POST /again")
+                && saw[1].contains("dummy-token")
+                && saw[1].ends_with("data")
+        );
+        let end = &other_saw.join().unwrap()[0];
+        assert!(
+            end.starts_with("GET /end") && !end.contains("dummy-token") && !end.contains("data"),
+            "{end}"
+        );
+
+        // Not asked to follow, or not allowed to.
+        for (redirects, allowed) in [(false, true), (true, false)] {
+            let (port, _) = serve(vec![moved(302, "/again")]);
+            let mut request = post(port);
+            request.redirects = redirects;
+            let reply = follow(request, &quiet, 20, |_| allowed).unwrap();
+            assert_eq!((reply.status, reply.redirects.len()), (302, 0));
+        }
+        let (port, _) = serve((0..11).map(|_| moved(302, "/loop")).collect());
+        assert!(follow(post(port), &quiet, 20, |_| true)
+            .err()
+            .unwrap()
+            .contains("more than 10 times"));
+        let (port, _) = serve(vec![moved(302, "http://127.0.0.1:1/")]);
+        let error = follow(post(port), &quiet, 20, |_| true).err().unwrap();
+        assert!(
+            error.starts_with("Cannot connect.") && error.contains("127.0.0.1:1"),
+            "{error}"
+        );
+    }
     #[test]
     fn response_does_not_echo_session_auth() {
         let mut response = parse(
@@ -337,6 +586,9 @@ mod tests {
             String::from_utf8(data).unwrap()
         });
         let req = Request {
+            redirects: false,
+            form: None,
+            files: vec![],
             url,
             method: "POST".into(),
             headers: vec![("Content-Type".into(), "application/json".into())],
@@ -362,6 +614,9 @@ mod transport_tests {
 
     fn post(listener: &TcpListener) -> Request {
         Request {
+            redirects: false,
+            form: None,
+            files: vec![],
             method: "POST".into(),
             url: format!("http://{}/orders", listener.local_addr().unwrap()),
             headers: vec![("Authorization".into(), "Bearer synthetic".into())],
@@ -458,6 +713,9 @@ fn invalid_tls_is_not_replayed() {
         .parse::<u16>()
         .unwrap();
     let request = Request {
+        redirects: false,
+        form: None,
+        files: vec![],
         method: "GET".into(),
         url: format!("https://127.0.0.1:{port}/"),
         headers: vec![],

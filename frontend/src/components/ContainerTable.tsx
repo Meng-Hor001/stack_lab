@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { rowKey } from "../domain/runtimes";
 import { label, type Container } from "../inventory";
 import { batchTargets } from "../domain/containers";
+import { copyable } from "../domain/copyProgress";
 import { bytes, memoryPercent, percent, sumUsage, type Usage } from "../domain/monitoring";
+import { closeProject, useClosedProjects } from "../state/preferences";
 import { Icon } from "./Icon";
 import { Status } from "./Status";
 
@@ -14,6 +16,9 @@ type Props = {
   busy: boolean;
   batch?: (action: "stop" | "remove", targets: Container[]) => void;
   reload?: () => void;
+  /** Every container of a project that can move to StackLab Engine, or undefined when it cannot. */
+  project?: (row: Container) => Container[] | undefined;
+  copy?: (rows: Container[]) => void;
   checked?: Set<string>;
   check?: (keys: string[], enabled: boolean) => void;
   select: (id: string) => void;
@@ -23,6 +28,8 @@ type Props = {
   /** Opens the menu with every other action, anchored to the button. */
   more?: (id: string, button: HTMLButtonElement) => void;
   menu?: string;
+  /** Names the engine on each row, for when several are connected. */
+  engines?: boolean;
 };
 
 const size = (memory: number | null | undefined) => bytes(memory).join(" ").trim();
@@ -40,13 +47,13 @@ function groupRows(rows: Container[]) {
   return Array.from(groups);
 }
 
-export function ContainerTable({ visible, row, busy, select, action, checked, check, batch, reload, usage, more, menu }: Props) {
+export function ContainerTable({ visible, row, busy, select, action, checked, check, batch, reload, project: whole, copy, usage, more, menu, engines }: Props) {
   const selectedRow = useRef<HTMLDivElement>(null);
   const selectedKey = row && rowKey(row);
   useEffect(() => {
     selectedRow.current?.scrollIntoView({block:"nearest"});
   }, [selectedKey]);
-  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const collapsed = useClosedProjects();
   type SortField = "name" | "state";
   const [sort, setSort] = useState<{field: SortField; direction: "asc" | "desc"}>();
   const value = (item: Container) => sort?.field === "state" ? label(item.state) : item.compose_project || item.name;
@@ -86,6 +93,7 @@ export function ContainerTable({ visible, row, busy, select, action, checked, ch
       const stop = batchTargets(scope, "stop");
       const remove = batchTargets(scope, "remove");
       const running = members.filter(r => r.state === "running").length;
+      const movable = project && copy ? whole?.(first) : undefined;
       const total = project ? sumUsage(members.map(item => usage?.(item))) : undefined;
       return <div key={key}>
         {project && <div className="compose-row">
@@ -94,11 +102,7 @@ export function ContainerTable({ visible, row, busy, select, action, checked, ch
             checked={marked.length === members.length}
             ref={node => { if (node) node.indeterminate = marked.length > 0 && marked.length < members.length; }}
             onChange={e => check?.(members.map(rowKey), e.target.checked)}/></label>
-          <button className="compose-toggle" aria-expanded={open} onClick={() => setCollapsed(old => {
-            const next = new Set(old);
-            if (open) next.add(key); else next.delete(key);
-            return next;
-          })}>
+          <button className="compose-toggle" aria-expanded={open} onClick={() => closeProject(key, open)}>
             <Icon name="chevron" size={16} className={open ? "rotate-90" : ""}/>
             <span><strong title={project}>{project}</strong><small>Compose</small></span>
             {total?.memory != null && <small className="compose-usage" title="Total for this project. 100% CPU is one full core">
@@ -110,6 +114,8 @@ export function ContainerTable({ visible, row, busy, select, action, checked, ch
               aria-label={"Stop running containers in " + project} onClick={() => batch?.("stop",stop)}>Stop ({stop.length})</button>
             <button className="btn small" disabled={busy || !batch || !remove.length}
               aria-label={"Delete stopped containers in " + project} onClick={() => batch?.("remove",remove)}>Delete ({remove.length})</button>
+            {movable && <button className="btn small" disabled={busy || !copyable(movable)} aria-label={"Copy " + project + " to StackLab Engine"}
+              title={copyable(movable) ? "Copy every container of this project to StackLab Engine" : "Stop every container of this project first"} onClick={() => copy?.(movable)}>Copy to StackLab</button>}
             <button className="btn small" disabled={busy} aria-label={"Refresh " + project} onClick={reload}>Refresh</button>
           </div>
         </div>}
@@ -123,6 +129,7 @@ export function ContainerTable({ visible, row, busy, select, action, checked, ch
           const verb: RowAction = r.state === "paused" ? "resume" : active ? "stop" : "start";
           const enabled = verb !== "start" || ["created","exited"].includes(r.state);
           const issue = r.startup_issue ? "Port conflict" : r.diagnosis?.short;
+          const source = engines && r.runtime ? r.runtime.label + " · " : "";
           return <div key={id} ref={r === row ? selectedRow : undefined} data-selected={r === row} data-child={!!project} className="inventory-row container-grid">
             <label className="row-check"><input type="checkbox" className="sl-check"
               aria-label={"Select " + r.name} disabled={locked} checked={!!checked?.has(id)}
@@ -131,7 +138,7 @@ export function ContainerTable({ visible, row, busy, select, action, checked, ch
               <span className="row-name">
                 <span className="glyph" data-running={active}><Icon name="cube" size={16}/></span>
                 <span><b title={r.name}>{r.name}</b>
-                  {issue ? <small className="text-danger" title={r.startup_issue ?? r.diagnosis?.title}>{issue}</small> : <small title={r.image}>{r.image}</small>}</span>
+                  {issue ? <small className="text-danger" title={r.startup_issue ?? r.diagnosis?.title}>{source}{issue}</small> : <small title={source + r.image}>{source}{r.image}</small>}</span>
               </span>
               <span className="row-state"><Status state={r.state} failed={!!issue && !active}/>
                 {r.health === "unhealthy" && <small>Unhealthy</small>}</span>

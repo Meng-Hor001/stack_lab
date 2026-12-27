@@ -1,0 +1,4 @@
+[[permission]]
+identifier = "confirm-commands"
+description = "Read and answer the question of one confirmation window"
+commands.allow = ["confirm_prompt", "confirm_answer"]

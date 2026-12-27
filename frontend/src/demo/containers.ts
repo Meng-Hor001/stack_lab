@@ -1,6 +1,7 @@
 import type { Action, Container, Draft, Snapshot } from "../domain/containers";
 import type { ResourceAction, Resources } from "../domain/resources";
-import { example } from "./requests.ts";
+import type { DiskUsage } from "../domain/cleanup";
+import { demoLogs } from "./requests.ts";
 
 export function demoInventory() {
   const binding = (host: number, target: number) => ({
@@ -90,17 +91,22 @@ export function demoInventory() {
           );
     return id;
   }
-  const firstImages = images.map((tag, i) => ({
+  const firstImages: Resources["images"] = images.map((tag, i) => ({
     id: "sha256:" + ["a09172d5e113","96d47f17c4b8","61a8e9032d19","4c86dbf0dc25","87be3d847781","7c06a1326752"][i].padEnd(64, "0"),
     tags: [tag], size: [142,453,117,198,192,78][i] * 1e6, os: "linux", architecture: "amd64",
   }));
-  const firstNetworks = ["stacklab-qa", "bridge", "host", "none"].map((name, i) => ({
-    id: name, name, driver: ["bridge","bridge","host","null"][i], scope: "local",
-    internal: false, builtin: i !== 0,
+  // Nothing uses these, so Disk cleanup has something to find.
+  for (const [i, [tag, bytes]] of ([["python:3.11", 1000], [null, 412], ["orders-worker:old", 198]] as [string | null, number][]).entries()) {
+    firstImages.push({ id: "sha256:" + ["5be1c09ad377","d20f6a91be48","e93b7714ac05"][i].padEnd(64, "0"), tags: tag ? [tag] : null, size: bytes * 1e6, os: "linux", architecture: "amd64" });
+    if (tag) images.push(tag);
+  }
+  const firstNetworks = ["stacklab-qa", "bridge", "host", "none", "old-orders"].map((name, i) => ({
+    id: name, name, driver: ["bridge","bridge","host","null","bridge"][i], scope: "local",
+    internal: false, builtin: i > 0 && i < 4,
     pools: i ? [] : [{ subnet: "172.22.0.0/16", gateway: "172.22.0.1", range: null as string | null }],
   }));
-  const firstVolumes = ["orders-db-data", "worker-cache"].map((name, i) => ({
-    name, driver: "local", scope: "local", anonymous: false, usage_bytes: (i ? 18 : 381) * 1e6, created: "2026-12-16T10:40:00Z",
+  const firstVolumes = ["orders-db-data", "worker-cache", "old-orders-data"].map((name, i) => ({
+    name, driver: "local", scope: "local", anonymous: false, usage_bytes: [381, 18, 188][i] * 1e6, created: "2026-12-16T10:40:00Z",
   }));
   let demoImages = structuredClone(firstImages), networks = structuredClone(firstNetworks), volumes = structuredClone(firstVolumes);
   const imageNames = [...images];
@@ -136,9 +142,9 @@ export function demoInventory() {
       if (!images.includes(tag)) { images.push(tag); demoImages = [...demoImages, { id: "sha256:" + id, tags: [tag], size: 64e6, os: "linux", architecture: "amd64" }]; }
     } else if (action.kind === "tag_image") {
       images.push(action.reference);
-      demoImages = demoImages.map(image => image.id === action.id ? { ...image, tags: [...image.tags, action.reference] } : image);
+      demoImages = demoImages.map(image => image.id === action.id ? { ...image, tags: [...image.tags ?? [], action.reference] } : image);
     } else if (action.kind === "run_image") {
-      const image = demoImages.find(item => item.id === action.id)?.tags[0] ?? "";
+      const image = demoImages.find(item => item.id === action.id)?.tags?.[0] ?? "";
       const created = await create({ name: action.name, image, host: 0, target: 0 } as Draft);
       rows = rows.map(r => r.id === created ? { ...r, state: "running", started: new Date().toISOString() } : r);
     } else if (action.kind === "create_network") {
@@ -153,11 +159,19 @@ export function demoInventory() {
     else if (action.kind === "delete_image") {
       const tags = demoImages.find(image => image.id === action.id)?.tags ?? [];
       demoImages = demoImages.filter(image => image.id !== action.id);
-      for (const tag of tags) images.splice(images.indexOf(tag), 1);
+      for (const tag of tags) if (images.includes(tag)) images.splice(images.indexOf(tag), 1);
     } else if (action.kind === "delete_network") networks = networks.filter(n => n.id !== action.id);
     else if (action.kind === "delete_volume") volumes = volumes.filter(v => v.name !== action.name);
   }
-  async function recentLogs(id: string) { return id === demoIds[0] ? [...example] : []; }
+  async function recentLogs(id: string) { return demoLogs(id); }
+  async function diskUsage(): Promise<DiskUsage> {
+    const sizes = [24, 6, 1, 71, 2, 13];
+    return { server: "Local Docker", layers: demoImages.reduce((all, image) => all + image.size, 0),
+      images: Object.fromEntries(demoImages.map(image => [image.id, image.size])),
+      containers: Object.fromEntries(rows.map(row => [row.id, (sizes[demoIds.indexOf(row.id)] ?? 0) * 1e6])),
+      volumes: Object.fromEntries(volumes.map(volume => [volume.name, volume.usage_bytes])),
+      cache: { total: 740e6, reclaimable: 740e6 } };
+  }
   const demoIds = rows.map(r => r.id);
 
   const initialRows = structuredClone(rows);
@@ -186,5 +200,5 @@ export function demoInventory() {
     record(id,op??"update");
     return null;
   }
-  return { inventory, resourceInventory, resourceAction, recentLogs, create, change, configure, resetDemo };
+  return { diskUsage, inventory, resourceInventory, resourceAction, recentLogs, create, change, configure, resetDemo };
 }

@@ -32,8 +32,12 @@ impl Provider for Fake {
     fn connect(_: Engine) -> Result<Self> {
         Ok(Self::default())
     }
-    fn manage(_: Engine, _: bool) -> Result<Option<Self>> {
-        panic!("external service control")
+    fn manage(target: Engine, start: bool) -> Result<Option<Self>> {
+        assert!(
+            target == Engine::Native && !start,
+            "external service control"
+        );
+        Ok(None)
     }
 }
 impl Lifecycle for Fake {
@@ -92,6 +96,21 @@ fn managed_service_controls_reject_external_engines() {
     }
 }
 #[test]
+fn only_a_quiet_engine_rests() {
+    let session = Session::<Fake>::default();
+    let kept = || session.native.lock().unwrap().is_some();
+    assert!(!session.rest(|_| Ok(false)).unwrap() && kept());
+    assert!(session.rest(|_| Err("unreadable".into())).is_err() && kept());
+    let gone = Fake::default();
+    gone.disconnected.set(true);
+    *session.native.lock().unwrap() = Some(gone);
+    assert!(!session.rest(|_| panic!()).unwrap() && kept());
+    *session.native.lock().unwrap() = None;
+    assert!(session.rest(|_| Ok(true)).unwrap() && !kept());
+    let _used = session.native.lock().unwrap();
+    assert!(session.rest(|_| panic!()).is_err());
+}
+#[test]
 fn reject_invalid_identity_before_effects() {
     let session = Session::<Fake>::default();
     assert!(session.reader(Engine::Native).is_err());
@@ -106,7 +125,8 @@ fn confirm_rechecks_target_and_server() {
     let id = "a".repeat(64);
     for reason in ["cancel", "renamed", "disconnected", "accepted"] {
         let result = session.change(Engine::Local, &id, "web", Action::Stop, |message| {
-            assert!(message.contains("test-engine"));
+            assert!(message.plain().contains("test-engine"));
+            assert_eq!(message.title, "Stop web?");
             fake.renamed.set(reason == "renamed");
             fake.disconnected.set(reason == "disconnected");
             reason != "cancel"

@@ -1,12 +1,12 @@
 pkgname=stacklab
-pkgver=0.1.0
+pkgver=0.2.0
 pkgrel=1
 pkgdesc='Manage local containers with StackLab'
 arch=('x86_64')
 url='https://github.com/Meng-Hor001/stack_lab'
 license=('Apache-2.0')
 depends=('webkit2gtk-4.1' 'gtk3' 'sqlite' 'curl' 'glibc' 'gcc-libs')
-optdepends=('docker: Docker CLI and local Docker engine' 'podman: rootless StackLab Engine')
+optdepends=('docker: Docker CLI and local Docker engine' 'podman: rootless StackLab Engine' 'libayatana-appindicator: system tray icon')
 options=('!strip' '!debug')
 # Package only the binary and resources staged by scripts/package-arch.sh.
 package() {

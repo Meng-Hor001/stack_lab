@@ -1,7 +1,7 @@
 import { commandError } from "../ipc/errors";
 import { useEffect, useState } from "react";
 import {
-  demo, desktop, dockerDesktop, platform, multiRuntime, selectEngine, engine, engines, engineState, profiles, inspectEngine, installRuntime, manageStacklab,
+  demo, desktop, unified, dockerDesktop, platform, multiRuntime, engine, engines, engineState, profiles, inspectEngine, installRuntime, manageStacklab,
   type Engine, type EngineReport,
 } from "../inventory";
 import type { Page } from "../domain/resources";
@@ -15,11 +15,15 @@ import "./EngineCenter.css";
 const descriptions: Record<Engine, string> = {
   native: platform === "windows" ? "Docker in a private WSL 2 environment" : platform === "macos" ? "Docker in a private virtual machine" : "Docker CLI, rootless Podman",
   local: dockerDesktop ? "Docker Desktop" : "System Docker",
+  desktop: "Containers from the Docker Desktop app",
   podman: "Existing user socket",
   rootless: "User Docker socket",
   stacklab: "Rootless Docker service",
   remote: "Another computer, over SSH",
 };
+
+// Linux reads these together with StackLab Engine, so they are shown for their status.
+const listed: Engine[] = desktop && unified ? ["native", "desktop", "local", "podman"] : profiles;
 
 export function EngineCenter({ navigate, control }: { navigate: (page: Page) => void; control?: EngineControl }) {
   const available = desktop || demo;
@@ -75,13 +79,13 @@ export function EngineCenter({ navigate, control }: { navigate: (page: Page) => 
     <div className="engine-center">
       <section aria-label="Available engines">
         <h2>Engines</h2>
-        {profiles.map(key =>
+        {listed.map(key =>
           <button key={key} className="engine-card" disabled={!!action || asking !== null} aria-pressed={target === key}
             onClick={() => { if (target !== key) { choose(key); refresh(); } }}>
             <span><b>{engines[key]}</b>{available && engine === key && <small>Setup default</small>}</span>
             <em>{descriptions[key]}</em>
           </button>)}
-        <p>{multiRuntime ? "Containers from Docker and Podman on this computer also appear when they are running." : "Each profile is read separately."}</p>
+        <p>{multiRuntime ? "Nothing to switch. Containers from every running engine appear together in Containers." : "Each profile is read separately."}</p>
       </section>
       {remote ? <RemoteDocker open={() => navigate("Containers")}/> : <section aria-label={engines[target]} className="engine-detail">
         <div className="engine-head">
@@ -95,7 +99,7 @@ export function EngineCenter({ navigate, control }: { navigate: (page: Page) => 
           <p>This browser preview cannot check sockets or manage Linux services. Run this from your StackLab project folder.</p>
           <CommandLine command="pnpm dev"/>
         </div> : report ? <EngineDetails report={report} target={target} busy={busy} manage={manage}
-          install={() => void perform("Installing…", installRuntime)} connect={() => desktop && !multiRuntime && target !== engine ? selectEngine(target) : navigate("Containers")}/> :
+          install={() => void perform("Installing…", installRuntime)} connect={() => navigate("Containers")}/> :
           !error && <p className="engine-wait" role="status">Checking the local socket and service…</p>}
       </section>}
     </div>
@@ -130,20 +134,41 @@ export function EngineDetails({ report, target, busy, manage, install, connect }
       {managed && report.active !== true && !reachable &&
         <button className="btn primary" disabled={busy || missing.length > 0 || report.active === null}
           onClick={() => manage(true)}>Start engine</button>}
-      {(reachable || managed) && <button className={reachable ? "btn primary" : "btn"} disabled={busy} onClick={connect}>{desktop && !multiRuntime && target !== engine ? "Switch engine and reload" : "Open all containers"}</button>}
+      {(reachable || managed) && <button className={reachable ? "btn primary" : "btn"} disabled={busy} onClick={connect}>Open all containers</button>}
       {managed && report.active === true && <button className="btn danger" disabled={busy} onClick={() => manage(false)}>
         {target === "native" && service ? "Stop API" : "Stop engine"}</button>}
       {!managed && <span className="note">Managed outside StackLab</span>}
     </div>
+    {(target === "desktop" || target === "local" && dockerDesktop) && <div className="engine-section">
+      <h3>{reachable ? "Containers from Docker Desktop" : "Show your Docker Desktop containers in StackLab"}</h3>
+      <p>{reachable ? "They are listed in Containers with the label " + engines[target] + ", next to the ones in StackLab Engine. They stay in Docker Desktop, so keep it running to use them. To move one, stop it and choose Copy to StackLab Engine in its menu."
+        : "Open Docker Desktop, wait until it is running, then choose Check again. Its containers appear in Containers next to the ones in StackLab Engine."}</p>
+      {!reachable && service && <CommandLine command="systemctl --user start docker-desktop"/>}
+    </div>}
+    {target === "local" && service && (reachable ? <div className="engine-section">
+      <h3>Containers from Docker</h3>
+      <p>They are listed in Containers with the label Local Docker, next to the ones in StackLab Engine. Use the runtime filter to show only one engine. To move one, stop it and choose Copy to StackLab Engine in its menu.</p>
+    </div> : <>
+      <div className="engine-section">
+        <h3>Show your Docker containers in StackLab</h3>
+        <p>Start Docker, then choose Check again. Its containers appear in Containers next to the ones in StackLab Engine.</p>
+        <CommandLine command="sudo systemctl start docker"/>
+        <p>To start Docker with your computer as well:</p>
+        <CommandLine command="sudo systemctl enable --now docker"/>
+      </div>
+      <div className="engine-section"><details><summary>Docker is running but still unavailable</summary>
+        <p>Your user may not have access to Docker. Add it to the docker group, then log out and back in. Members of this group can control the whole computer.</p>
+        <CommandLine command="sudo usermod -aG docker $USER"/></details></div>
+    </>)}
     {target === "podman" && !reachable && <div className="engine-section">
       <h3>Connect rootless Podman</h3>
       <p>Start your user socket on a systemd host, then choose Check again. This gives local clients control over your user containers.</p>
       <CommandLine command="systemctl --user start podman.socket"/>
     </div>}
-    {managed && report.checks.length > 0 && <div className="engine-section checks">
+    {managed && (missing.length > 0 || report.packages?.length > 0) && <div className="engine-section checks">
       <h3>Setup checks<span>{report.checks.length - missing.length} of {report.checks.length} passed</span></h3>
-      <ul>{[...missing, ...report.checks.filter(c => c.ok)].map(c => <li key={c.name}>{c.name}
-        <span className="dot" data-tone={c.ok ? "mint" : "danger"}>{c.problem ?? "Ready"}</span></li>)}</ul>
+      <ul>{missing.map(c => <li key={c.name}>{c.name}
+        <span className="dot" data-tone="danger">{c.problem ?? "Missing"}</span></li>)}</ul>
       {target === "native" && report.packages?.length > 0 && <div className="banner">
         <div><strong>{service ? "Install missing tools" : "Set up StackLab Engine"}</strong>{service ?
           "Arch Linux will install " + report.packages.join(", ") + " and their dependencies system-wide. Administrator approval is required." :

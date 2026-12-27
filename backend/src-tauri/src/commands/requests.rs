@@ -32,6 +32,9 @@ pub async fn api_credentials(
                     format: "none".into(),
                     link: None,
                     credential: None,
+                    form: vec![],
+                    files: vec![],
+                    redirects: false,
                 }
                 .validate()?;
                 if !super::confirm(
@@ -70,6 +73,34 @@ use crate::{
 };
 use tauri::{AppHandle, Manager};
 
+pub(super) fn uploads(app: &AppHandle) -> crate::domain::Result<std::path::PathBuf> {
+    const UNAVAILABLE: &str = "Local storage unavailable.";
+    let folder = app.path().app_local_data_dir().map_err(|_| UNAVAILABLE)?;
+    std::fs::create_dir_all(&folder).map_err(|_| UNAVAILABLE)?;
+    Ok(folder)
+}
+
+/// Opens the system file picker. The page never learns where a file is.
+#[tauri::command]
+pub async fn pick_files(app: AppHandle) -> Reply<Vec<crate::adapters::uploads::Picked>> {
+    use tauri_plugin_dialog::DialogExt;
+    super::work(move || {
+        let paths = app
+            .dialog()
+            .file()
+            .blocking_pick_files()
+            .ok_or(crate::domain::CANCELLED)?
+            .into_iter()
+            .map(|file| file.into_path().map_err(|_| "Choose a local file.".into()))
+            .collect::<crate::domain::Result<Vec<_>>>()?;
+        if paths.len() > crate::domain::requests::FILES {
+            return Err("Choose up to 20 files.".into());
+        }
+        crate::adapters::uploads::remember(&uploads(&app)?, paths)
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn send_request(app: AppHandle, mut draft: Draft) -> Reply<Response> {
     // Register before scheduling work so an immediate cancel can find this ID.
@@ -77,6 +108,8 @@ pub async fn send_request(app: AppHandle, mut draft: Draft) -> Reply<Response> {
     let ticket = pending.start(&draft.id)?;
     let dialog = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
+        // Credentials and linked services are checked against the address that is sent.
+        draft.url = crate::domain::requests::web_address(&draft.url);
         let link = draft.link.take();
         if let Some(reference) = draft.credential.take() {
             if draft.auth.is_some() {
@@ -97,21 +130,40 @@ pub async fn send_request(app: AppHandle, mut draft: Draft) -> Reply<Response> {
                 link.as_ref(),
             )?);
         }
+        // Find the files before asking to send credentials.
+        let files = if draft.files.is_empty() {
+            vec![]
+        } else {
+            crate::adapters::uploads::locate(&uploads(&app)?, &draft.files)?
+        };
         ticket.send(
             draft,
             |origin| {
                 super::confirm(
                     &dialog,
                     "Review origin",
-                    format!("Send credentials to {origin}? Redirects are disabled."),
+                    if crate::domain::requests::exposed(origin) {
+                        format!("Send credentials to {origin}? This connection is NOT ENCRYPTED. Others on the network can read them. A redirect never takes them to another server.")
+                    } else {
+                        format!("Send credentials to {origin}? A redirect never takes them to another server.")
+                    },
                 )
             },
-            |request, cancelled| {
-                if let Some(link) = link {
-                    app.state::<super::Session>()
-                        .verify_link(&link, &request.url)?;
-                }
-                crate::adapters::requests::send(request, cancelled)
+            |mut request, cancelled| {
+                request.files = files;
+                let origin = |address: &str| url::Url::parse(address).ok().map(|url| url.origin());
+                let linked = origin(&request.url);
+                let verify = |address: &str| match &link {
+                    // The port may belong to another container by now.
+                    Some(link) if origin(address) == linked => {
+                        app.state::<super::Session>().verify_link(link, address)
+                    }
+                    _ => Ok(()),
+                };
+                verify(&request.url)?;
+                crate::adapters::requests::follow(request, cancelled, 120, |next| {
+                    verify(next).is_ok()
+                })
             },
         )
     })

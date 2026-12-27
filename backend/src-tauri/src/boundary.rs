@@ -15,6 +15,23 @@ pub fn local(url: &url::Url, dev: bool) -> bool {
     }
 }
 
+fn channel(value: &Value) -> bool {
+    value
+        .as_str()
+        .and_then(|s| s.strip_prefix("__CHANNEL__:"))
+        .is_some_and(|n| n.parse::<u32>().is_ok())
+}
+
+/// The server and job ID that every long transfer carries.
+fn transfer(args: &serde_json::Map<String, Value>) -> bool {
+    args["server"]
+        .as_str()
+        .is_some_and(|s| !s.is_empty() && s.len() <= 1024)
+        && args["job"]
+            .as_str()
+            .is_some_and(|s| uuid::Uuid::parse_str(s).is_ok())
+}
+
 fn valid(command: &str, payload: &Value) -> bool {
     let Some(args) = payload.as_object() else {
         return false;
@@ -27,11 +44,20 @@ fn valid(command: &str, payload: &Value) -> bool {
         "answer_update" => &["install"],
         "open_stacklab_project" => &["releases"],
         "open_local_port" => &["port"],
-        "start_with_computer" => &["enabled"],
+        "start_with_computer" | "keep_in_tray" => &["enabled"],
+        "pick_files" | "pick_build_folder" => &[],
+        "registry_accounts" => &["engine", "action"],
+        "image_search" => &["query"],
+        "push_image" => &["engine", "server", "id", "reference", "job", "output"],
+        "build_image" => &["engine", "server", "request", "job", "output"],
+        "container_files" => &["engine", "server", "id", "action", "job"],
+        "mock_server" => &["action"],
+        "release_notes" => &["version"],
+        "container_problems" => &["engine", "since"],
+        "show_alert" => &["title", "detail"],
         "inventory_events" => &["engine", "since"],
-        "list_containers" | "engine_report" | "resource_inventory" | "container_usage" => {
-            &["engine"]
-        }
+        "list_containers" | "engine_report" | "resource_inventory" | "container_usage"
+        | "disk_usage" => &["engine"],
         "image_review" => &["engine", "server", "generation", "request"],
         "delete_resources" => &["engine", "server", "actions"],
         "resource_action" => &["engine", "server", "action"],
@@ -43,6 +69,7 @@ fn valid(command: &str, payload: &Value) -> bool {
         "create_container" => &["engine", "draft"],
         "change_container" => &["engine", "id", "name", "action"],
         "manage_stacklab" => &["engine", "start"],
+        "rest_engine" => &["minutes"],
         "remote_docker" => &["action"],
         "follow_logs" => &["engine", "id", "server", "generation"],
         "read_logs" => &["token", "close"],
@@ -59,6 +86,7 @@ fn valid(command: &str, payload: &Value) -> bool {
         "volume_archive" => &["engine", "server", "generation", "name", "created", "job"],
         "volume_control" => &["job", "cancel"],
         "container_archive" => &["engine", "server", "generation", "container", "name"],
+        "copy_container" => &["engine", "items", "server", "generation", "job"],
         "container_tool" => &["engine", "id", "server", "operation", "path"],
         "health" => &["engine", "id", "url"],
         "api_library" => &["workspace", "revision", "document"],
@@ -228,11 +256,62 @@ fn valid(command: &str, payload: &Value) -> bool {
         }
         "health" => args["url"].as_str().is_some_and(|url| url.len() <= 128),
         "answer_update" => args["install"].is_boolean(),
+        "keep_in_tray" => args["enabled"].is_boolean(),
+        "registry_accounts" => {
+            use crate::adapters::registry::Action;
+            serde_json::from_value::<Action>(args["action"].clone()).is_ok_and(|a| a.valid())
+        }
+        "image_search" => {
+            serde_json::from_value::<crate::adapters::hub::Query>(args["query"].clone())
+                .is_ok_and(|q| q.valid())
+        }
+        "push_image" => {
+            transfer(args)
+                && channel(&args["output"])
+                && args["id"]
+                    .as_str()
+                    .is_some_and(|id| domain::valid_id(id.trim_start_matches("sha256:")))
+                && args["reference"]
+                    .as_str()
+                    .is_some_and(domain::resources::tag_ok)
+        }
+        "build_image" => {
+            transfer(args)
+                && channel(&args["output"])
+                && serde_json::from_value::<crate::adapters::build::Request>(
+                    args["request"].clone(),
+                )
+                .is_ok_and(|r| r.valid())
+        }
+        "container_files" => {
+            transfer(args)
+                && args["id"].as_str().is_some_and(domain::valid_id)
+                && serde_json::from_value::<crate::adapters::files::Action>(args["action"].clone())
+                    .is_ok_and(|a| a.valid())
+        }
+        "mock_server" => {
+            serde_json::from_value::<crate::adapters::mock::Action>(args["action"].clone()).is_ok()
+        }
+        "release_notes" => {
+            args["version"].is_null()
+                || args["version"]
+                    .as_str()
+                    .is_some_and(crate::adapters::updates::stable)
+        }
+        "container_problems" => args["since"].is_u64(),
+        "show_alert" => ["title", "detail"].iter().all(|key| {
+            args[*key]
+                .as_str()
+                .is_some_and(|text| text.len() <= 300 && !text.chars().any(char::is_control))
+        }),
         "start_with_computer" => args["enabled"].is_null() || args["enabled"].is_boolean(),
         "open_local_port" => args["port"]
             .as_u64()
             .is_some_and(|port| (1..=65535).contains(&port)),
         "manage_stacklab" => args["start"].is_boolean(),
+        "rest_engine" => args["minutes"]
+            .as_u64()
+            .is_some_and(|n| (5..=60).contains(&n)),
         "set_engine_resources" => serde_json::from_value::<
             crate::adapters::desktop::resources::Limits,
         >(args["limits"].clone())
@@ -362,6 +441,18 @@ fn valid(command: &str, payload: &Value) -> bool {
                                 .is_some_and(|s| !s.is_empty() && s.len() <= 128))
                 }
         }
+        "copy_container" => {
+            ["server", "generation"].iter().all(|key| {
+                args[*key]
+                    .as_str()
+                    .is_some_and(|s| !s.is_empty() && s.len() <= 1024)
+            }) && args["engine"] != "native"
+                && args["job"]
+                    .as_str()
+                    .is_some_and(|s| s.len() == 36 && uuid::Uuid::parse_str(s).is_ok())
+                && serde_json::from_value::<Vec<(String, String)>>(args["items"].clone())
+                    .is_ok_and(|items| crate::adapters::copy::valid_copies(&items))
+        }
         "container_archive" => {
             ["server", "generation"].iter().all(|key| {
                 args[*key]
@@ -443,6 +534,7 @@ fn remote_ready(command: &str) -> bool {
         command,
         "volume_archive"
             | "list_containers"
+            | "container_problems"
             | "inventory_events"
             | "resource_inventory"
             | "image_review"
@@ -455,7 +547,11 @@ fn remote_ready(command: &str) -> bool {
             | "follow_logs"
             | "container_stats"
             | "container_usage"
+            | "disk_usage"
             | "container_tool"
+            | "container_files"
+            | "push_image"
+            | "registry_accounts"
             | "terminal_open"
     )
 }
@@ -464,7 +560,7 @@ fn valid_request(value: &Value) -> bool {
     let Some(d) = value.as_object() else {
         return false;
     };
-    if d.len() > 10
+    if d.len() > 13
         || d.get("credential")
             .is_some_and(|v| v.to_string().len() > 512)
         || d.get("link").is_some_and(|v| v.to_string().len() > 4096)
@@ -490,11 +586,13 @@ fn valid_request(value: &Value) -> bool {
     };
     string("id", 36)
         && string("method", 7)
-        && string("format", 4)
+        && string("format", 9)
         && string("url", 8192)
         && string("body", domain::requests::LIMIT)
         && pairs("params", 100)
         && pairs("headers", 64)
+        && (!d.contains_key("form") || pairs("form", 100))
+        && (!d.contains_key("files") || pairs("files", domain::requests::FILES))
         && d.get("auth").is_none_or(|v| {
             v.is_null()
                 || v.as_object().is_some_and(|a| {
@@ -513,6 +611,7 @@ fn released(command: &str) -> bool {
         "list_containers"
             | "inventory_events"
             | "check_update"
+            | "release_notes"
             | "install_update"
             | "answer_update"
             | "host_metrics"
@@ -525,6 +624,17 @@ fn released(command: &str) -> bool {
             | "stream_open"
             | "stream_control"
             | "send_request"
+            | "pick_files"
+            | "registry_accounts"
+            | "image_search"
+            | "push_image"
+            | "pick_build_folder"
+            | "build_image"
+            | "container_files"
+            | "mock_server"
+            | "keep_in_tray"
+            | "container_problems"
+            | "show_alert"
             | "cancel_request"
             | "resource_inventory"
             | "image_review"
@@ -535,6 +645,7 @@ fn released(command: &str) -> bool {
             | "set_engine_resources"
             | "install_runtime"
             | "manage_stacklab"
+            | "rest_engine"
             | "remote_docker"
             | "api_library"
             | "api_credentials"
@@ -557,6 +668,7 @@ fn released(command: &str) -> bool {
             | "terminal_open"
             | "terminal_control"
             | "container_archive"
+            | "copy_container"
             | "volume_archive"
             | "volume_control"
             | "container_tool"
@@ -566,14 +678,38 @@ fn released(command: &str) -> bool {
             | "read_logs"
             | "container_stats"
             | "container_usage"
+            | "disk_usage"
             | "health"
     )
+}
+
+/// The only commands a confirmation window can use. `released` refuses them to the main window.
+fn confirms(command: &str, payload: &Value) -> bool {
+    payload.as_object().is_some_and(|args| match command {
+        "confirm_prompt" => args.is_empty(),
+        "confirm_answer" => args.len() == 1 && args.get("accept").is_some_and(Value::is_boolean),
+        _ => false,
+    })
+}
+
+/// Keeps each window on its own page.
+pub fn page(label: &str, url: &url::Url, dev: bool) -> bool {
+    local(url, dev)
+        && (label == "main"
+            || label.starts_with(crate::commands::prompt::LABEL) && url.path() == "/confirm.html")
 }
 
 pub fn guard(dispatch: impl Fn(Invoke) -> bool) -> impl Fn(Invoke) -> bool {
     move |invoke| {
         let message = &invoke.message;
-        if message.webview_ref().label() != "main"
+        let label = message.webview_ref().label();
+        if label.starts_with(crate::commands::prompt::LABEL)
+            && invoke.acl.is_some()
+            && matches!(message.payload(),InvokeBody::Json(value) if confirms(message.command(),value))
+        {
+            return dispatch(invoke);
+        }
+        if label != "main"
             || invoke.acl.is_none()
             || !matches!(message.payload(),InvokeBody::Json(value) if released(message.command()) && valid(message.command(),value))
         {
@@ -612,12 +748,195 @@ mod tests {
         }
     }
     #[test]
+    fn confirmations_stay_in_their_own_window() {
+        for command in ["confirm_prompt", "confirm_answer"] {
+            assert!(!released(command));
+            assert!(!include_str!("../permissions/desktop.toml").contains(command));
+        }
+        assert!(confirms("confirm_prompt", &json!({})));
+        assert!(confirms("confirm_answer", &json!({"accept":true})));
+        assert!(!confirms("confirm_answer", &json!({"accept":"yes"})));
+        assert!(!confirms(
+            "confirm_answer",
+            &json!({"accept":true,"label":"x"})
+        ));
+        assert!(!confirms("change_container", &json!({})));
+        let page = |label, path: &str| {
+            page(
+                label,
+                &format!("tauri://localhost{path}").parse().unwrap(),
+                false,
+            )
+        };
+        assert!(page("main", "/") && page("confirm-a", "/confirm.html"));
+        assert!(!page("confirm-a", "/") && !page("other", "/confirm.html"));
+    }
+    #[test]
     fn archive_permissions() {
         let permissions = include_str!("../permissions/desktop.toml");
         for command in ["volume_archive", "volume_control", "container_archive"] {
             assert!(released(command) && permissions.contains(&format!("\"{command}\"")));
         }
         assert!(!permissions.contains("\"ssh_terminal_open\""));
+    }
+    #[test]
+    fn a_request_can_use_every_setting_at_once() {
+        let port = serde_json::json!({"host": "8080", "target": "80/tcp", "ip": "127.0.0.1"});
+        let mut draft = serde_json::json!({
+            "id": "5b0d3c1e-6f0a-4a53-9a52-0c0a3f0f2b11", "method": "POST", "url": "http://127.0.0.1:8080/",
+            "params": [], "headers": [], "format": "multipart", "body": "", "auth": null, "redirects": true,
+            "link": {"engine": "local", "server": "s", "generation": "g", "container": "a".repeat(64), "port": port},
+            "credential": {"workspace": "w", "id": "c"}, "form": [["note", "hi"]], "files": [["photo", "id"]]
+        });
+        assert!(
+            released("send_request") && valid("send_request", &serde_json::json!({"draft": draft}))
+        );
+        draft["files"] = serde_json::json!([["photo"]]);
+        assert!(!valid("send_request", &serde_json::json!({"draft": draft})));
+        assert!(released("pick_files") && valid("pick_files", &serde_json::json!({})));
+        assert!(!valid(
+            "pick_files",
+            &serde_json::json!({"path": "/etc/passwd"})
+        ));
+        assert!(!valid(
+            "keep_in_tray",
+            &serde_json::json!({"enabled": "yes"})
+        ));
+    }
+    #[test]
+    fn alerts_are_short_plain_text() {
+        let ask = |title: &str| {
+            valid(
+                "show_alert",
+                &serde_json::json!({"title": title, "detail": ""}),
+            )
+        };
+        assert!(released("show_alert") && ask("orders stopped"));
+        assert!(!ask("a\nb") && !ask(&"a".repeat(301)));
+        let check = |since: serde_json::Value| {
+            valid(
+                "container_problems",
+                &serde_json::json!({"engine": "remote", "since": since}),
+            )
+        };
+        let job = "6f9619ff-8b86-d011-b42d-00cf4fc964ff";
+        let long = "a".repeat(64);
+        for (command, args, fine) in [
+            (
+                "image_search",
+                json!({"query":{"kind":"search","text":"redis"}}),
+                true,
+            ),
+            (
+                "image_search",
+                json!({"query":{"kind":"tags","name":"../x"}}),
+                false,
+            ),
+            (
+                "registry_accounts",
+                json!({"engine":"native","action":{"kind":"list"}}),
+                true,
+            ),
+            (
+                "registry_accounts",
+                json!({"engine":"native","action":{"kind":"save","host":"ghcr.io","user":"a:b","password":"x"}}),
+                false,
+            ),
+            (
+                "push_image",
+                json!({"engine":"native","server":"s","id":long,"reference":"a/b:1","job":job,"output":"__CHANNEL__:3"}),
+                true,
+            ),
+            (
+                "push_image",
+                json!({"engine":"native","server":"s","id":long,"reference":"--all-tags","job":job,"output":"__CHANNEL__:3"}),
+                false,
+            ),
+            (
+                "container_files",
+                json!({"engine":"native","server":"s","id":long,"action":{"kind":"save","path":"/a/b","folder":false},"job":job}),
+                true,
+            ),
+            (
+                "container_files",
+                json!({"engine":"native","server":"s","id":long,"action":{"kind":"save","path":"/","folder":true},"job":job}),
+                false,
+            ),
+            (
+                "container_files",
+                json!({"engine":"native","server":"s","id":long,"action":{"kind":"add","path":"/a/../b","folder":true},"job":job}),
+                false,
+            ),
+            (
+                "container_files",
+                json!({"engine":"native","server":"s","id":long,"action":{"kind":"add","path":"/a","folder":true},"job":"x"}),
+                false,
+            ),
+            (
+                "build_image",
+                json!({"engine":"native","server":"s","request":{"folder":job,"file":"Dockerfile","tag":"a:1","target":"","args":[],"fresh":false},"job":job,"output":"__CHANNEL__:3"}),
+                true,
+            ),
+            (
+                "build_image",
+                json!({"engine":"native","server":"s","request":{"folder":job,"file":"Dockerfile","tag":"a:1","target":"--x","args":[],"fresh":false},"job":job,"output":"__CHANNEL__:3"}),
+                false,
+            ),
+            ("mock_server", json!({"action":{"kind":"stop"}}), true),
+            ("mock_server", json!({"action":{"kind":"start"}}), false),
+        ] {
+            assert!(released(command));
+            assert_eq!(valid(command, &args), fine, "{command} {args}");
+        }
+        assert!(!remote_ready("build_image") && remote_ready("container_files"));
+        for (version, fine) in [
+            (serde_json::json!(null), true),
+            ("0.2.0".into(), true),
+            ("../latest".into(), false),
+        ] {
+            assert_eq!(
+                valid("release_notes", &serde_json::json!({"version": version})),
+                fine
+            );
+        }
+        assert!(
+            released("release_notes")
+                && released("container_problems")
+                && check(0.into())
+                && !check((-1).into())
+        );
+    }
+    #[test]
+    fn the_engine_rests_only_after_a_real_pause() {
+        let ask = |minutes: serde_json::Value| {
+            valid("rest_engine", &serde_json::json!({ "minutes": minutes }))
+        };
+        assert!(released("rest_engine") && ask(5.into()) && ask(60.into()));
+        assert!(!ask(0.into()) && !ask(61.into()) && !ask("5".into()));
+    }
+    #[test]
+    fn copies_name_another_local_engine_and_a_job() {
+        let request = |engine: &str, name: &str, job: &str| {
+            valid(
+                "copy_container",
+                &serde_json::json!({"engine": engine, "items": [["a".repeat(64), name]], "server": "s", "generation": "g", "job": job}),
+            )
+        };
+        let job = "5b0d3c1e-6f0a-4a53-9a52-0c0a3f0f2b11";
+        assert!(request("local", "orders", job) && request("desktop", "orders", job));
+        assert!(!request("native", "orders", job) && !request("remote", "orders", job));
+        assert!(!request("local", "--privileged", job) && !request("local", "orders", "job"));
+        let several = |items: serde_json::Value| {
+            valid(
+                "copy_container",
+                &serde_json::json!({"engine": "local", "items": items, "server": "s", "generation": "g", "job": job}),
+            )
+        };
+        let (a, b) = ("a".repeat(64), "b".repeat(64));
+        assert!(several(serde_json::json!([[a, "web"], [b, "db"]])));
+        assert!(!several(serde_json::json!([])) && !several(serde_json::json!([["a", "web"]])));
+        assert!(!several(serde_json::json!([[a, "web"], [b, "web"]])));
+        assert!(!several(serde_json::json!([[a, "web"], [a, "db"]])));
     }
 
     // Tauri rejects a registered command that has no permission, even if it is released here.
@@ -782,6 +1101,12 @@ mod tests {
             assert!(valid("container_usage", &json!({"engine":engine})));
         }
         assert!(released("container_usage"));
+        assert!(include_str!("../permissions/desktop.toml").contains("\"disk_usage\""));
+        assert!(released("disk_usage") && valid("disk_usage", &json!({"engine":"remote"})));
+        assert!(!valid(
+            "disk_usage",
+            &json!({"engine":"local","prune":true})
+        ));
         assert!(!valid(
             "container_usage",
             &json!({"engine":"local","id":"a"})

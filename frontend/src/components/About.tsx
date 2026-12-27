@@ -4,6 +4,7 @@ import type { Updates } from "../state/useUpdates";
 import { aboutSystem, demo, desktop, openProject } from "../inventory";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { Icon } from "./Icon";
+import { showWhatsNew, WhatsNew } from "./WhatsNew";
 import { commandError } from "../ipc/errors";
 
 import { version } from "../../package.json";
@@ -62,7 +63,7 @@ export function About({ openRuntimes, updates }: { openRuntimes?: () => void; up
   }
   return <><dialog id="about-stacklab" className="sheet" aria-labelledby="about-title" onCancel={e=>{ if(progress) e.preventDefault(); }} onClose={() => { if (desktop) setInfo({}); }}>
       <div className="about-head">
-        <div><h1 id="about-title"><img src="/stacklab.svg" width="156" alt="StackLab"/></h1><small>Version {version}, by @Meng-Hor001</small></div>
+        <div><h1 id="about-title"><img src="/stacklab.svg" width="156" alt="StackLab"/></h1><small>Version {version}, by @Meng-Hor001{desktop && <> · <button className="link" onClick={() => showWhatsNew(true)}>What’s new</button></>}</small></div>
         <form method="dialog"><button disabled={!!progress} aria-label="Close About" className="icon-btn"><Icon name="close" size={16}/></button></form>
       </div>
       <div className="min-h-0 overflow-auto">{(desktop || demo) && <SystemGrid info={info}/>}</div>
@@ -72,7 +73,7 @@ export function About({ openRuntimes, updates }: { openRuntimes?: () => void; up
       </div>
       {message && <div className="update-panel">
         <strong role="status">{message}</strong>
-        {latest?.notes && !progress && <p>{latest.notes}</p>}
+        {latest && desktop && <button className="link" onClick={() => showWhatsNew()}>See what’s new in v{latest.version}</button>}
         {latest && !latest.installable && <p>Use Downloads to install the latest version manually.</p>}
         {progress && progress[1]!==0 && <progress aria-label="Update download" max={progress[1] ?? 1}
           value={progress[1] ? progress[0] : undefined}/>}
@@ -87,11 +88,17 @@ export function About({ openRuntimes, updates }: { openRuntimes?: () => void; up
         {!latest?.installable && !progress && !checkFailed && <button className="btn" onClick={() => visit(true)}>Downloads</button>}
         <button className="btn" onClick={() => visit(false)}>GitHub</button>
       </div>
-    </dialog><UpdateConfirm updates={updates}/></>;
+    </dialog><UpdateConfirm updates={updates}/>
+    <WhatsNew updates={updates} update={() => startUpdate(updates)}/></>;
 }
 
+/** Shows the progress of the update, or how to install it by hand. */
+export function startUpdate({ latest, install }: Updates) {
+  showAbout();
+  if (latest?.installable) void install();
+}
 export function showAbout() {
   const dialog = document.querySelector<HTMLDialogElement>("#about-stacklab");
-  dialog?.showModal();
+  if (!dialog?.open) dialog?.showModal();
   dialog?.dispatchEvent(new Event("stacklab-open"));
 }

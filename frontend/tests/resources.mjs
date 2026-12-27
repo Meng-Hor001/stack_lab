@@ -9,7 +9,7 @@ test("demo joins follow container changes and keep stopped attachments", async (
   const data = await demo.resourceInventory();
   const volumes = entries(data, "Volumes");
   assert.equal(volumes[1].services[0].state, "exited");
-  assert.match(volumes[2].services[0].info, /Read-only/);
+  assert.match(volumes.find(row => row.services[0]?.info.includes("Read-only")).services[0].info, /Read-only/);
   const id = await demo.create({name:"second",image:"postgres:16",host:null,target:null});
   const next = await demo.resourceInventory();
   assert.equal(entries(next, "Images")[1].services.length, 2);
@@ -65,7 +65,8 @@ test("resource search includes subnet, mount path, service and runtime", async (
 test("usage filters include stopped containers and separate incomplete scans", async () => {
   const data = await demo.resourceInventory();
   const groups = [{runtime: "Local", data}];
-  const [db, cache, bind] = resourceRows(groups, "Volumes");
+  const volumes = resourceRows(groups, "Volumes");
+  const [db, cache] = volumes, bind = volumes.at(-1);
   assert.equal(cache.usage, "linked");
   assert.ok(compareResources(db, cache, "bytes", -1) < 0);
   for (const direction of [-1, 1]) assert.ok(compareResources(bind, db, "bytes", direction) > 0);

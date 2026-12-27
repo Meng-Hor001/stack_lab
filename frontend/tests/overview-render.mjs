@@ -163,6 +163,21 @@ test("Overview renders demo, empty, refreshing, stale and cleared states", async
   for (const label of ["Select project same-project","Stop running containers in same-project","Delete stopped containers in same-project","Refresh same-project"]) {
     assert.equal(grouped.split('aria-label="'+label+'"').length - 1,2);
   }
+  const { closeProject } = await vite.ssrLoadModule("/src/state/preferences.ts");
+  const kept = new Map(), before = globalThis.window;
+  globalThis.window = Object.assign(new EventTarget(), { localStorage:{ getItem:k => kept.get(k) ?? null, setItem:(k,v) => { kept.set(k,v); } } });
+  try {
+    const table = () => renderToStaticMarkup(h(ContainerTable, { visible:["native","local"].map((engine, i) => ({ ...rows[0], name:"kept-" + i, id:String(i),
+      runtime:{engine,server:engine,label:engine}, compose_project:"shop" })), busy:false, select:() => {} }));
+    const project = JSON.stringify(["project","native","native","shop"]);
+    closeProject(project, true);
+    assert.doesNotMatch(table(), /kept-0/, "a closed project stays closed in a new window");
+    assert.match(table(), /kept-1/, "the same project on another engine stays open");
+    closeProject(project, false);
+    assert.match(table(), /kept-0/);
+    kept.set("stacklab.closedProjects", "{broken");
+    assert.match(table(), /kept-0/);
+  } finally { globalThis.window = before; }
   assert.match(grouped, /2 of 2 running/);
   assert.match(grouped, /<strong title="same-project"/);
   assert.match(grouped, /0 of 1 running/);

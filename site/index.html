@@ -3,51 +3,111 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>StackLab · Local containers and API testing</title>
-<meta name="description" content="Inspect local containers, test HTTP requests and follow service logs in a desktop workspace for Linux, Windows and macOS.">
+<title>StackLab: a Docker desktop app for Linux</title>
+<meta name="description" content="StackLab lists, starts and inspects what Docker and Podman are running, then sends a request to the port. A free desktop app for Linux.">
+<meta name="theme-color" content="#dbe5e2">
 <link rel="icon" href="images/mark.svg">
+<link rel="preload" href="fonts/barlow-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="images/app/list.webp" as="image">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="landing.css">
+<script>if(matchMedia("(prefers-reduced-motion: no-preference) and (min-height:600px)").matches)document.documentElement.classList.add("film-on")</script>
 </head>
-<body>
-<header><a href="./"><img src="images/stacklab.svg" width="136" alt="StackLab"></a>
-<nav><a href="https://github.com/Meng-Hor001/stack_lab#readme">Docs</a><a href="https://github.com/Meng-Hor001/stack_lab">GitHub ↗</a></nav></header>
-<main>
-<section class="intro">
-<div class="label">DESKTOP  /  LINUX · WINDOWS · macOS</div>
-<h1>From container to<br><em>API response.</em></h1>
-<p>Inspect a running service, send a request to its published port and read the logs alongside the response.</p>
-<div class="actions"><a class="download" href="https://github.com/Meng-Hor001/stack_lab/releases/latest">Download StackLab ↓</a><a href="https://github.com/Meng-Hor001/stack_lab#install-or-remove-stacklab">Install guide →</a></div>
+<body class="home">
+<a class="skip" href="#main">Skip to content</a>
+<header class="bar">
+<a class="brand" href="./" aria-label="StackLab home"></a>
+<nav aria-label="Main"><a href="#open">Features</a><a href="docs.html">Docs</a><a href="https://github.com/Meng-Hor001/stack_lab/blob/Main/CHANGELOG.md">Changelog</a><a href="docs.html#about">About</a></nav>
+<a class="go" href="#download">Download</a>
+<details class="menu"><summary aria-label="Menu"></summary><nav aria-label="Menu"><a href="#open">Features</a><a href="docs.html">Docs</a><a href="https://github.com/Meng-Hor001/stack_lab/blob/Main/CHANGELOG.md">Changelog</a><a href="docs.html#about">About</a></nav></details>
+</header>
+<main id="main" class="film">
+<div class="lens" aria-hidden="true"><div class="win"></div></div>
+
+<section class="shot day" id="top" style="--h:190">
+<div class="pin"><div class="say opening" data-out=".5,.72">
+<h1>All your Docker containers in one window</h1>
+<p>StackLab is a free desktop app for Linux. Start, stop and inspect containers, images, volumes and networks.</p>
+<div class="acts"><a class="go" href="#download">Download for Linux</a><a class="quiet" href="https://github.com/Meng-Hor001/stack_lab">View on GitHub</a></div>
+</div></div>
+<figure class="still"><img src="images/app/list.webp" width="2720" height="1700" loading="lazy" alt="The Containers page in StackLab, listing six sample containers with their status, CPU, memory and port."></figure>
 </section>
-<section aria-label="Product screenshots">
-<div class="switch" aria-label="Preview a workspace" role="group">
-<button aria-pressed="true" data-screen="api">API client</button>
-<button aria-pressed="false" data-screen="containers">Containers</button>
-<button aria-pressed="false" data-screen="volumes">Volumes</button>
+
+<section class="shot night" id="find" style="--h:210" aria-labelledby="find-title">
+<div class="pin"><div class="say" data-in=".22,.36" data-out=".74,.88">
+<h2 id="find-title">See what is running</h2>
+<p>StackLab finds Docker and Podman on your computer and lists their containers. Compose projects stay grouped.</p>
+<p>Each row shows the status, CPU, memory and port.</p>
+</div></div>
+</section>
+
+<section class="shot night" id="open" style="--h:300" aria-labelledby="open-title">
+<div class="pin"><div class="say" data-in=".16,.26" data-out=".82,.92">
+<h2 id="open-title">Open a container</h2>
+<p>Its port, CPU, memory and network are on the first tab. The next ones hold its logs, stats, terminal and files.</p>
+</div></div>
+<figure class="still"><img src="images/app/logs.webp" width="2720" height="1700" loading="lazy" alt="The Logs tab of a running container, showing its startup lines and recent requests."></figure>
+</section>
+
+<section class="shot night" id="why" style="--h:220" aria-labelledby="why-title">
+<div class="pin"><div class="say" data-in=".22,.36" data-out=".76,.9">
+<h2 id="why-title">Find out why one failed</h2>
+<p>Here, orders-worker stopped because its mounted folder is empty. StackLab says so, and tells you what to do next.</p>
+<p>It also spots too little memory, an image for another CPU and a command that does not exist.</p>
+</div></div>
+<figure class="still"><img src="images/app/failed.webp" width="2720" height="1700" loading="lazy" alt="A failed container with the message: A mounted folder is empty. The app expects files in its mounted folder. Add them, then start the container again."></figure>
+</section>
+
+<section class="shot night" id="paste" style="--h:380" aria-labelledby="paste-title">
+<div class="pin"><div class="say" data-in=".14,.24" data-out=".88,.96">
+<h2 id="paste-title">Paste a docker run command</h2>
+<p>StackLab shows what the command will create before anything runs. Change this one and see.</p>
 </div>
-<figure><a href="images/api.png" id="full"><img id="screen" src="images/api.png" alt="The Orders health check returns HTTP 200 beside recent service logs."></a>
-<figcaption><span id="caption" aria-live="polite">The Orders health check returns HTTP 200 beside recent service logs.</span><span>DEMO DATA</span></figcaption></figure>
+<form class="slip" data-in=".16,.26" data-out=".52,.62" onsubmit="return false">
+<div><label for="run">Command</label>
+<textarea id="run" rows="5" spellcheck="false" autocapitalize="off" autocomplete="off">docker run -d --name web -p 8080:80 nginx:alpine</textarea>
+<p>This page only reads the text. Nothing runs.</p></div>
+<div><h3>StackLab will create</h3>
+<dl id="read" aria-live="polite"><div><dt>Name</dt><dd>web</dd></div><div><dt>Image</dt><dd>nginx:alpine</dd></div><div><dt>Port</dt><dd>127.0.0.1:8080 to 80</dd></div></dl></div>
+</form></div>
+<figure class="still"><img src="images/app/created.webp" width="2720" height="1700" loading="lazy" alt="The new container, web, running from nginx:alpine and open at 127.0.0.1:8080."></figure>
 </section>
-<section class="features">
-<article><small>01 / RUNTIME</small><h2>Find the service</h2><p>Filter running containers, inspect port mappings and see which services belong to a Compose project.</p></article>
-<article><small>02 / REQUEST</small><h2>Repeat a check</h2><p>Save a request in a collection. Switch environments to reuse it with a different base URL.</p></article>
-<article><small>03 / STORAGE</small><h2>Restore a copy</h2><p>Back up an eligible local Docker volume while its workload is stopped. Restore into a fresh volume and keep the original intact.</p></article>
+
+<section class="shot night" id="request" style="--h:300" aria-labelledby="request-title">
+<div class="pin"><div class="say" data-in=".16,.26" data-out=".84,.94">
+<h2 id="request-title">Test its API</h2>
+<p>Send a request to the container's port. The response and the container's logs appear together.</p>
+<div class="acts"><button class="go" type="button" id="send">Send GET /health</button><span id="answer" role="status"></span></div>
+<p class="more">Sample data. HTTP, GraphQL, gRPC and WebSocket are supported.</p>
+</div></div>
+<figure class="still"><img src="images/app/sent.webp" width="2720" height="1700" loading="lazy" alt="The API client, showing 200 OK in 23 ms for GET /health with the container logs underneath."></figure>
+</section>
+
+<section class="shot night" id="tour" style="--h:240" aria-labelledby="tour-title">
+<div class="pin"><div class="say" data-in=".2,.32" data-out=".8,.92">
+<h2 id="tour-title">Images, volumes and networks too</h2>
+<div class="picks" role="group" aria-label="Show"><button type="button" aria-pressed="true" data-state="images" data-say="See each image's size and which containers use it. Download new ones here.">Images</button><button type="button" aria-pressed="false" data-state="volumes" data-say="Back a volume up to a file and restore it into a new one.">Volumes</button><button type="button" aria-pressed="false" data-state="networks" data-say="See which containers can talk to each other.">Networks</button></div>
+<p id="view-say" aria-live="polite">See each image's size and which containers use it. Download new ones here.</p>
+</div></div>
+<figure class="still"><img src="images/app/images.webp" width="2720" height="1700" loading="lazy" alt="The Images page, listing nine images with their tag, size and linked containers."></figure>
+</section>
+
+<section class="shot day last" id="download" aria-labelledby="download-title">
+<div class="hold"><div class="ship">
+<div class="last-head"><h2 id="download-title">Download for Linux</h2>
+<p>Free and open source. Version 0.2.0.</p></div>
+<div class="packs">
+<article><h3>Arch</h3><p>Package for pacman, x86_64</p><div class="cmd"><code id="get-arch">sudo pacman -U ./stacklab-0.2.0-1-x86_64.pkg.tar.zst</code><button class="copy" type="button" data-copy="get-arch" aria-label="Copy Arch install command"><img src="images/icons/copy.svg" width="16" height="16" alt=""></button></div><a class="go" href="https://github.com/Meng-Hor001/stack_lab/releases/download/v0.2.0/stacklab-0.2.0-1-x86_64.pkg.tar.zst">Download package</a></article>
+<article><h3>Ubuntu</h3><p>Package for apt, amd64</p><div class="cmd"><code id="get-ubuntu">sudo apt install ./StackLab_0.2.0_amd64.deb</code><button class="copy" type="button" data-copy="get-ubuntu" aria-label="Copy Ubuntu install command"><img src="images/icons/copy.svg" width="16" height="16" alt=""></button></div><a class="go" href="https://github.com/Meng-Hor001/stack_lab/releases/download/v0.2.0/StackLab_0.2.0_amd64.deb">Download .deb</a></article>
+<article><h3>AppImage</h3><p>One file for other distributions</p><p class="cmd plain">Make it executable, then open it</p><a class="go" href="https://github.com/Meng-Hor001/stack_lab/releases/download/v0.2.0/StackLab_0.2.0_amd64.AppImage">Download AppImage</a></article>
+</div>
+<p class="fine">Check a file against <a href="https://github.com/Meng-Hor001/stack_lab/releases/download/v0.2.0/SHA256SUMS">SHA256SUMS</a>, or <a href="docs.html#install">install with one command</a>. Windows and macOS builds are experimental and not signed. <a href="docs.html#windows-macos">Read this first</a>.</p>
+</div></div>
 </section>
 </main>
-<footer><span>StackLab</span><a href="https://github.com/Meng-Hor001/stack_lab/blob/Main/LICENSE">Apache 2.0</a><a href="https://github.com/Meng-Hor001/stack_lab/blob/Main/docs/roadmap.md">Roadmap</a><a href="https://github.com/Meng-Hor001/stack_lab/blob/Main/CONTRIBUTING.md">Contribute</a><a href="https://github.com/Meng-Hor001/stack_lab/issues/new/choose">Feedback</a><a href="https://github.com/Meng-Hor001/stack_lab/blob/Main/CODE_SIGNING.md">Code signing policy</a><a href="https://github.com/Meng-Hor001/stack_lab/blob/Main/PRIVACY.md">Privacy policy</a></footer>
-<script>
-const screenImage = document.querySelector("#screen");
-const captions = {
-  api: screenImage.alt,
-  containers: "The Orders Compose project groups the API, database and cache in the container inventory.",
-  volumes: "The volume inventory shows storage usage and which volumes are attached."
-};
-const buttons = document.querySelectorAll("button[data-screen]");
-for (const button of buttons) button.onclick = () => {
-  const key = button.dataset.screen;
-  for (const item of buttons) item.setAttribute("aria-pressed",String(item === button));
-  document.querySelector("#full").href = screenImage.src = "images/" + key + ".png";
-  document.querySelector("#caption").textContent = screenImage.alt = captions[key];
-};
-</script>
+<footer class="foot wrap"><span>StackLab 0.2.0</span><nav aria-label="Footer"><a href="docs.html">Docs</a><a href="https://github.com/Meng-Hor001/stack_lab/blob/Main/CHANGELOG.md">Changelog</a><a href="https://github.com/Meng-Hor001/stack_lab/blob/Main/docs/roadmap.md">Roadmap</a><a href="https://github.com/Meng-Hor001/stack_lab/blob/Main/CONTRIBUTING.md">Contribute</a><a href="https://github.com/Meng-Hor001/stack_lab/issues/new/choose">Feedback</a><a href="https://github.com/Meng-Hor001/stack_lab/blob/Main/CODE_SIGNING.md">Code signing policy</a><a href="https://github.com/Meng-Hor001/stack_lab/blob/Main/PRIVACY.md">Privacy policy</a><a href="https://github.com/Meng-Hor001/stack_lab/blob/Main/LICENSE">Apache 2.0</a><a href="https://github.com/Meng-Hor001/stack_lab">GitHub</a></nav></footer>
+<p class="sr" id="copy-status" role="status"></p>
+<script src="site.js"></script>
+<script src="landing.js"></script>
 </body>
 </html>

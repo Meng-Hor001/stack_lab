@@ -14,6 +14,33 @@ export const example = [
   "10:43:20.140   INFO   GET /health HTTP/1.1 200 OK",
 ];
 
+const samples: Record<string, string[]> = {
+  "8f2c9a14d7b1": example,
+  "b6d9420a7c13": [
+    "10:41:02.120   LOG   database system is ready to accept connections",
+    "10:42:31.081   LOG   duration: 4.118 ms  statement: SELECT * FROM orders WHERE id = 1",
+    "10:43:02.511   LOG   duration: 1.902 ms  statement: SELECT * FROM orders WHERE id = 99",
+    "10:43:11.093   ERROR   canceling statement due to statement timeout",
+  ],
+  "3c78ad260b59": [
+    "10:41:01.004   Ready to accept connections tcp",
+    "10:42:58.700   1 changes in 900 seconds. Saving...",
+    "10:42:58.744   Background saving terminated with success",
+  ],
+  "197fa058ab24": [
+    "10:41:58.214   ERROR   open /app/config/worker.yaml: no such file or directory",
+    "10:41:58.219   ERROR   exited with code 1",
+  ],
+  "1916af5be07c": [
+    "10:42:02.440   POST /jobs status=502 upstream worker:9000 refused",
+    "10:42:17.439   GET /health status=200 5 ms",
+    "10:42:31.079   GET /orders/1 status=200 9 ms",
+    "10:43:02.509   GET /orders/99 status=404 12 ms x-request-id=7f3a1c02-5b1e",
+    "10:43:20.136   GET /health status=200 4 ms",
+  ],
+};
+export const demoLogs = (id: string) => [...samples[id.slice(0, 12)] ?? []];
+
 export function fixtureService(row?: Container) {
   return row?.id.startsWith("8f2c9a14d7b1");
 }

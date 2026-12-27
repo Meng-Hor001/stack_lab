@@ -1,7 +1,8 @@
 import { createContext, useContext, useState } from "react";
-import { showAbout, version } from "./About";
+import { showAbout, startUpdate, version } from "./About";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { Icon } from "./Icon";
+import { showWhatsNew } from "./WhatsNew";
 import type { HostMetrics } from "../domain/overview";
 import type { Page } from "../domain/resources";
 import type { EngineControl } from "../state/useEngineControl";
@@ -22,13 +23,16 @@ type Navigation = {
   metrics?: HostMetrics;
   engine?: EngineControl;
   updates?: Updates;
+  openPalette?: () => void;
 };
 export const NavigationContext = createContext<Navigation | null>(null);
 
 const glyph = {
-  "Backup Center":"folder", Overview:"overview", Monitoring:"activity", Containers:"cube", Images:"stacks", Volumes:"volume", Networks:"network",
+  "Backup Center":"folder", Logs:"logs", "Disk cleanup":"trash", Overview:"overview", Monitoring:"activity", Containers:"cube", Images:"stacks", Volumes:"volume", Networks:"network",
   "API client":"api", "Engine Center":"server", Settings:"settings",
 } as const;
+
+const paletteKey = typeof navigator !== "undefined" && /Mac/.test(navigator.platform) ? "⌘ K" : "Ctrl K";
 
 function Meter({ value, max, name }: { value: number; max: number; name: string }) {
   return <div className="host-meter" role="meter" aria-label={name} aria-valuemin={0}
@@ -96,8 +100,9 @@ export function UpdateCard({ updates }: { updates: Updates }) {
     <section className="update-card" aria-label="StackLab update">
       <strong role="status">{progress ? "Updating to v" + latest.version : "New version available"}</strong>
       <span>{!progress ? "v" + version + " → v" + latest.version : total === 0 ? "Ready to install" : total ? Math.round(100 * progress[0] / total) + "% downloaded" : "Downloading…"}</span>
+      {!progress && <button className="link" onClick={() => showWhatsNew()}>See what’s new</button>}
       {progress ? total !== 0 && <progress aria-label="Update download" max={total ?? 1} value={total ? progress[0] : undefined}/> :
-        <div><button className="btn small primary" disabled={busy} onClick={() => { showAbout(); if (latest.installable) void updates.install(); }}>{latest.installable ? "Update now" : "View update"}</button>
+        <div><button className="btn small primary" disabled={busy} onClick={() => startUpdate(updates)}>{latest.installable ? "Update now" : "View update"}</button>
           <button className="btn small" onClick={updates.postpone}>Later</button></div>}
     </section>
   </>;
@@ -118,12 +123,13 @@ export function Sidebar({ page, navigate }: { page: Page; navigate: (page: Page)
   const toggle = info?.collapsed ? "Expand sidebar" : "Collapse sidebar";
   return <div className="nav-frame">
     <nav className="stack-nav" data-collapsed={!!info?.collapsed} aria-label="Main navigation">
-      {item("Overview")}
-      {item("Monitoring")}
+      {info?.openPalette && <button className="side-link side-search" aria-label="Search or run" title={"Search or run (" + paletteKey + ")"} onClick={info.openPalette}>
+        <Icon name="search" size={16}/><span className="side-label">Search or run</span><kbd>{paletteKey}</kbd></button>}
+      <div className="side-top">{item("Overview")}{item("Monitoring")}{item("Logs")}</div>
       <div className="side-group"><h2>Docker</h2>
         {(["Containers","Images","Volumes","Networks"] as const).map(item)}
       </div>
-      <div className="side-group"><h2>Tools</h2>{desktop && item("Backup Center")}{item("API client")}</div>
+      <div className="side-group"><h2>Tools</h2>{item("API client")}{desktop && item("Backup Center")}{item("Disk cleanup")}</div>
       <div className="side-spacer"/>
       {info?.updates && <UpdateCard updates={info.updates}/>}
       {info && <RuntimeSummary info={info}/>}

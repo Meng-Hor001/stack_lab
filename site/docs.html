@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Docs · StackLab</title>
+<meta name="description" content="Install StackLab, connect Docker or Podman, manage containers, test APIs, follow logs, back up volumes and look up shortcuts.">
+<meta name="theme-color" content="#0e151e">
+<link rel="icon" href="images/mark.svg">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="docs.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top docs-top">
+<a href="./"><img src="images/stacklab.svg" width="117" alt="StackLab"></a>
+<nav aria-label="Main"><a href="./#features">Features</a><a href="docs.html" aria-current="page">Docs</a><a href="https://github.com/Meng-Hor001/stack_lab/blob/Main/CHANGELOG.md">Changelog</a><a href="#about">About</a></nav>
+<a class="button night" href="./#download">Download</a>
+</header>
+<div class="docs">
+<nav class="docs-nav" aria-label="Documentation">
+<p>Get started</p><a href="#install">Install</a><a href="#engine">Check the engine</a><a href="#containers-first">Open Containers</a><a href="#first-request">Send a request</a>
+<p>Docker</p><a href="#containers">Containers</a><a href="#terminal">Terminal and files</a><a href="#images">Images, networks and volumes</a><a href="#compose">Compose projects</a><a href="#cleanup">Disk cleanup</a>
+<p>Test and observe</p><a href="#api">API client</a><a href="#checks">Checks and collection runs</a><a href="#logs">Follow a request in the logs</a><a href="#monitoring">Monitoring</a><a href="#workflows">Workflows from the command line</a>
+<p>Engines</p><a href="#runtimes">Runtimes and sockets</a><a href="#context">Use it from the terminal</a><a href="#remote">Remote Docker over SSH</a><a href="#windows-macos">Windows and macOS</a>
+<p>Protect your work</p><a href="#backup">Back up and restore</a><a href="#workspaces">Workspaces</a><a href="#https">Local HTTPS</a>
+<p>Reference</p><a href="#palette">Search or run</a><a href="#shortcuts">Shortcuts</a><a href="#update">Update</a><a href="#remove">Remove StackLab</a><a href="#about">About StackLab</a>
+</nav>
+<main id="main">
+<details class="docs-menu"><summary>On this page</summary><nav aria-label="Documentation"><a href="#install">Install</a><a href="#engine">Check the engine</a><a href="#containers-first">Open Containers</a><a href="#first-request">Send a request</a><a href="#containers">Containers</a><a href="#terminal">Terminal and files</a><a href="#images">Images, networks and volumes</a><a href="#compose">Compose projects</a><a href="#cleanup">Disk cleanup</a><a href="#api">API client</a><a href="#checks">Checks and collection runs</a><a href="#logs">Follow a request in the logs</a><a href="#monitoring">Monitoring</a><a href="#workflows">Workflows from the command line</a><a href="#runtimes">Runtimes and sockets</a><a href="#context">Use it from the terminal</a><a href="#remote">Remote Docker over SSH</a><a href="#windows-macos">Windows and macOS</a><a href="#backup">Back up and restore</a><a href="#workspaces">Workspaces</a><a href="#https">Local HTTPS</a><a href="#palette">Search or run</a><a href="#shortcuts">Shortcuts</a><a href="#update">Update</a><a href="#remove">Remove StackLab</a><a href="#about">About StackLab</a></nav></details>
+<div class="docs-intro"><h1>Get started</h1><p>From download to your first request in four steps. Guides for everything else follow.</p></div>
+<section class="doc" id="install" aria-labelledby="install-title">
+<div class="doc-text"><h2 id="install-title"><span>1</span>Install</h2>
+<p>Run one command. It downloads the latest release, checks it against the published SHA-256 and stops if they differ. A match proves the file is complete, not who published it.</p>
+<p>Ubuntu 22.04 and Debian 12 or newer get the <code>.deb</code>, Arch Linux gets the pacman package, and other distributions get the AppImage in <code>~/.local/bin</code>. The first two ask for your password.</p><h3>From a file</h3><p>Download a package and <a href="https://github.com/Meng-Hor001/stack_lab/releases/download/v0.2.0/SHA256SUMS">SHA256SUMS</a> from <a href="https://github.com/Meng-Hor001/stack_lab/releases/latest">Releases</a>, compare the checksum, then install it. An AppImage needs execute permission and may need FUSE 2.</p><h3>Docker CLI</h3><p>Install the Docker CLI as well. StackLab uses it to start and stop containers and to read logs.</p></div>
+<div class="doc-side"><div class="card"><header>Linux and macOS<button class="copy" type="button" data-copy="code-1" aria-label="Copy Linux and macOS commands"><img src="images/icons/copy.svg" width="16" height="16" alt=""></button></header><pre id="code-1">curl -fsSL https://github.com/Meng-Hor001/stack_lab/releases/latest/download/install.sh | sh</pre></div><div class="card"><header>Arch Linux, from a file<button class="copy" type="button" data-copy="code-2" aria-label="Copy Arch Linux, from a file commands"><img src="images/icons/copy.svg" width="16" height="16" alt=""></button></header><pre id="code-2">sha256sum stacklab-0.2.0-1-x86_64.pkg.tar.zst
+sudo pacman -U ./stacklab-0.2.0-1-x86_64.pkg.tar.zst</pre></div><div class="card"><header>Ubuntu, from a file<button class="copy" type="button" data-copy="code-3" aria-label="Copy Ubuntu, from a file commands"><img src="images/icons/copy.svg" width="16" height="16" alt=""></button></header><pre id="code-3">sha256sum StackLab_0.2.0_amd64.deb
+sudo apt install ./StackLab_0.2.0_amd64.deb</pre></div></div>
+</section>
+<section class="doc" id="engine" aria-labelledby="engine-title">
+<div class="doc-text"><h2 id="engine-title"><span>2</span>Check the engine</h2>
+<p>Open <b>Engine Center</b> and pick a runtime. It shows the socket, the API response and any missing setup. Fix what it reports, then choose <b>Check again</b>.</p>
+<p>On Arch Linux, <b>Install missing tools</b> lists the packages and asks for approval first. On other distributions you install them yourself.</p></div>
+<div class="doc-side"><div class="card"><header>Engine Center</header><dl><div><dt><img src="images/icons/stacks.svg" width="18" height="18" alt="">StackLab Engine</dt><dd>Connected</dd></div><div><dt><img src="images/icons/check.svg" width="18" height="14" alt="">Setup checks</dt><dd>Passed</dd></div><div><dt><img src="images/icons/terminal.svg" width="18" height="16.2" alt="">Socket</dt><dd>Reachable</dd></div></dl></div></div>
+</section>
+<section class="doc" id="containers-first" aria-labelledby="containers-first-title">
+<div class="doc-text"><h2 id="containers-first-title"><span>3</span>Open Containers</h2>
+<p>Every reachable runtime feeds one list. Select a row to see its ports, mounts and networks.</p>
+<p>No Docker yet? Choose <b>Explore demo</b> at first launch or in <b>Settings</b>. Demo changes stay in memory and never touch your containers.</p></div>
+<div class="doc-side"><div class="card"><header>Containers</header><dl><div><dt><img src="images/icons/cube.svg" width="18" height="18" alt="">stacklab-qa-api</dt><dd>18080 → 8000</dd></div><div><dt><img src="images/icons/cube.svg" width="18" height="18" alt="">orders-db</dt><dd>postgres:16</dd></div><div><dt><img src="images/icons/cube.svg" width="18" height="18" alt="">gateway</dt><dd>18081 → 80</dd></div></dl></div></div>
+</section>
+<section class="doc" id="first-request" aria-labelledby="first-request-title">
+<div class="doc-text"><h2 id="first-request-title"><span>4</span>Send a request</h2>
+<p>Open a running container and choose its published port, or open <b>API client</b> and enter the address. Review the path, then press <b>Send</b>.</p>
+<p>The response and the service’s latest log lines appear together.</p></div>
+<div class="doc-side"><div class="card"><header>API client</header><div class="line"><i>GET</i>http://127.0.0.1:18080/health</div><div class="reply-head">200 OK<span>8 ms</span></div><pre>{ "status": "ok" }</pre></div></div>
+</section>
+<section class="doc" id="containers" aria-labelledby="containers-title">
+<div class="doc-text"><h2 id="containers-title">Containers</h2>
+<p>Compose projects are grouped in the list. Filter by <b>All</b>, <b>Running</b> or <b>Stopped</b>, search by name, image or port, and click a column heading to sort.</p><h3>Create</h3><p><b>Create container</b> takes ports, environment variables, named volumes, CPU and memory limits and a restart policy. Published ports open on 127.0.0.1 only. You can also paste a <code>docker run</code> command. Avoid secrets in arguments and environment variables.</p><h3>When one stops with an error</h3><p>The list shows a short reason, such as an empty mounted folder, too little memory, an image for another CPU or a command that does not exist. Container details explains it.</p><h3>Change or remove</h3><ul><li><b>Resource limits and restart</b> updates a container in place. Blank fields keep the current limits.</li><li><b>Duplicate container</b> makes a stopped copy from the same image. It leaves out files changed inside the container, environment overrides and bind mounts.</li><li>Deleting asks first, never uses force and keeps named volumes.</li></ul></div>
+<div class="doc-side"><div class="card"><header>Containers</header><img src="images/containers.webp" width="2160" height="1350" loading="lazy" alt="The Containers page with the orders project grouped and one failed container explained."></div></div>
+</section>
+<section class="doc" id="terminal" aria-labelledby="terminal-title">
+<div class="doc-text"><h2 id="terminal-title">Terminal and files</h2>
+<p>Select a running container and open <b>Terminal</b> for a shell inside it. With nothing selected, it opens your own shell in your home directory.</p>
+<p>Up to six tabs share a container. Hide the terminal and its shells keep running. Leaving Containers closes them. <b>Files</b> lists folders and previews up to 64 KiB of text.</p></div>
+<div class="doc-side"><div class="card"><header>Terminal tabs</header><dl><div><dt><img src="images/icons/terminal.svg" width="18" height="16.2" alt="">/bin/sh</dt><dd>Default</dd></div><div><dt><img src="images/icons/terminal.svg" width="18" height="16.2" alt="">/bin/bash</dt><dd>If installed</dd></div></dl></div></div>
+</section>
+<section class="doc" id="images" aria-labelledby="images-title">
+<div class="doc-text"><h2 id="images-title">Images, networks and volumes</h2>
+<ul><li><b>Images</b> pulls, tags and runs images, compares a tag with its registry and scans packages with Trivy.</li><li><b>Networks</b> creates bridge networks and attaches or detaches running containers. Detaching can interrupt traffic. System networks are protected.</li><li><b>Volumes</b> creates, backs up and restores local volumes. Deleting one destroys its data.</li></ul><p>StackLab blocks deletion while any container, running or stopped, still uses the item, or when it could not check every container.</p></div>
+<div class="doc-side"><div class="card"><header>Volumes</header><img src="images/volumes.webp" width="2160" height="1350" loading="lazy" alt="The Volumes page showing sizes and which volumes are attached."></div></div>
+</section>
+<section class="doc" id="compose" aria-labelledby="compose-title">
+<div class="doc-text"><h2 id="compose-title">Compose projects</h2>
+<p>Open <b>Containers → Compose</b> and choose a trusted YAML file. StackLab resolves it with the <code>.env</code> file beside it and shows services, ports and volumes before anything runs.</p><ul><li><b>Start</b> uses local images. Pull missing ones first.</li><li><b>Stop</b> leaves containers in place.</li><li><b>Down</b> removes the project’s containers and network, and keeps its volumes.</li><li><b>Edit YAML</b> checks the file before saving and does not change running containers.</li></ul><p>Files can have up to 24 services and must publish ports on 127.0.0.1. Host networking and privileged services are blocked. See <a href="https://github.com/Meng-Hor001/stack_lab/blob/Main/docs/local-tools.md#compose">every limit</a>.</p></div>
+<div class="doc-side"><div class="card"><header>orders</header><dl><div><dt><img src="images/icons/cube.svg" width="18" height="18" alt="">orders-db</dt><dd>Running</dd></div><div><dt><img src="images/icons/cube.svg" width="18" height="18" alt="">redis-cache</dt><dd>Running</dd></div><div><dt><img src="images/icons/cube.svg" width="18" height="18" alt="">gateway</dt><dd>Running</dd></div><div><dt><img src="images/icons/cube-muted.svg" width="16.3" height="18" alt="">orders-worker</dt><dd>Stopped</dd></div></dl></div></div>
+</section>
+<section class="doc" id="cleanup" aria-labelledby="cleanup-title">
+<div class="doc-text"><h2 id="cleanup-title">Disk cleanup</h2>
+<p><b>Tools → Disk cleanup</b> measures images, stopped containers and volumes on the connected engine, then lists what nothing uses. Tick what you no longer need and review it before deleting.</p>
+<p>Running containers keep working, and volumes are never selected for you. Build cache is shown but not deleted here.</p></div>
+<div class="doc-side"><div class="card"><header>What can be deleted</header><dl><div><dt><img src="images/icons/stacks.svg" width="18" height="18" alt="">Unused images</dt><dd>Yes</dd></div><div><dt><img src="images/icons/cube.svg" width="18" height="18" alt="">Stopped containers</dt><dd>Yes</dd></div><div><dt><img src="images/icons/server-mint.svg" width="18" height="18" alt="">Detached volumes</dt><dd>One by one</dd></div><div><dt><img src="images/icons/logs.svg" width="18" height="18" alt="">Build cache</dt><dd>Shown only</dd></div></dl></div></div>
+</section>
+<section class="doc" id="api" aria-labelledby="api-title">
+<div class="doc-text"><h2 id="api-title">API client</h2>
+<p>Save requests in collections and folders, and reuse them with variables such as <code>{{baseUrl}}</code>. Put a path value in braces, like <code>/orders/{order_id}</code>, to fill it in under <b>Params</b>.</p><h3>Formats</h3><p>HTTP, GraphQL, unary gRPC, WebSocket and server-sent events. Import Postman v2.1, Bruno and OpenAPI JSON, or use <b>Paste cURL</b>. Scripts and sign-in details are not imported.</p><h3>Sign-in details</h3><p>Auth stays in memory unless you choose <b>Save credential</b>, which uses your system keychain. Exports leave it out. Ordinary variables, headers and bodies are saved as plain text.</p><h3>What it will not do</h3><p>Requests are never retried or redirected. Cancelling stops the wait but cannot undo a write on the server.</p></div>
+<div class="doc-side"><div class="card"><header>API client</header><img src="images/api.webp" width="2160" height="1350" loading="lazy" alt="A health check returning 200 OK beside the matching container log lines."></div></div>
+</section>
+<section class="doc" id="checks" aria-labelledby="checks-title">
+<div class="doc-text"><h2 id="checks-title">Checks and collection runs</h2>
+<ol><li>After sending, open <b>Response → Checks</b> and set a status, a time limit, a header or a JSON value.</li><li>Save the request to keep its checks.</li><li>Choose <b>Run</b> on a collection, pick up to 50 requests and set their order.</li></ol><p>To pass a value along, enter <code>@/id</code> for a path value. It reads <code>id</code> from the previous response. A failed check stops the run.</p></div>
+<div class="doc-side"><div class="card"><header>Example check</header><dl><div><dt><img src="images/icons/check.svg" width="18" height="14" alt="">Status</dt><dd>200</dd></div><div><dt><img src="images/icons/check.svg" width="18" height="14" alt="">Maximum time</dt><dd>500 ms</dd></div><div><dt><img src="images/icons/check.svg" width="18" height="14" alt="">/orders/0/status</dt><dd>"ready"</dd></div></dl></div></div>
+</section>
+<section class="doc" id="logs" aria-labelledby="logs-title">
+<div class="doc-text"><h2 id="logs-title">Follow a request in the logs</h2>
+<p>Turn on <b>Send a new X-Request-ID with each request</b> under <b>Headers</b>. If the service logs that ID, matching lines appear first. Otherwise StackLab shows lines from about the same moment, which can include other traffic.</p>
+<p><b>Export</b> hides common secrets but can miss some. <b>Copy</b> hides nothing.</p><h3>Logs page</h3><p>Read several containers together in time order. It refreshes the 200 newest lines of each, for up to 12 containers. Select a line to follow its request or open it in the API client.</p></div>
+<div class="doc-side"><div class="card"><header>A log line StackLab can match<button class="copy" type="button" data-copy="code-4" aria-label="Copy A log line StackLab can match commands"><img src="images/icons/copy.svg" width="16" height="16" alt=""></button></header><pre id="code-4">INFO GET /orders/1 200 X-Request-ID=6f1c2a34-9d0b-4c57-8a21-5e3b7f90c1d2</pre></div></div>
+</section>
+<section class="doc" id="monitoring" aria-labelledby="monitoring-title">
+<div class="doc-text"><h2 id="monitoring-title">Monitoring</h2>
+<p>Compare CPU, memory, network and disk use across running containers. The history starts again when a container restarts. See the <a href="https://github.com/Meng-Hor001/stack_lab/blob/Main/docs/releases/v1.14.0.md">monitoring guide</a> for alerts and limits.</p></div>
+<div class="doc-side"><div class="card"><header>Host health</header><dl><div><dt>CPU</dt><dd>12%</dd></div><div><dt>Memory</dt><dd>5.7 of 14.9 GiB</dd></div><div><dt>Disk</dt><dd>57.7 of 238.4 GiB</dd></div></dl></div></div>
+</section>
+<section class="doc" id="workflows" aria-labelledby="workflows-title">
+<div class="doc-text"><h2 id="workflows-title">Workflows from the command line</h2>
+<p>On a running container, choose <b>More actions → Run workflow</b> to call one to six GET paths in order. <b>Save CLI workflow</b> writes it to a file you can run in a script. The command does not ask for confirmation, so read the file first.</p>
+<p>It prints a JSON report. Exit code 0 means passed, 1 means a check failed and 2 means it could not run.</p></div>
+<div class="doc-side"><div class="card"><header>Run a saved workflow<button class="copy" type="button" data-copy="code-5" aria-label="Copy Run a saved workflow commands"><img src="images/icons/copy.svg" width="16" height="16" alt=""></button></header><pre id="code-5">stacklab --check-workflow orders.json
+stacklab --run-workflow orders.json</pre></div></div>
+</section>
+<section class="doc" id="runtimes" aria-labelledby="runtimes-title">
+<div class="doc-text"><h2 id="runtimes-title">Runtimes and sockets</h2>
+<p>On Linux, StackLab Engine is the default and other running local runtimes appear in the same list. Each keeps its own images, containers and volumes.</p><h3>StackLab Engine</h3><p>Runs rootless Podman behind the Docker API as a service of your user. It is experimental. Its data lives in <code>~/.local/share/stacklab-runtime/</code>. <b>Stop API</b> closes the socket, but containers can keep running.</p><h3>Private Docker</h3><p>A separate rootless Docker service for work that needs Docker itself. It is also experimental. Stopping it interrupts its containers and keeps the data.</p><h3>Limits</h3><p><b>Settings → Engine</b> sets memory and CPU. On Linux this covers every rootless Podman container of your user, not only those StackLab started.</p></div>
+<div class="doc-side"><div class="card"><header>Sockets</header><dl><div><dt>StackLab Engine</dt><dd style="overflow-wrap:anywhere">$XDG_RUNTIME_DIR/stacklab-runtime/docker.sock</dd></div><div><dt>Local Docker</dt><dd style="overflow-wrap:anywhere">/var/run/docker.sock</dd></div><div><dt>Rootless Docker</dt><dd style="overflow-wrap:anywhere">$XDG_RUNTIME_DIR/docker.sock</dd></div><div><dt>Private Docker</dt><dd style="overflow-wrap:anywhere">$XDG_RUNTIME_DIR/stacklab-engine/docker.sock</dd></div><div><dt>Rootless Podman</dt><dd style="overflow-wrap:anywhere">$XDG_RUNTIME_DIR/podman/podman.sock</dd></div></dl></div><div class="card"><header>Read the engine’s log<button class="copy" type="button" data-copy="code-6" aria-label="Copy Read the engine’s log commands"><img src="images/icons/copy.svg" width="16" height="16" alt=""></button></header><pre id="code-6">journalctl --user -u stacklab-runtime.service</pre></div></div>
+</section>
+<section class="doc" id="context" aria-labelledby="context-title">
+<div class="doc-text"><h2 id="context-title">Use it from the terminal</h2>
+<p>Create a Docker context once, and the <code>docker</code> command can talk to StackLab Engine. Making it the default is optional. Without that, add <code>--context stacklab</code> to a command.</p>
+<p>To go back, run <code>docker context use default</code>.</p></div>
+<div class="doc-side"><div class="card"><header>Create the context<button class="copy" type="button" data-copy="code-7" aria-label="Copy Create the context commands"><img src="images/icons/copy.svg" width="16" height="16" alt=""></button></header><pre id="code-7">docker context create stacklab \
+  --docker "host=unix://$XDG_RUNTIME_DIR/stacklab-runtime/docker.sock"</pre></div><div class="card"><header>Try it<button class="copy" type="button" data-copy="code-8" aria-label="Copy Try it commands"><img src="images/icons/copy.svg" width="16" height="16" alt=""></button></header><pre id="code-8">docker --context stacklab ps</pre></div><div class="card"><header>Make it your default<button class="copy" type="button" data-copy="code-9" aria-label="Copy Make it your default commands"><img src="images/icons/copy.svg" width="16" height="16" alt=""></button></header><pre id="code-9">docker context use stacklab</pre></div></div>
+</section>
+<section class="doc" id="remote" aria-labelledby="remote-title">
+<div class="doc-text"><h2 id="remote-title">Remote Docker over SSH</h2>
+<p>Manage Docker on another computer from Linux or macOS. The remote host needs only Docker and SSH.</p><ol><li>Connect once with <code>ssh</code>, compare the host key fingerprint and accept it.</li><li>Load a key with a passphrase into ssh-agent.</li><li>In <b>Engine Center → Remote Docker</b>, enter the host and socket path.</li></ol><p>Access to the socket gives full control of that host. The API client, Compose projects and local HTTPS do not work with remote containers. Remote Podman is not supported.</p></div>
+<div class="doc-side"><div class="card"><header>Default remote sockets</header><dl><div><dt><img src="images/icons/server-mint.svg" width="18" height="18" alt="">Docker</dt><dd>/var/run/docker.sock</dd></div><div><dt><img src="images/icons/server-mint.svg" width="18" height="18" alt="">Rootless</dt><dd>/run/user/UID/docker.sock</dd></div></dl></div></div>
+</section>
+<section class="doc" id="windows-macos" aria-labelledby="windows-macos-title">
+<div class="doc-text"><h2 id="windows-macos-title">Windows and macOS</h2>
+<p>These builds are experimental. The Windows setup is unsigned, and the Mac app is not notarized, so your system may warn you or block it.</p>
+<p>Choose <b>Set up StackLab</b> to run its engine in a private Linux environment, or use Docker Desktop with Linux containers.</p><ul><li><b>Windows 10 or 11 x64</b> uses WSL 2 and downloads about 150 MB. Engine limits change <code>.wslconfig</code> and restart every WSL environment.</li><li><b>macOS 13 or later</b> uses a small virtual machine and downloads about 1 GB.</li></ul></div>
+<div class="doc-side"><div class="card"><header>Windows<button class="copy" type="button" data-copy="code-10" aria-label="Copy Windows commands"><img src="images/icons/copy.svg" width="16" height="16" alt=""></button></header><pre id="code-10">powershell -ExecutionPolicy Bypass -c "irm https://github.com/Meng-Hor001/stack_lab/releases/latest/download/install.ps1 | iex"</pre></div></div>
+</section>
+<section class="doc" id="backup" aria-labelledby="backup-title">
+<div class="doc-text"><h2 id="backup-title">Back up and restore</h2>
+<h3>A container</h3><p>Stop it, then choose <b>More actions → Back up container</b>. The file holds its image and changed files, but not mounted data. It restores as a stopped container without networking.</p><h3>A volume</h3><p>Stop everything that uses it, then choose <b>Back up</b> in <b>Volumes</b>. You need the <code>alpine:3.21</code> image locally. Restore into a new volume, check the data, and keep the original until you are sure.</p><p><b>Container and volume backups are not encrypted</b> and can contain secrets. Store them privately.</p></div>
+<div class="doc-side"><div class="card"><header>Backup files</header><dl><div><dt><img src="images/icons/cube.svg" width="18" height="18" alt="">Container</dt><dd>.slbackup</dd></div><div><dt><img src="images/icons/server-mint.svg" width="18" height="18" alt="">Volume</dt><dd>.slvolume</dd></div></dl></div><div class="card"><header>Get the image volume backups need<button class="copy" type="button" data-copy="code-11" aria-label="Copy Get the image volume backups need commands"><img src="images/icons/copy.svg" width="16" height="16" alt=""></button></header><pre id="code-11">docker pull alpine:3.21</pre></div></div>
+</section>
+<section class="doc" id="workspaces" aria-labelledby="workspaces-title">
+<div class="doc-text"><h2 id="workspaces-title">Workspaces</h2>
+<p>A workspace keeps its own API library, environments and container references. Switch between them in the header. The connected engine stays the same.</p>
+<p><b>Back up</b> saves a verified copy on this computer. Deleting a workspace leaves your containers alone.</p></div>
+<div class="doc-side"><div class="card"><header>A workspace keeps</header><dl><div><dt><img src="images/icons/api.svg" width="18" height="18" alt="">Requests</dt><dd>On this computer</dd></div><div><dt><img src="images/icons/cube.svg" width="18" height="18" alt="">Container references</dt><dd>On this computer</dd></div><div><dt><img src="images/icons/check.svg" width="18" height="14" alt="">Credentials</dt><dd>System keychain</dd></div></dl></div></div>
+</section>
+<section class="doc" id="https" aria-labelledby="https-title">
+<div class="doc-text"><h2 id="https-title">Local HTTPS</h2>
+<p>Give a service an address such as <code>orders.stacklab.localhost</code> in <b>Settings → Local HTTPS</b>. It is experimental and needs Caddy 2. StackLab never adds a certificate to your system, so tell each client to trust the exported one.</p></div>
+<div class="doc-side"><div class="card"><header>Call it with the exported certificate<button class="copy" type="button" data-copy="code-12" aria-label="Copy Call it with the exported certificate commands"><img src="images/icons/copy.svg" width="16" height="16" alt=""></button></header><pre id="code-12">curl --cacert root.crt https://orders.stacklab.localhost:8443/health</pre></div></div>
+</section>
+<section class="doc" id="palette" aria-labelledby="palette-title">
+<div class="doc-text"><h2 id="palette-title">Search or run</h2>
+<p>Press Ctrl K anywhere to search containers, images, saved requests and settings, or to run a command. Stopping a container always asks first.</p>
+</div>
+<div class="doc-side"><div class="bigkeys"><kbd>Ctrl</kbd><kbd>K</kbd><p>Find any container, from any page</p></div></div>
+</section>
+<section class="doc" id="shortcuts" aria-labelledby="shortcuts-title">
+<div class="doc-text"><h2 id="shortcuts-title">Shortcuts</h2>
+<table class="keys"><tbody><tr><th scope="row">Find containers</th><td><kbd>Ctrl</kbd><kbd>K</kbd></td></tr><tr><th scope="row">Send request</th><td><kbd>Ctrl</kbd><kbd>Enter</kbd></td></tr><tr><th scope="row">Save request</th><td><kbd>Ctrl</kbd><kbd>S</kbd></td></tr><tr><th scope="row">Save a copy</th><td><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>S</kbd></td></tr><tr><th scope="row">Rename a saved item</th><td><kbd>F2</kbd></td></tr><tr><th scope="row">New terminal tab</th><td><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>T</kbd></td></tr><tr><th scope="row">Close terminal tab</th><td><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>W</kbd></td></tr><tr><th scope="row">Next or previous tab</th><td><kbd>Ctrl</kbd><kbd>PgDn</kbd><kbd>PgUp</kbd></td></tr><tr><th scope="row">Copy from the terminal</th><td><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>C</kbd></td></tr></tbody></table><p>On a Mac, use ⌘ in place of Ctrl for all but the tab-switching keys.</p></div>
+<div class="doc-side"></div>
+</section>
+<section class="doc" id="update" aria-labelledby="update-title">
+<div class="doc-text"><h2 id="update-title">Update</h2>
+<p>StackLab checks GitHub at startup and every six hours, and shows a card when there is a new version. <b>Update now</b> checks the signature before it installs. To turn the checks off, use <b>About → Check for updates automatically</b>.</p>
+<p>You can also run the install command again.</p></div>
+<div class="doc-side"><div class="card"><header>Install a specific version<button class="copy" type="button" data-copy="code-13" aria-label="Copy Install a specific version commands"><img src="images/icons/copy.svg" width="16" height="16" alt=""></button></header><pre id="code-13">curl -fsSL https://github.com/Meng-Hor001/stack_lab/releases/latest/download/install.sh | sh -s -- --version 0.2.0</pre></div></div>
+</section>
+<section class="doc" id="remove" aria-labelledby="remove-title">
+<div class="doc-text"><h2 id="remove-title">Remove StackLab</h2>
+<p>Your workspace data, engines, containers and volumes stay in place.</p>
+<p>For the AppImage, delete <code>~/.local/bin/StackLab.AppImage</code>, <code>~/.local/share/applications/stacklab.desktop</code> and <code>~/.local/share/icons/stacklab.png</code>.</p></div>
+<div class="doc-side"><div class="card"><header>Arch Linux<button class="copy" type="button" data-copy="code-14" aria-label="Copy Arch Linux commands"><img src="images/icons/copy.svg" width="16" height="16" alt=""></button></header><pre id="code-14">sudo pacman -R stacklab</pre></div><div class="card"><header>Ubuntu and Debian<button class="copy" type="button" data-copy="code-15" aria-label="Copy Ubuntu and Debian commands"><img src="images/icons/copy.svg" width="16" height="16" alt=""></button></header><pre id="code-15">sudo apt remove stack-lab</pre></div></div>
+</section>
+<section class="doc" id="about" aria-labelledby="about-title">
+<div class="doc-text"><h2 id="about-title">About StackLab</h2>
+<p>StackLab is free and open source under the <a href="https://github.com/Meng-Hor001/stack_lab/blob/Main/LICENSE">Apache License 2.0</a>. The interface is React, and Rust checks and runs every action through the engine you picked.</p>
+<p>Your data stays on your computer. Update checks tell GitHub your IP address and nothing about your work. Read the <a href="https://github.com/Meng-Hor001/stack_lab/blob/Main/PRIVACY.md">privacy policy</a> and the <a href="https://github.com/Meng-Hor001/stack_lab/blob/Main/CODE_SIGNING.md">code signing policy</a>.</p>
+<p>To report a security problem privately, follow <a href="https://github.com/Meng-Hor001/stack_lab/blob/Main/SECURITY.md">these steps</a>. For anything else, <a href="https://github.com/Meng-Hor001/stack_lab/issues/new/choose">open an issue</a>.</p></div>
+<div class="doc-side"><div class="card"><header>Version 0.2.0</header><dl><div><dt>License</dt><dd>Apache 2.0</dd></div><div><dt>Built with</dt><dd>Rust, Tauri, React</dd></div></dl></div></div>
+</section>
+</main>
+</div>
+<footer class="foot docs-foot"><span>StackLab 0.2.0</span><nav aria-label="Footer"><a href="./#features">Features</a><a href="docs.html">Docs</a><a href="./#download">Download</a><a href="https://github.com/Meng-Hor001/stack_lab/blob/Main/CHANGELOG.md">Changelog</a><a href="https://github.com/Meng-Hor001/stack_lab/blob/Main/docs/roadmap.md">Roadmap</a><a href="https://github.com/Meng-Hor001/stack_lab/blob/Main/CONTRIBUTING.md">Contribute</a><a href="https://github.com/Meng-Hor001/stack_lab/issues/new/choose">Feedback</a><a href="https://github.com/Meng-Hor001/stack_lab/blob/Main/CODE_SIGNING.md">Code signing policy</a><a href="https://github.com/Meng-Hor001/stack_lab/blob/Main/PRIVACY.md">Privacy policy</a><a href="https://github.com/Meng-Hor001/stack_lab/blob/Main/LICENSE">Apache 2.0</a><a href="https://github.com/Meng-Hor001/stack_lab">GitHub</a></nav></footer>
+<p class="sr" id="copy-status" role="status"></p>
+<script src="site.js"></script>
+<script>
+// Mark the section being read in the side navigation.
+const nav = document.querySelector(".docs-nav");
+const sections = [...document.querySelectorAll(".doc")];
+let current;
+function mark() {
+  const end = scrollY + innerHeight >= document.documentElement.scrollHeight - 4;
+  const section = end ? sections.at(-1) : sections.findLast(item => item.getBoundingClientRect().top < innerHeight * .35) ?? sections[0];
+  if (section === current) return;
+  current = section;
+  nav.querySelector("[aria-current]")?.removeAttribute("aria-current");
+  const link = nav.querySelector(`[href="#${section.id}"]`);
+  link.setAttribute("aria-current", "true");
+  const box = nav.getBoundingClientRect(), row = link.getBoundingClientRect();
+  if (row.bottom > box.bottom || row.top < box.top) nav.scrollTop += row.top - box.top - box.height / 2;
+}
+addEventListener("scroll", mark, {passive: true});
+addEventListener("resize", mark);
+mark();
+</script>
+</body>
+</html>

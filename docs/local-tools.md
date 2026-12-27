@@ -36,7 +36,7 @@ StackLab checks the Linux image for WSL, Lima and the Docker tools for macOS aga
 
 Folders you mount must be on a local drive on Windows and in your home folder on macOS. Containers can change them unless you choose read-only. Docker runs as root inside the WSL environment, which can access your Windows drives. Published ports open on this computer only.
 
-The engine keeps running after you close StackLab. Choose **Stop engine** to stop it and its containers. Images, containers and volumes are kept. Restarting the computer also stops it. StackLab Engine uses its own images and volumes, so those in Docker Desktop do not appear in it.
+The engine keeps running after you close StackLab. Choose **Stop engine** to stop it and its containers. Images, containers and volumes are kept. Restarting the computer also stops it. StackLab Engine uses its own images and volumes, separate from those in Docker Desktop. While Docker Desktop is running, StackLab lists its containers beside them with the label Local Docker.
 
 To limit the engine, open **Settings → Engine**, choose memory and CPUs, then **Save and restart**. This interrupts running containers. On macOS the limits belong to the StackLab virtual machine. A new virtual machine can use up to 2 GB of memory. One created before 0.1.0 keeps its own limit, usually 4 GB. On Windows they are saved in `%USERPROFILE%\.wslconfig` and apply to every WSL 2 environment, including Ubuntu and Docker Desktop, so applying them restarts all of WSL. StackLab keeps your other settings and saves your original file once as `.wslconfig.stacklab-backup`.
 

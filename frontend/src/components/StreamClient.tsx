@@ -1,13 +1,15 @@
 import {useEffect,useRef,useState} from "react";
 import {streamOpen,streamControl} from "../inventory";
 import {commandError} from "../ipc/errors";
+import {keepDraft,protocolDrafts} from "../state/openTabs";
 
 type Entry = {time:string; name:string; text:string};
-export function StreamClient() {
-  const [url,edit]=useState("");
+export function StreamClient({workspace}:{workspace:string}) {
+  const [kept]=useState(()=>protocolDrafts(workspace).stream);
+  const [url,edit]=useState(kept?.url ?? "");
   const [state,status]=useState<"Offline"|"Connecting"|"Connected">("Offline");
   const [error,fail]=useState("");
-  const [message,write]=useState("");
+  const [message,write]=useState(kept?.message ?? "");
   const [events,update]=useState<Entry[]>([]);
   const current=useRef("");
   const live=state==="Connected";
@@ -22,6 +24,7 @@ export function StreamClient() {
     if(id) void streamControl(id,null).catch(()=>{});
   }
   useEffect(()=>()=>disconnect(),[]);
+  useEffect(()=>{if(url||message||kept)keepDraft(workspace,{stream:{url,message}});},[url,message]);
   async function connect(){
     if(current.current) return;
     const id=crypto.randomUUID();

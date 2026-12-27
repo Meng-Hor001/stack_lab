@@ -19,6 +19,14 @@
 .res-links[data-usage=linked] { color: var(--color-soft); }
 .res-links[data-usage=unknown] { color: var(--color-amber); }
 .res-copy { width: 22px; height: 22px; display: inline-flex; vertical-align: middle; margin-left: 4px; }
+.res-identity { display: flex; align-items: center; gap: 10px; padding: 0 16px 16px; }
+.res-identity > div { min-width: 0; }
+.res-identity h3 { display: flex; align-items: center; gap: 4px; font: 500 15px/22px var(--font-sans); overflow-wrap: anywhere; }
+.res-identity h3 .icon-btn { flex: none; width: 24px; height: 24px; }
+.res-identity > div > span { display: block; font-size: 12px; line-height: 16px; color: var(--color-muted); }
+.res-figures { padding: 0 16px 16px; border-bottom: 1px solid var(--color-line); }
+.res-inspector section > dl { margin-top: 12px; }
+.res-inspector .res-services > h3 { justify-content: flex-start; }
 .res-figure { display: flex; gap: 16px; padding: 16px; border: 1px solid var(--color-line); border-radius: 12px; background: var(--color-field); }
 .res-figure > div { flex: 1; min-width: 0; }
 .res-figure small { display: block; font-size: 12px; line-height: 16px; color: var(--color-muted); }
