@@ -91,6 +91,14 @@ test("Compose actions separate running and removable members", async () => {
   assert.deepEqual(batchTargets(rows,"stop").map(r=>r.id), [0,3]);
   assert.deepEqual(batchTargets(rows,"remove").map(r=>r.id), [1,2,4,5,6]);
   assert.deepEqual(batchTargets([rows[0]],"remove"), []);
+  assert.deepEqual(batchTargets([...rows,{state:"dead",id:7}],"start").map(r=>r.id), [1,2,4,5,6]);
+});
+
+test("batches stay within one engine", async () => {
+  const { engineBatches } = await import("../src/domain/containers.ts");
+  const row = (engine, id) => ({ id, runtime:{engine,server:engine} });
+  assert.deepEqual(engineBatches([row("native",1),row("local",2),row("native",3)]).map(b => b.map(r => r.id)), [[1,3],[2]]);
+  assert.deepEqual(engineBatches(Array.from({length:120},(_,i) => row("local",i))).map(b => b.length), [50,50,20]);
 });
 
 test("duplicate names avoid collisions and fit Docker limits",async()=>{

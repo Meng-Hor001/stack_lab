@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { buildArguments, hubReference, rankResults, shortCount, suggestTag, withTag, type BuildFolder, type HubResult, type RegistryAccount, type RegistryAction } from "../domain/imageTools";
 import { size, type ResourceRow } from "../domain/resources";
-import { isRemote, type Runtime } from "../domain/runtimes";
-import { imageSearch, pickBuildFolder, runtimeClient } from "../inventory";
+import { isRemote, mainRuntime, type Runtime } from "../domain/runtimes";
+import { Destination } from "./Destination";
+import { engine, imageSearch, pickBuildFolder, runtimeClient } from "../inventory";
 import { commandError } from "../ipc/errors";
 import { useTransfer } from "../state/useTransfer";
 import { ConfirmDialog, Facts } from "./ConfirmDialog";
@@ -26,13 +27,6 @@ function JobLog({ lines, label }: { lines: string[]; label: string }) {
     onScroll={({ currentTarget: e }) => { follow.current = e.scrollHeight - e.scrollTop - e.clientHeight < 30; }}>{lines.join("\n") || "Waiting for output…"}</pre>;
 }
 const Problem = ({ text }: { text: string }) => text ? <div className="banner banner-danger" role="alert"><Icon name="info" size={16}/>{text}</div> : null;
-
-function RuntimeField({ sources, value, choose, disabled }: { sources: Runtime[]; value?: Runtime; choose: (runtime?: Runtime) => void; disabled?: boolean }) {
-  return <label className="field">Runtime<Select aria-label="Target runtime" disabled={disabled} value={value?.engine ?? ""} onChange={e => choose(sources.find(s => s.engine === e.target.value))}>
-    <option value="" disabled>Choose runtime</option>
-    {sources.map(s => <option key={s.engine} value={s.engine}>{s.label}</option>)}
-  </Select></label>;
-}
 
 export function Registries({ sources, open, close }: { sources: Runtime[]; open: boolean; close: () => void }) {
   const [rows, show] = useState<RegistryAccount[]>();
@@ -99,7 +93,7 @@ export function HubSearch({ choose }: { choose: (reference: string) => void }) {
   }
   const search = () => { if (text.trim().length > 1) void ask(""); };
   return <div className="hub-search">
-    <div><label className="field">Search Docker Hub<input type="search" value={text} maxLength={100} placeholder="postgres" onChange={e => type(e.target.value)}
+    <div><label className="field">Search Docker Hub<input type="search" value={text} maxLength={100} placeholder="Like postgres" onChange={e => type(e.target.value)}
       onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); search(); } }}/></label>
       <button type="button" className="btn" disabled={busy || text.trim().length < 2} onClick={search}>Search</button></div>
     {busy && <p role="status">{image ? "Loading tags…" : "Searching…"}</p>}
@@ -118,14 +112,13 @@ export function BuildImage({ sources, open, close, built }: { sources: Runtime[]
   const [folder, pick] = useState<BuildFolder>();
   const [file, choose] = useState("");
   const [tag, name] = useState("");
-  const [runtime, target] = useState<Runtime>();
   const [stage, setStage] = useState("");
   const [args, setArgs] = useState("");
   const [fresh, setFresh] = useState(false);
   const [problem, warn] = useState("");
   const job = useTransfer();
   const sheet = useSheet(open);
-  const chosen = local.find(s => s.engine === runtime?.engine) ?? local[0];
+  const chosen = mainRuntime(local, engine);
   async function browse() {
     warn("");
     try {
@@ -161,7 +154,7 @@ export function BuildImage({ sources, open, close, built }: { sources: Runtime[]
               {folder.files.map(name => <option key={name}>{name}</option>)}</Select></label> : <Facts items={[["Dockerfile", file]]}/>}
             <label className="field">Image name and tag<input className="mono" required maxLength={512} spellCheck={false} value={tag} onChange={e => name(e.target.value)}/>
               <small>To push it later, start with your registry, such as ghcr.io/yourname/app:1.0.</small></label>
-            {local.length > 1 && <RuntimeField sources={local} value={chosen} choose={target}/>}
+            <Destination target={chosen}/>
             <details className="fold"><summary>More options<Icon name="chevron" size={14}/></summary><div className="sheet-fields">
               <label className="field">Build arguments<textarea rows={3} value={args} placeholder="VERSION=1.0" spellCheck={false} onChange={e => setArgs(e.target.value)}/>
                 <small>One NAME=value on each line. Do not enter passwords, because they can stay in the image.</small></label>
@@ -208,6 +201,33 @@ export function PushImage({ row, source, close, registries }: { row?: ResourceRo
             return "Pushed " + image.tag + ".";
           });
         }}>{job.busy ? "Pushing…" : "Push"}</button>}
+      </div>
+    </>}
+  </dialog>;
+}
+
+/** Saves the image of `row` to a file, or loads a file when there is no row. */
+export function ImageFile({ row, source, open, close, loaded }: { row?: ResourceRow; source?: Runtime; open: boolean; close: () => void; loaded: () => void }) {
+  const job = useTransfer();
+  const sheet = useSheet(open);
+  const image = row?.target?.kind === "delete_image" ? row.target : undefined;
+  const title = row ? "Save image to a file" : "Load image from a file";
+  function leave() { job.clear(); close(); }
+  return <dialog ref={sheet} className="sheet" aria-label={title} onCancel={event => { event.preventDefault(); if (!job.busy) leave(); }}>
+    {open && <>
+      <div className="sheet-body">
+        <h2>{title}</h2>
+        <p>{row ? "Makes a .tar copy of " + row.title + ". You can load it on another computer without a registry." : "Adds the images of a .tar file made by StackLab or docker save."}</p>
+        {!row && <Destination target={source}/>}
+        {job.busy && <div className="banner banner-amber" role="status"><Icon name="refresh" size={16} className="animate-spin"/>{job.moved ? (row ? "Saved " : "Read ") + size(job.moved) : "Waiting for your choice…"}</div>}
+        {job.done && <div className="banner banner-mint" role="status"><Icon name="check" size={16}/>{job.done}.</div>}
+        <Problem text={job.error}/>
+      </div>
+      <div className="sheet-actions">
+        <button className="btn" onClick={job.busy ? job.cancel : leave}>{job.done ? "Done" : "Cancel"}</button>
+        {!job.done && <button className="btn primary" disabled={job.busy || !source || !!row && !image} onClick={() => {
+          if (source) void job.run(source.engine, id => runtimeClient(source.engine).imageFile(source.server, image ?? null, id)).then(ok => { if (ok && !row) loaded(); });
+        }}>{job.busy ? "Working…" : row ? "Choose where to save…" : "Choose file…"}</button>}
       </div>
     </>}
   </dialog>;

@@ -372,6 +372,12 @@ fn inspect_with(id: &str, raw: &str, context: &Context) -> Result<Container> {
             })
         })
         .flatten();
+    // Docker keeps the last result after a container stops. It says nothing about now.
+    let health = v["State"]["Health"]["Status"]
+        .as_str()
+        .filter(|_| matches!(state.as_str(), "running" | "paused" | "restarting"))
+        .unwrap_or("No health check")
+        .into();
     Ok(Container {
         diagnosis,
         startup_issue: if state == "running" {
@@ -390,10 +396,7 @@ fn inspect_with(id: &str, raw: &str, context: &Context) -> Result<Container> {
         finished: text("/State/FinishedAt"),
         limits: crate::domain::Limits::observed(&v["HostConfig"]),
         restarts: v["RestartCount"].as_u64().unwrap_or_default(),
-        health: v["State"]["Health"]["Status"]
-            .as_str()
-            .unwrap_or("No health check")
-            .into(),
+        health,
         networks: v["NetworkSettings"]["Networks"]
             .as_object()
             .into_iter()
@@ -666,6 +669,10 @@ mod tests {
         assert_eq!(resumed.name, "renamed");
         assert_eq!(resumed.state, "running");
         assert_eq!(resumed.health, "healthy");
+        raw["State"]["Status"] = json!("exited");
+        raw["State"]["Health"]["Status"] = json!("unhealthy");
+        let stopped = inspect_row(&id, &raw.to_string()).unwrap();
+        assert_eq!(stopped.health, "No health check");
     }
 
     #[test]

@@ -1,5 +1,34 @@
 # StackLab changes
 
+## 0.3.0
+
+- **Start**, **Stop** and **Restart** run at once, without a question. Only **Delete** asks first. The row shows what is happening.
+- Containers show the logo of their app, and every action has a labeled button. One **New** menu creates a container, pastes a `docker run` command, opens a Compose project or restores a backup.
+- StackLab Engine becomes the engine of your `docker` command when no other Docker is running, so `docker compose up` works right away. A context you chose is kept.
+- Containers of every running engine are in one list. There is nothing to switch.
+- Back up a volume on a schedule, every hour, day or week, and choose how many copies to keep.
+- Protect a volume backup with a password. StackLab never saves the password, so a lost one cannot be recovered.
+- StackLab stops the containers that use a volume during its backup and starts them again afterwards.
+- **Restore a backup** works for every backup file: pick it, and StackLab says what is in it and suggests a free name. Your current data does not change.
+- Browse the files in a volume without changing them.
+- Save an image to a file and load it on another computer, without a registry. Remove one tag from an image that has several.
+- Create a network that blocks internet access, and copy the names its containers use to reach each other.
+- Clear the build cache in **Settings → Disk cleanup**.
+- The API client is now called **TestLab**. Your collections, environments and history stay.
+- Write tests for the status, the time or any value in a response, or let StackLab write them from a good response.
+- Sign in with OAuth 2.0 or JWT under **Auth**.
+- Run a collection up to 100 times, or once for each row of a CSV or JSON file.
+- See a list of objects as a table, and click a JSON value to test it, save it as a variable or copy it.
+- Use values such as `{{$guid}}` and `{{$timestamp}}` that are new for each request.
+- The JSON editor names the line of a problem and can fix common ones.
+- Changes to a request in a collection save themselves, and **Undo changes** brings back the earlier version. The response is now below the request.
+- Start HTTP, GraphQL, gRPC, Streams and the mock server from the **+** beside your tabs.
+- New sidebar with a color for each page, in light and dark mode, and a new light mode.
+- **Settings** has a grouped menu, a search that takes you to the setting, and pictures of each theme. **Engine Center**, **Backup Center**, **Disk cleanup** and **About** are now in it.
+- On macOS, StackLab uses the window buttons of the system and works in full screen.
+- Pinching on a touchpad no longer changes the size of the app on Linux.
+- Removed the **Overview**, **Monitoring** and **Logs** pages. Select a container to see its logs and usage. Alerts are in **Settings → Notifications**.
+
 ## 0.2.0
 
 - Free disk space from **Tools → Disk cleanup**. It lists images, stopped containers and volumes that nothing uses, and you choose what to delete. Volumes are never selected for you.

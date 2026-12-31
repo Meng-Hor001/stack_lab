@@ -50,7 +50,7 @@ export function StreamClient({workspace}:{workspace:string}) {
   }
   return <div className="live-protocol">
     <h2>WebSocket and server-sent events</h2>
-    <p>Use WSS for WebSocket or HTTPS for SSE. Plaintext connections require loopback. Switching protocols closes the connection.</p>
+    <p>Use WSS for WebSocket or HTTPS for SSE. Plaintext connections require loopback. Closing this tab closes the connection.</p>
     <form onSubmit={e=>{e.preventDefault();void connect();}}>
       <label className="field">Stream URL<input type="url" className="mono" required maxLength={4096} autoComplete="off"
         placeholder="wss://example.com/chat or https://example.com/events" disabled={state!=="Offline"}

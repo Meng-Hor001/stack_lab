@@ -1,13 +1,13 @@
 import { createContext, useContext, useState } from "react";
-import { showAbout, startUpdate, version } from "./About";
+import { showAbout, version } from "./About";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { Icon } from "./Icon";
 import { showWhatsNew } from "./WhatsNew";
 import type { HostMetrics } from "../domain/overview";
-import type { Page } from "../domain/resources";
+import { inSettings, type Page } from "../domain/resources";
 import type { EngineControl } from "../state/useEngineControl";
 import type { Updates } from "../state/useUpdates";
-import { desktop, demo, engine as profile, multiRuntime } from "../inventory";
+import { demo, engine as profile, multiRuntime } from "../inventory";
 
 // Host metrics always describe this computer, never the remote Docker host.
 const remote = !demo && profile === "remote";
@@ -23,16 +23,14 @@ type Navigation = {
   metrics?: HostMetrics;
   engine?: EngineControl;
   updates?: Updates;
-  openPalette?: () => void;
 };
 export const NavigationContext = createContext<Navigation | null>(null);
 
 const glyph = {
-  "Backup Center":"folder", Logs:"logs", "Disk cleanup":"trash", Overview:"overview", Monitoring:"activity", Containers:"cube", Images:"stacks", Volumes:"volume", Networks:"network",
-  "API client":"api", "Engine Center":"server", Settings:"settings",
+  Containers:"cube", Images:"stacks", Volumes:"volume", Networks:"network",
+  TestLab:"api", Settings:"settings",
 } as const;
 
-const paletteKey = typeof navigator !== "undefined" && /Mac/.test(navigator.platform) ? "⌘ K" : "Ctrl K";
 
 function Meter({ value, max, name }: { value: number; max: number; name: string }) {
   return <div className="host-meter" role="meter" aria-label={name} aria-valuemin={0}
@@ -64,27 +62,31 @@ function EngineSwitch({ engine }: { engine: EngineControl }) {
   </div>;
 }
 
+/** One block for each container. Running ones are lit. Many containers share one bar. */
+export function ContainerBlocks({ running, total }: { running: number; total: number }) {
+  if (total > 24) return <Meter name="Running containers" value={running} max={total}/>;
+  return <div className="container-blocks" aria-hidden="true">
+    {Array.from({ length: total }, (_, n) => <i key={n} data-on={n < running}/>)}</div>;
+}
+
 function RuntimeSummary({ info }: { info: Navigation }) {
   const { metrics } = info;
   const ram = metrics?.memory;
   const cpu = metrics?.cpu;
   const gib = (bytes: number) => (bytes / 2 ** 30).toFixed(1);
+  const total = info.connected || info.stale ? info.counts.Containers : undefined;
   const state = info.connected ? "Online" : info.stale ? "Stale" : info.busy ? "Checking" : "Offline";
   return <div className="runtime-summary">
     <div className="runtime-head">
-      <strong>{multiRuntime ? "Runtimes" : remote ? "Remote runtime" : "Local runtimes"}</strong>
+      <strong>{multiRuntime ? "Engines" : remote ? "Remote engine" : "Local engines"}</strong>
       <span className="dot" data-tone={info.connected ? "mint" : "amber"}>{state}</span>
     </div>
-    <div className="runtime-stat"><span>Running</span>
-      <b>{(info.connected || info.stale) && info.counts.Containers != null ? info.running + " / " + info.counts.Containers : "—"}</b></div>
-    {cpu != null && <>
-      <div className="runtime-stat"><span>{remote ? "Local CPU" : "Host CPU"}</span><b>{Math.round(cpu)}%</b></div>
-      <Meter name="Host CPU usage" value={cpu} max={100}/>
-    </>}
-    {ram && ram[1] > 0 && <>
-      <div className="runtime-stat"><span>{remote ? "Local memory" : "Memory"}</span><b>{gib(ram[0])} / {gib(ram[1])} GiB</b></div>
-      <Meter name="Host memory usage" value={ram[0]} max={ram[1]}/>
-    </>}
+    <div className="runtime-stat"><span>Running</span><b>{total != null ? info.running + " / " + total : "—"}</b></div>
+    {!!total && <ContainerBlocks running={info.running} total={total}/>}
+    {cpu != null && <div className="runtime-stat host-stat" title="CPU used on this computer"><span>{remote ? "Local CPU" : "CPU"}</span>
+      <Meter name="Host CPU usage" value={cpu} max={100}/><b>{Math.round(cpu)}%</b></div>}
+    {ram && ram[1] > 0 && <div className="runtime-stat host-stat" title={gib(ram[0]) + " of " + gib(ram[1]) + " GiB used on this computer"}><span>{remote ? "Local memory" : "Memory"}</span>
+      <Meter name="Host memory usage" value={ram[0]} max={ram[1]}/><b>{gib(ram[0])} GiB</b></div>}
     {info.engine?.supported && <EngineSwitch engine={info.engine}/>}
   </div>;
 }
@@ -96,13 +98,13 @@ export function UpdateCard({ updates }: { updates: Updates }) {
   const total = progress?.[1];
   const name = "StackLab v" + latest.version;
   return <>
-    <button className="side-link update-icon" onClick={showAbout} aria-label={name + " is available"} title={name + " is available"}><Icon name="download" size={18}/></button>
+    <button className="side-link update-icon" onClick={() => showAbout()} aria-label={name + " is available"} title={name + " is available"}><i className="side-tile"><Icon name="download" size={16}/></i></button>
     <section className="update-card" aria-label="StackLab update">
       <strong role="status">{progress ? "Updating to v" + latest.version : "New version available"}</strong>
       <span>{!progress ? "v" + version + " → v" + latest.version : total === 0 ? "Ready to install" : total ? Math.round(100 * progress[0] / total) + "% downloaded" : "Downloading…"}</span>
       {!progress && <button className="link" onClick={() => showWhatsNew()}>See what’s new</button>}
       {progress ? total !== 0 && <progress aria-label="Update download" max={total ?? 1} value={total ? progress[0] : undefined}/> :
-        <div><button className="btn small primary" disabled={busy} onClick={() => startUpdate(updates)}>{latest.installable ? "Update now" : "View update"}</button>
+        <div><button className="btn small primary" disabled={busy} onClick={() => showAbout(true)}>{latest.installable ? "Update now" : "View update"}</button>
           <button className="btn small" onClick={updates.postpone}>Later</button></div>}
     </section>
   </>;
@@ -110,12 +112,13 @@ export function UpdateCard({ updates }: { updates: Updates }) {
 
 export function Sidebar({ page, navigate }: { page: Page; navigate: (page: Page) => void }) {
   const info = useContext(NavigationContext);
-  function item(n: Page) {
+  function item(n: keyof typeof glyph) {
+    const open = page === n || n === "Settings" && inSettings(page);
     const count = info?.counts[n];
     return <button key={n} className="side-link"
       aria-label={n} title={n}
-      aria-current={page === n ? "page" : undefined} onClick={() => navigate(n)}>
-      <Icon name={glyph[n]} size={18}/>
+      aria-current={open ? "page" : undefined} onClick={() => navigate(n)}>
+      <i className="side-tile" data-glyph={glyph[n]}><Icon name={glyph[n]} size={16}/></i>
       <span className="side-label">{n}</span>
       {count != null && <small>{count}</small>}
     </button>;
@@ -123,22 +126,15 @@ export function Sidebar({ page, navigate }: { page: Page; navigate: (page: Page)
   const toggle = info?.collapsed ? "Expand sidebar" : "Collapse sidebar";
   return <div className="nav-frame">
     <nav className="stack-nav" data-collapsed={!!info?.collapsed} aria-label="Main navigation">
-      {info?.openPalette && <button className="side-link side-search" aria-label="Search or run" title={"Search or run (" + paletteKey + ")"} onClick={info.openPalette}>
-        <Icon name="search" size={16}/><span className="side-label">Search or run</span><kbd>{paletteKey}</kbd></button>}
-      <div className="side-top">{item("Overview")}{item("Monitoring")}{item("Logs")}</div>
       <div className="side-group"><h2>Docker</h2>
         {(["Containers","Images","Volumes","Networks"] as const).map(item)}
       </div>
-      <div className="side-group"><h2>Tools</h2>{item("API client")}{desktop && item("Backup Center")}{item("Disk cleanup")}</div>
+      <div className="side-group"><h2>Tools</h2>{item("TestLab")}</div>
       <div className="side-spacer"/>
       {info?.updates && <UpdateCard updates={info.updates}/>}
       {info && <RuntimeSummary info={info}/>}
       <div className="side-foot">
-        {item("Engine Center")}
         {item("Settings")}
-        <button className="side-link" onClick={showAbout} aria-label="About StackLab" title="About StackLab">
-          <Icon name="info" size={18}/><span className="side-label">About</span><small>v{version}</small>
-        </button>
       </div>
     </nav>
     {info && <button className="side-toggle" aria-label={toggle} title={toggle}

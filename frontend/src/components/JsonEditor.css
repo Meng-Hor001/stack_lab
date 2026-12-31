@@ -1,19 +1,36 @@
-.body-panel, .json-editor { display:flex; flex-direction:column; min-width:0; }
-.body-panel { height:100%; gap:12px; }
-.json-tools button { background:transparent; color:var(--color-soft); font-size:14px; height:28px; padding:0 9px; border:none; }
-.json-editor { flex:1; min-height:176px; border:1px solid var(--color-edge); border-radius:8px; background:var(--color-field); overflow:auto; }
-.json-editor:focus-within { border-color:var(--color-mint); }
-.json-tools, .json-status { display:flex; align-items:center; flex-wrap:wrap; gap:4px; padding:5px 7px; background:var(--color-panel); font-size:13px; }
-.json-tools { border-bottom:var(--rule); }
-.json-status { border-top:var(--rule); color:var(--color-soft); justify-content:space-between; padding:6px 12px; }
-.json-status strong, .json-status small { font:13px/18px var(--font-mono); }
-.json-code { display:flex; flex:1; min-height:94px; }
-.json-code > div { position:relative; flex:1; min-width:0; }
-.json-code pre, .api-request .json-code textarea { margin:0; padding:10px 12px; font:14px/23px var(--font-mono); font-variant-ligatures:none; white-space:pre; tab-size:2; border:none; border-radius:0; }
-.json-code pre { overflow:hidden; pointer-events:none; user-select:none; }
-.json-code pre i { font-style:normal; }
-.json-code > pre { text-align:right; color:var(--color-muted); border-right:var(--rule); min-width:40px; }
-.json-code > div pre, .api-request .json-code textarea { position:absolute; inset:0; width:100%; height:100%; min-height:0; background:transparent; box-shadow:none; }
-.api-request .json-code textarea[data-rich=true] { color:transparent; caret-color:var(--color-ink); }
-.json-code textarea::placeholder { color:var(--color-muted); }
-.json-code textarea::selection { background:color-mix(in srgb, var(--color-blue) 40%, transparent); }
+.body-panel, .json-editor { display: flex; flex-direction: column; min-width: 0; }
+.body-panel { height: 100%; gap: 12px; }
+.json-editor { flex: 1; min-height: 180px; border: 1px solid var(--color-edge); border-radius: 8px; background: var(--color-field); overflow: hidden; }
+.json-editor:focus-within { border-color: color-mix(in srgb, var(--color-mint) 55%, var(--color-edge)); }
+.json-tools, .json-status { display: flex; align-items: center; flex: none; gap: 4px; min-height: 36px; padding: 0 6px; font-size: 13px; }
+.json-tools { border-bottom: var(--rule); }
+.json-tools button { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; color: var(--color-soft); font-size: 13px; }
+.json-tools button:hover:not(:disabled) { background: var(--color-raised); color: var(--color-ink); }
+.json-ask { background: var(--color-panel); }
+.json-ask > span { margin-right: auto; padding-left: 8px; }
+.json-ask button:first-of-type { color: var(--color-mint); }
+.json-status { gap: 12px; min-height: 32px; padding: 0 14px; border-top: var(--rule); color: var(--color-muted); line-height: 18px; }
+.json-status > span { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--tone, var(--color-muted)); }
+.json-status button { height: auto; min-width: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; white-space: normal; }
+.json-status button:hover { text-decoration: underline; }
+.json-status .json-fix { color: var(--color-mint); font-weight: 500; }
+.json-status small { margin-left: auto; font: 12px/18px var(--font-mono); white-space: nowrap; }
+.json-code { display: flex; flex: 1; min-height: 88px; }
+.json-code > div { position: relative; flex: 1; min-width: 0; }
+.json-code pre, .api-request .json-code textarea { margin: 0; padding: 10px 12px; font: 13px/22px var(--font-mono); font-variant-ligatures: none; white-space: pre; tab-size: 2; border: 0; border-radius: 0; }
+.json-code pre { overflow: hidden; pointer-events: none; user-select: none; }
+.json-code pre i { font-style: normal; }
+.json-code > pre { min-width: 40px; padding-right: 8px; color: var(--color-muted); text-align: right; }
+.json-code > pre b { color: var(--color-danger); font-weight: 600; }
+.json-code > div pre, .api-request .json-code textarea { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; background: transparent; box-shadow: none; }
+.api-request .json-code textarea[data-rich=true] { color: transparent; caret-color: var(--color-ink); }
+.api-request .json-code textarea::placeholder { color: var(--color-muted); font-family: var(--font-sans); }
+.json-code textarea::selection { background: color-mix(in srgb, var(--color-blue) 40%, transparent); }
+.api-request .json-code textarea { resize: none; }
+.api-content > .body-panel { container-type: inline-size; position: relative; }
+.api-content:has(> .body-panel .json-editor) { padding-block: 12px; }
+/* With room, the tools share the row of the body formats and leave more lines for the text. */
+@container (min-width: 580px) {
+  .segmented + .json-editor { min-height: 130px; }
+  .segmented + .json-editor > .json-tools:first-child { position: absolute; top: 0; right: 0; border: 0; padding: 0; }
+}

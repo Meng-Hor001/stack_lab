@@ -46,10 +46,7 @@ static gboolean drive(gpointer unused) {
                 break;
             }
             g_autofree char *save = g_strdup_printf("Save %s from ",fixture);
-            g_autofree char *restore = g_strdup_printf("Restore %s (Unix time ",fixture);
-            g_autofree char *dest = g_strdup_printf("new volume %s-copy on ",fixture);
-            if ((!g_strcmp0(title,"Back up volume") && g_str_has_prefix(message,save) && strstr(message,path)) ||
-                (!g_strcmp0(title,"Restore volume") && g_str_has_prefix(message,restore) && strstr(message,dest))) {
+            if (!g_strcmp0(title,"Back up volume") && g_str_has_prefix(message,save) && strstr(message,path)) {
                 gtk_dialog_response(GTK_DIALOG(w), GTK_RESPONSE_OK);
                 break;
             }

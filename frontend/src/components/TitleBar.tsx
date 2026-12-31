@@ -1,8 +1,11 @@
 import { Icon } from "./Icon";
 import { useEffect, useState } from "react";
-import { isMaximized, resizeWindow, windowAction } from "../inventory";
+import { isMaximized, platform, resizeWindow, windowAction } from "../inventory";
 
 const edges = ["North", "South", "East", "West", "NorthEast", "NorthWest", "SouthEast", "SouthWest"];
+
+// macOS draws its own window buttons on the left. The green one opens full screen.
+const native = platform === "macos";
 
 export function TitleBar() {
   const [maximized, maximizedChanged] = useState(false);
@@ -25,7 +28,7 @@ export function TitleBar() {
     }
   }
   const toggle = maximized ? "Restore" : "Maximize";
-  return <div className="window-title">
+  return <div className="window-title" data-native={native}>
     <div className="flex h-full flex-1 items-center gap-2 px-4 text-sm text-soft"
       onMouseDown={e => {
         if (e.button !== 0) return;
@@ -34,7 +37,7 @@ export function TitleBar() {
       <img src="/stacklab.svg" alt="StackLab" height="22" width="74" draggable={false}/>
       {error && <small role="alert">{error}</small>}
     </div>
-    <button aria-label="Minimize" title="Minimize" onClick={() => perform("minimize")}>
+    {!native && <><button aria-label="Minimize" title="Minimize" onClick={() => perform("minimize")}>
       <Icon name="minus" size={14}/>
     </button>
     <button aria-label={toggle} title={toggle} onClick={() => perform("toggle_maximize")}>
@@ -42,8 +45,8 @@ export function TitleBar() {
     </button>
     <button aria-label="Close window" title="Close" onClick={() => perform("close")}>
       <Icon name="close" size={14}/>
-    </button>
-    {!maximized && edges.map(direction => <i key={direction} aria-hidden="true" data-edge={direction}
+    </button></>}
+    {!native && !maximized && edges.map(direction => <i key={direction} aria-hidden="true" data-edge={direction}
       onMouseDown={e => { if (e.button === 0) void resizeWindow(direction).catch(() => report("Resize unavailable")); }}/>)}
   </div>;
 }

@@ -3,6 +3,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 #[derive(Clone, Default)]
 struct Fake {
+    stopped: Rc<Cell<bool>>,
     restart_succeeds: Rc<Cell<bool>>,
     restarted: Rc<Cell<bool>>,
     replaced: Rc<Cell<bool>>,
@@ -57,7 +58,12 @@ impl Lifecycle for Fake {
             diagnosis: None,
             compose_project: None,
             compose_service: None,
-            state: "running".into(),
+            state: if self.stopped.get() {
+                "exited"
+            } else {
+                "running"
+            }
+            .into(),
             created: String::new(),
             health: String::new(),
             networks: vec![],
@@ -119,14 +125,71 @@ fn reject_invalid_identity_before_effects() {
         .is_err());
 }
 #[test]
+fn stop_and_restart_do_not_ask() {
+    let session = Session::<Fake>::default();
+    let fake = session.reader(Engine::Local).unwrap();
+    fake.restart_succeeds.set(true);
+    let id = "a".repeat(64);
+    for action in [Action::Stop, Action::Restart] {
+        fake.changed.set(false);
+        assert!(session
+            .change(Engine::Local, &id, "web", action, |_| panic!())
+            .is_ok());
+        assert!(fake.changed.get());
+    }
+    let items = [(id, String::from("web"))];
+    assert_eq!(
+        session
+            .change_many(Engine::Local, &items, Action::Stop, |_| panic!())
+            .unwrap(),
+        [None]
+    );
+}
+#[test]
+fn deleting_several_containers_needs_one_confirmation() {
+    let session = Session::<Fake>::default();
+    let fake = session.reader(Engine::Local).unwrap();
+    let items = ["a", "b"].map(|id| (id.repeat(64), String::from("web")));
+    let asked = Cell::new(0);
+    fake.stopped.set(true);
+    let delete = |accept: bool, rename: bool| {
+        let result = session.change_many(Engine::Local, &items, Action::Remove, |prompt| {
+            asked.set(asked.get() + 1);
+            assert_eq!(prompt.title, "Delete 2 containers?");
+            assert_eq!(prompt.facts.len(), 3);
+            fake.renamed.set(rename);
+            accept
+        });
+        fake.renamed.set(false);
+        result
+    };
+    assert_eq!(delete(false, false).unwrap_err(), CANCELLED);
+    let failed = delete(true, true).unwrap();
+    assert!(failed.iter().all(Option::is_some) && !fake.changed.get());
+    assert_eq!(delete(true, false).unwrap(), [None, None]);
+    assert!(fake.changed.get());
+    assert_eq!(asked.get(), 3);
+    fake.stopped.set(false);
+    // These containers are running, and a restart needs its own check.
+    for action in [Action::Remove, Action::Start, Action::Restart] {
+        assert!(session
+            .change_many(Engine::Local, &items, action, |_| panic!())
+            .is_err());
+    }
+    assert!(session
+        .change_many(Engine::Local, &[], Action::Stop, |_| panic!())
+        .is_err());
+}
+#[test]
 fn confirm_rechecks_target_and_server() {
     let session = Session::<Fake>::default();
     let fake = session.reader(Engine::Local).unwrap();
+    fake.stopped.set(true);
     let id = "a".repeat(64);
     for reason in ["cancel", "renamed", "disconnected", "accepted"] {
-        let result = session.change(Engine::Local, &id, "web", Action::Stop, |message| {
+        let result = session.change(Engine::Local, &id, "web", Action::Remove, |message| {
             assert!(message.plain().contains("test-engine"));
-            assert_eq!(message.title, "Stop web?");
+            assert_eq!(message.title, "Delete web?");
             fake.renamed.set(reason == "renamed");
             fake.disconnected.set(reason == "disconnected");
             reason != "cancel"
@@ -315,4 +378,26 @@ fn independent_runtime_slots_include_external_podman() {
     drop(guards);
     assert!(session.reader(Engine::Podman).is_err()); // Fake reports Local, never accept a fallback.
     assert!(session.reader(Engine::Local).is_ok());
+}
+
+#[test]
+fn reads_wait_for_a_short_operation_and_give_up_after_a_long_one() {
+    let slot = Mutex::new(1);
+    std::thread::scope(|scope| {
+        let (held, ready) = std::sync::mpsc::channel();
+        let slot = &slot;
+        scope.spawn(move || {
+            let _guard = slot.lock().unwrap();
+            held.send(()).unwrap();
+            std::thread::sleep(Duration::from_millis(120));
+        });
+        ready.recv().unwrap();
+        assert_eq!(wait_for(slot, Duration::ZERO).unwrap_err(), BUSY);
+        assert_eq!(*wait_for(slot, Duration::from_secs(5)).unwrap(), 1);
+    });
+    let _guard = slot.lock().unwrap();
+    assert_eq!(
+        wait_for(&slot, Duration::from_millis(40)).unwrap_err(),
+        BUSY
+    );
 }

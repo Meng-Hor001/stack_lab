@@ -17,7 +17,7 @@ Install Node 22.13+ and pnpm 10. From the repository root run `pnpm install --fr
 
 ## Full verification
 
-Use Node 22.13 or newer, pnpm 10, stable Rust and the Tauri 2 prerequisites for the target platform. See [README.md](README.md) for platform notes. Use the committed lockfiles.
+Use Node 22.13 or newer, pnpm 10, stable Rust and the Tauri 2 prerequisites for the target platform. See [Build from source](docs/guide.md#build-from-source) for platform notes. Use the committed lockfiles.
 
 ```sh
 pnpm install --frozen-lockfile

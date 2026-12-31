@@ -11,7 +11,11 @@ impl Provider for Docker {
             #[cfg(target_os = "linux")]
             (Engine::Native, true) => {
                 stacklab_engine::Runtime::current()?.start()?;
-                Some(Docker::connect(target)?)
+                let client = Docker::connect(target)?;
+                // The engine works without this, so a failure only leaves the terminal as it was.
+                let _ = super::cli::Cli::current()
+                    .and_then(|cli| cli.link(super::cli::docker_available()));
+                Some(client)
             }
             #[cfg(target_os = "linux")]
             (Engine::Native, false) => {

@@ -46,7 +46,7 @@ export function useUpdates(canUpdate: () => boolean) {
   async function install() {
     if (!latest?.installable || working.current) return;
     if (!canUpdate()) {
-      report("Leave the API client and save your drafts before updating.");
+      report("Leave TestLab and save your drafts before updating.");
       return;
     }
     if (!start()) return;

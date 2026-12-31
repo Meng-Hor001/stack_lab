@@ -1,4 +1,3 @@
-import type { Resources } from "./resources";
 import type { Method, Reply } from "./requests";
 
 export type HostMetrics = {
@@ -28,39 +27,4 @@ export function capacity(pair: HostMetrics["memory"]) {
   const [used, total] = pair;
   const size = (n: number) => Number((n / 1e9).toFixed(n < 1e10 ? 1 : 0));
   return { value: size(used) + " / " + size(total) + " GB", percent: used / total * 100 };
-}
-
-export function bridgeInfo(data?: Resources) {
-  if (!data) return "Waiting for inventory";
-  const bridges = data.networks.filter(n => n.driver === "bridge");
-  const bridge = bridges.find(n => !n.builtin) ?? bridges[0];
-  if (!bridge) return "No bridge network";
-  const count = data.references?.filter(r => Object.values(r.networks).some(n => n.network_id === bridge.id)).length;
-  const label = bridge.builtin ? "Built-in bridge" : bridge.name;
-  return label + " · " + (count == null ? "Attachments unavailable" :
-    (count || "No") + " attached container" + (count === 1 ? "" : "s"));
-}
-
-export const gib = (bytes: number) => (bytes / 2 ** 30).toFixed(1);
-
-/** Rates on the Overview are always KiB/s so receive and transmit stay comparable. */
-export function kib(bytes: number) {
-  const value = bytes / 1024;
-  return value < 1000 ? value.toFixed(1) : Math.round(value).toLocaleString("en-US");
-}
-
-/** Smallest round axis maximum above the value that divides into three whole steps. */
-export function scaleMax(value: number) {
-  const unit = 10 ** Math.max(0, Math.floor(Math.log10(Math.max(1, value))));
-  return [3, 6, 9, 15, 30].map(step => step * unit).find(step => step >= value)!;
-}
-
-/** Monotone-looking curve: horizontal control points between neighbouring samples. */
-export function smoothPath(points: number[][]) {
-  const n = (v: number) => Number(v.toFixed(1));
-  return points.map(([x, y], i) => {
-    if (!i) return "M" + n(x) + " " + n(y);
-    const [px, py] = points[i - 1], middle = n((px + x) / 2);
-    return "C" + [middle, n(py), middle, n(y), n(x), n(y)].join(" ");
-  }).join("");
 }

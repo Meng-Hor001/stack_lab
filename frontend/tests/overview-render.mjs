@@ -6,7 +6,7 @@ import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createServer } from "vite";
 
-test("Overview renders demo, empty, refreshing, stale and cleared states", async t => {
+test("the app shell, dialogs and details render", async t => {
   const root = fileURLToPath(new URL("../", import.meta.url));
   const vite = await createServer({
     root, configFile: false, esbuild: { jsx: "automatic" },
@@ -21,38 +21,38 @@ test("Overview renders demo, empty, refreshing, stale and cleared states", async
     else delete globalThis.window;
   });
   const { WorkspaceContext } = await vite.ssrLoadModule("/src/state/Workspaces.tsx");
-  const { Overview } = await vite.ssrLoadModule("/src/screens/Overview.tsx");
   const { inventory } = await vite.ssrLoadModule("/src/inventory.ts");
   const { rows } = await inventory();
   const current = { id: "development", name: "Development" };
   const data = { items: [current], active: current.id, pins: [] };
   const server = "Local Docker";
-  function show(overrides = {}) {
-    return renderToStaticMarkup(h(WorkspaceContext.Provider, { value: { current, data, pending: false, error: "" } },
-      h(Overview, { rows, header: { server, busy: false }, time: "10:42:18", snapshotServer: server, error: "", ...overrides })));
-  }
-
   const { App } = await vite.ssrLoadModule("/src/App.tsx");
   const app = renderToStaticMarkup(h(WorkspaceContext.Provider,
     { value: { current, data, pending: false, error: "" } }, h(App)));
   const nav = app.match(/<nav[^>]*>.*?<\/nav>/s)?.[0] ?? "";
   const version = JSON.parse(readFileSync(root + "package.json","utf8")).version;
-  assert.ok(nav.includes("v" + version));
-  assert.ok(app.split('id="about-stacklab"')[1].includes("Version " + version));
+  const { Settings } = await vite.ssrLoadModule("/src/screens/Settings.tsx");
+  const about = renderToStaticMarkup(h(WorkspaceContext.Provider,{value:{current,data}}, h(Settings,{section:"about",header:{},containers:0})));
+  assert.ok(about.includes("Version " + version));
+  for (const name of ["Engine Center", "About"]) assert.ok(about.includes('aria-label="' + name + '"'), name);
   assert.match(nav, /aria-label="Main navigation"/);
   assert.match(app, /aria-label="Collapse sidebar"/);
   assert.match(nav, /Containers/);
   assert.match(nav, /title="Containers" aria-current="page"/);
   assert.equal(nav.match(/aria-current="page"/g).length, 1);
-  for (const page of ["Overview", "Images", "Networks", "Volumes", "API client", "Engine Center", "Settings", "About StackLab"])
+  for (const page of ["Images", "Networks", "Volumes", "TestLab", "Settings"])
     assert.ok(nav.includes('aria-label="' + page + '"'), page);
+  for (const page of ["Overview", "Monitoring", "Logs", "Engine Center", "About StackLab", "Backup Center", "Disk cleanup"]) assert.ok(!nav.includes('aria-label="' + page + '"'), page);
   const { Sidebar, NavigationContext } = await vite.ssrLoadModule("/src/components/Sidebar.tsx");
   const collapsedNav = renderToStaticMarkup(h(NavigationContext.Provider, {value:{collapsed:true,counts:{}}},
-    h(Sidebar, {page:"API client"})));
+    h(Sidebar, {page:"TestLab"})));
   assert.match(collapsedNav, /data-collapsed="true"/);
+  // Engine Center, Backup Center and Disk cleanup are sections of Settings.
+  for (const page of ["Settings", "Engine Center", "Backup Center", "Disk cleanup"])
+    assert.match(renderToStaticMarkup(h(NavigationContext.Provider, {value:{counts:{}}}, h(Sidebar, {page}))), /title="Settings" aria-current="page"/);
   assert.match(collapsedNav, /aria-label="Expand sidebar"/);
-  assert.match(nav, /<button class="side-link" aria-label="API client" title="API client">/);
-  assert.match(collapsedNav, /aria-label="API client" title="API client" aria-current="page"/);
+  assert.match(nav, /<button class="side-link" aria-label="TestLab" title="TestLab">/);
+  assert.match(collapsedNav, /aria-label="TestLab" title="TestLab" aria-current="page"/);
   const { SshProfile } = await vite.ssrLoadModule("/src/screens/SshProfile.tsx");
   window.localStorage = {getItem:key => key === "stacklab.ssh.v1.dev" ? JSON.stringify([
     {id:"db",name:"Test host",group:"QA",host:"qa-server.example.org",user:"dev",port:"",folder:"/srv/my project"}
@@ -77,8 +77,19 @@ test("Overview renders demo, empty, refreshing, stale and cleared states", async
   const runtime={engine:"local",label:"Local Docker",server:"daemon",connection:{generation:"session"}};
   const archive=renderToStaticMarkup(h(ContainerArchive,{state:{sources:[runtime]},backup:{name:"orders",id:"a".repeat(64),runtime}}));
   assert.match(archive,/Back up orders/);
-  assert.match(archive,/unencrypted/);
-  assert.match(archive,/Volumes, bind mounts/);
+  assert.match(archive,/not encrypted/);
+  assert.match(archive,/Its volumes, mounted folders/);
+  const {NextSteps}=await vite.ssrLoadModule("/src/components/RestoreBackup.tsx");
+  const steps=props=>renderToStaticMarkup(h(NextSteps,{kind:"volume",name:"orders-restored",original:"orders",...props}));
+  assert.match(steps({user:{container:"db",path:"/var/lib/data"}}),/menu of db.*orders-restored:\/var\/lib\/data.*Stop db/s);
+  assert.match(steps({}),/No container uses it yet.*orders-restored:\/data/s);
+  assert.match(steps({name:"orders"}),/same name as before/);
+  assert.match(steps({kind:"container"}),/It is stopped/);
+  const {ContainerBlocks}=await vite.ssrLoadModule("/src/components/Sidebar.tsx");
+  const blocks=(running,total)=>renderToStaticMarkup(h(ContainerBlocks,{running,total}));
+  assert.equal(blocks(4,6).match(/data-on="true"/g).length,4);
+  assert.equal(blocks(4,6).match(/data-on="false"/g).length,2);
+  assert.match(blocks(9,40),/role="meter" aria-label="Running containers"/);
   assert.doesNotMatch(nav, /Kiri/);
   const { ResourceView } = await vite.ssrLoadModule("/src/screens/ResourceView.tsx");
   const { ApiClient } = await vite.ssrLoadModule("/src/screens/ApiClient.tsx");
@@ -91,17 +102,17 @@ test("Overview renders demo, empty, refreshing, stale and cleared states", async
   const header = { server, busy:false, sources:[] };
   for (const screen of [h(ApiClient, {header, rows, selected:""}), h(ResourceView, {page:"Images", header})]) {
     const html = renderToStaticMarkup(h(WorkspaceContext.Provider, {value:{current,data}}, screen));
-    if (screen.type === ResourceView) assert.match(html, /<main[^>]*>.*No connected runtimes/s);
+    if (screen.type === ResourceView) assert.match(html, /<main[^>]*>.*No connected engines/s);
     else assert.match(html, /<main[^>]*>.*Collections/s);
     if (screen.type === ApiClient) {
       assert.match(html, /role="combobox" aria-label="HTTP method"/);
-      for (const label of ["Add to collections","Active environment","Save request","New request","Close request 1","Request URL","parameter name 1","Open request history"]) {
+      for (const label of ["Add to collections","Active environment","Add to a collection","New request","Close request 1","Request URL","parameter name 1","Request history"]) {
         assert.ok(html.includes('aria-label="' + label + '"'), label);
       }
-      for (const text of ["New collection","New API project","New environment","Import collection","Import OpenAPI","Stack vertically","OAuth 2.0","Paste cURL","GraphQL","Checks"])
+      for (const text of ["New collection","New API project","New environment","Import collection","Import OpenAPI","Split side by side","Paste cURL","HTTP request","GraphQL","gRPC","Checks"])
         assert.ok(html.includes(">" + text + "<"), text);
       assert.match(html, /Send a request to see the response/);
-      assert.match(html, /<aside class="api-library".*Collections.*Found in containers.*History.*<\/aside>.*class="api-workarea"/s);
+      assert.match(html, /<aside class="api-library".*Collections.*Found in containers.*<\/aside>.*class="api-workarea"/s);
     }
   }
   const resource = (groups,failed=[]) => renderToStaticMarkup(h(WorkspaceContext.Provider,{value:{current,data}},
@@ -121,20 +132,23 @@ test("Overview renders demo, empty, refreshing, stale and cleared states", async
   for (const title of ["Sort by Name","Sort by Status","Container status"]) {
     assert.ok(all.includes('aria-label="' + title + '"'), title);
   }
-  assert.doesNotMatch(all, /class="selection-bar"/);
+  // The shared actions only appear after something is ticked.
+  assert.doesNotMatch(all, /Actions for selected containers/);
+  assert.match(all, /aria-label="Refresh containers"/);
   const filtered = list("", {status:"exited"});
-  assert.match(filtered, /aria-pressed="true" title="Stopped">Stopped 2</);
+  assert.match(filtered, /aria-label="Container status".*?<span class="truncate block">Stopped</s);
   assert.match(filtered, /orders-worker/);
   assert.doesNotMatch(filtered, /stacklab-qa-api/);
   assert.match(list("",{q:"nothing-matches-this-name"}), /No results for this filter.*Clear filter/s);
   assert.match(list("",{rows:[]}), /No containers yet/);
-  assert.match(list("",{rows:[],sources:[{images:["redis:latest"]}]}), /No containers yet.*Try Website.*Create container/s);
+  assert.match(list("",{rows:[],sources:[{images:["redis:latest"]}]}), /alt="StackLab".*No containers yet/s);
+  assert.doesNotMatch(list("",{rows:[]}), /Try it|Pick one|Container details/);
   assert.match(list("",{rows:[],server:""}), /No engine connected.*Open Engine Center/s);
-  assert.match(all, /Running only/);
+  assert.match(all, /aria-label="Container status".*?<span class="truncate block">All</s);
   assert.match(list(""), /aria-label="Container tools".*?Terminal<\/button>/s);
   assert.doesNotMatch(list(""), />Logs<\/button>/);
   assert.match(list(""), /type="checkbox" class="sl-check"/);
-  assert.match(all, />All 6<\/button>.*Running 4.*Stopped 2/s);
+  assert.match(all, />All<\/option>.*>Running<\/option>.*>Stopped<\/option>/s);
   assert.doesNotMatch(all, />Paused/);
   assert.match(all, /Paste docker run/);
   assert.doesNotMatch(list(""), /<select(?![^>]*hidden)/);
@@ -151,40 +165,20 @@ test("Overview renders demo, empty, refreshing, stale and cleared states", async
   for(const text of ["Port 8080 is busy","orders:1","Depends on","db","backend","orders_data [restored]","shop-api-1","Logs"])
     assert.ok(preview.includes(text),text);
   const { ContainerTable } = await vite.ssrLoadModule("/src/components/ContainerTable.tsx");
-  const grouped = renderToStaticMarkup(h(ContainerTable, {
+  const flat = renderToStaticMarkup(h(ContainerTable, {
     visible: ["native","local","native"].map((engine, i) => ({
       ...rows[0], name:"service-" + i, id:String(i), state:i === 1 ? "exited" : "running",
       runtime:{engine,server:engine,label:engine}, compose_project:"same-project"
-    })), action: () => {}, check: () => {}, batch: () => {}, reload: () => {}, busy:false
+    })), action: () => {}, check: () => {}, busy:false
   }));
-  assert.equal(grouped.match(/class="row-check"/g)?.length, 6);
-  assert.equal(grouped.match(/class="sl-check"/g)?.length, 6);
-  assert.equal(grouped.match(/aria-expanded="true"/g)?.length, 2);
-  for (const label of ["Select project same-project","Stop running containers in same-project","Delete stopped containers in same-project","Refresh same-project"]) {
-    assert.equal(grouped.split('aria-label="'+label+'"').length - 1,2);
-  }
-  const { closeProject } = await vite.ssrLoadModule("/src/state/preferences.ts");
-  const kept = new Map(), before = globalThis.window;
-  globalThis.window = Object.assign(new EventTarget(), { localStorage:{ getItem:k => kept.get(k) ?? null, setItem:(k,v) => { kept.set(k,v); } } });
-  try {
-    const table = () => renderToStaticMarkup(h(ContainerTable, { visible:["native","local"].map((engine, i) => ({ ...rows[0], name:"kept-" + i, id:String(i),
-      runtime:{engine,server:engine,label:engine}, compose_project:"shop" })), busy:false, select:() => {} }));
-    const project = JSON.stringify(["project","native","native","shop"]);
-    closeProject(project, true);
-    assert.doesNotMatch(table(), /kept-0/, "a closed project stays closed in a new window");
-    assert.match(table(), /kept-1/, "the same project on another engine stays open");
-    closeProject(project, false);
-    assert.match(table(), /kept-0/);
-    kept.set("stacklab.closedProjects", "{broken");
-    assert.match(table(), /kept-0/);
-  } finally { globalThis.window = before; }
-  assert.match(grouped, /2 of 2 running/);
-  assert.match(grouped, /<strong title="same-project"/);
-  assert.match(grouped, /0 of 1 running/);
-  assert.doesNotMatch(grouped, /Open terminal|row-terminal/);
-  assert.match(grouped, /aria-label="Stop service-0"/);
-  assert.match(grouped, /aria-label="Start service-1"/);
-  assert.match(grouped, /aria-label="More actions for service-0"/);
+  // Containers of a Compose project are listed one by one, like every other container.
+  assert.equal(flat.match(/class="inventory-row/g)?.length, 3);
+  assert.equal(flat.match(/class="sl-check"/g)?.length, 4);
+  assert.doesNotMatch(flat, /same-project/);
+  assert.doesNotMatch(flat, /Open terminal|row-terminal/);
+  assert.match(flat, /aria-label="Stop service-0"/);
+  assert.match(flat, /aria-label="Start service-1"/);
+  assert.match(flat, /aria-label="More actions for service-0"/);
   const projectsOnly = renderToStaticMarkup(h(WorkspaceContext.Provider, {value:{current,data}},
     h(Containers, { page:"Containers", state:{...header,failures:[],id:"",q:"",status:"compose",
       rows:[{...rows[0],compose_project:"kafka",name:"kafka-worker"},{...rows[1],compose_project:null,name:"standalone-test"}]}})));
@@ -195,9 +189,9 @@ test("Overview renders demo, empty, refreshing, stale and cleared states", async
   const paused = list(rowKey(rows[0]),{rows:[{...rows[0],state:"paused"}],menu:true});
   assert.match(paused, /aria-label="Resume stacklab-qa-api"(?![^>]*disabled)/);
   assert.doesNotMatch(paused, /aria-label="Start stacklab-qa-api"/);
-  assert.match(paused, /aria-label="Remove stacklab-qa-api"[^>]*disabled/);
-  assert.match(paused,/>Resume<\/button>/);
-  assert.doesNotMatch(paused,/>Pause<\/button>|>Restart<\/button>|>Start<\/button>/);
+  assert.match(paused, /aria-label="Delete stacklab-qa-api"[^>]*disabled/);
+  assert.match(paused,/role="menuitem"[^>]*>Resume<\/button>/);
+  assert.doesNotMatch(paused,/role="menuitem"[^>]*>(Pause|Restart|Start)<\/button>/);
   assert.match(list(rowKey(rows[0]),{modal:"rename"}),/name="newName"[^>]*value="stacklab-qa-api"/);
   const { ContainerDialog } = await vite.ssrLoadModule("/src/components/ContainerDialog.tsx");
   const recreate = renderToStaticMarkup(h(ContainerDialog,{
@@ -227,7 +221,7 @@ test("Overview renders demo, empty, refreshing, stale and cleared states", async
 
   assert.match(selected, /class="terminal-bar".*?Terminal<\/button>/s);
   assert.doesNotMatch(selected, /Filter log lines/);
-  for (const text of ["Select all containers matching filters", "Delete selected", "Terminal", "Files", "Logs", "Stats", "Open logs"]) {
+  for (const text of ["Select all containers matching filters", "Terminal", "Files", "Logs", "Stats", "Open logs"]) {
     assert.ok(selected.includes(text),text);
   }
   assert.match(selected, /aria-label="Select stacklab-qa-api"/);
@@ -236,9 +230,19 @@ test("Overview renders demo, empty, refreshing, stale and cleared states", async
   assert.match(selected, /Container details/);
   assert.match(selected, /Copy image name/);
   assert.match(selected, /Published ports.*18080.*8000/s);
-  assert.match(selected,/Test in API client/);
-  assert.doesNotMatch(selected,/Open in API client/);
-  assert.match(list("",{sources:[{engine:"local",label:"Docker"},{engine:"rootless",label:"Rootless"}]}),/Filter by runtime/);
+  assert.match(selected,/Open in TestLab/);
+  assert.doesNotMatch(selected,/Test in API client/);
+  assert.doesNotMatch(list("",{sources:[{engine:"local",label:"Docker"},{engine:"rootless",label:"Rootless"}]}),/Filter by runtime|All runtimes/);
+  const place = sources => renderToStaticMarkup(h(ContainerDialog,{modal:"create",rows:[],sources}));
+  const docker={engine:"local",label:"Local Docker",images:[]};
+  const both=place([{...native,images:[]},docker]);
+  assert.match(both,/<input type="hidden" name="runtime" value="native"/);
+  assert.doesNotMatch(both,/Choose a runtime|Local Docker/);
+  assert.match(place([docker]),/name="runtime" value="local".*StackLab Engine is not running, so this goes to Local Docker/s);
+  const { EngineCenter } = await vite.ssrLoadModule("/src/screens/EngineCenter.tsx");
+  const center = renderToStaticMarkup(h(EngineCenter,{navigate:()=>{}}));
+  assert.match(center,/StackLab Engine/);
+  assert.doesNotMatch(center,/Available engines|Rootless Podman|Private Docker|Remote Docker/);
   const multi = {...rows[0],ports:[...rows[0].ports,
     {host:"19090",target:"9090\/tcp",ip:"0.0.0.0"},{host:"18081",target:"8081\/udp",ip:"127.0.0.1"}]};
   const ports = list(rowKey(multi),{rows:[multi]});
@@ -251,7 +255,6 @@ test("Overview renders demo, empty, refreshing, stale and cleared states", async
   assert.match(opened,/Import Postman environment/);
   assert.match(opened,/Send a request to see the response/);
   assert.match(selected, /Close container details/);
-  assert.match(app, /About StackLab/);
   assert.doesNotMatch(app, /class="stack-brand"/);
   const { SystemGrid } = await vite.ssrLoadModule("/src/components/About.tsx");
   const system = renderToStaticMarkup(h(SystemGrid, {info:{memory:16567000000,uptime:31620}}));
@@ -269,21 +272,6 @@ test("Overview renders demo, empty, refreshing, stale and cleared states", async
   assert.match(renderToStaticMarkup(h(WelcomePage,{error:"Password rejected"})), /Setup did not finish.*Password rejected.*Set up StackLab/s);
   assert.doesNotMatch(app, /Preview only/);
 
-  const normal = show();
-  for (const label of ["All containers", "Running", "CPU", "Memory", "Disk", "Host network", "Recently created", "stacklab-qa-api"]) {
-    assert.ok(normal.includes(label), label);
-  }
-  assert.match(show({ rows: [] }), /This engine has no containers/);
-  assert.match(show({ header: { server, busy: true } }), /Refreshing overview/);
-  assert.match(show({ header: { server: "", busy: false } }), /Stale snapshot/);
-  const empty = show({ rows: [] });
-  for (const label of ["Docker resources", "Network activity", "View Docker networks", "Last request"]) {
-    assert.ok(empty.includes(label), label);
-  }
-  assert.doesNotMatch(empty, /SSH/);
-  assert.doesNotMatch(empty, /Recently created/);
-  assert.match(show({ header: {server, busy:false, failures:["Private Docker"]} }), /Unavailable: Private Docker/);
-  assert.match(show({ rows: [{ ...rows[0], health: "unhealthy" }] }), /1 unhealthy/);
   const icons = [...opened.matchAll(/src="(\/icons\/[^"]+)"/g)];
   assert.ok(icons.length > 0);
   for (const [, path] of icons) assert.ok(statSync(root + "public" + path).size > 0, path);
@@ -329,6 +317,8 @@ test("JSON editor renders tools, escaped tokens and a large payload fallback", a
   const colored = render(sample);
   for (const kind of ["key","string","number","boolean","null","separator","bracket"])
     assert.ok(colored.includes('class="json-' + kind + '"'),kind);
-  assert.match(render("{"),/Invalid JSON/);
+  assert.match(render("{"),/Finish this object/);
+  assert.match(render('{"a":1,}'),/<b>1<\/b>.*Line 1: Remove the extra comma.*>Fix</s);
+  assert.match(render('{"a":"{{x}}"}'),/json-variable/);
   assert.match(render(JSON.stringify("a".repeat(64001))),/data-rich="false"/);
 });

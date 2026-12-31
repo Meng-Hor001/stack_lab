@@ -1,4 +1,4 @@
-use super::{run, Docker};
+use super::{backup::valid_name, run, volume::IMAGE, Docker};
 use crate::domain::{valid_id, Result};
 use serde_json::{json, Value};
 
@@ -46,6 +46,18 @@ fn entries(raw: &str) -> Value {
     json!({"entries":rows})
 }
 
+fn text(raw: &str) -> Result<Value> {
+    let text = raw
+        .strip_prefix('<')
+        .and_then(|s| s.strip_suffix('>'))
+        .ok_or("Unable to preview file.")?;
+    if text.contains('\0') {
+        return Err("Binary file. Only text previews are supported.".into());
+    }
+    let end = text.floor_char_boundary(65536.min(text.len()));
+    Ok(json!({"text":&text[..end],"truncated":end<text.len()}))
+}
+
 impl Docker {
     pub fn tool(&self, id: &str, server: &str, operation: &str, path: &str) -> Result<Value> {
         if server != self.server || !valid_id(id) || !valid_path(path) {
@@ -78,15 +90,66 @@ impl Docker {
         if operation == "list" {
             return Ok(entries(&raw));
         }
-        let text = raw
-            .strip_prefix('<')
-            .and_then(|s| s.strip_suffix('>'))
-            .ok_or("Unable to preview file.")?;
-        if text.contains('\0') {
-            return Err("Binary file. Only text previews are supported.".into());
+        text(&raw)
+    }
+
+    /// Reads a folder or a text file of a volume. A short-lived container without a network
+    /// mounts the volume read-only, so nothing in it can change.
+    pub fn volume_files(&self, name: &str, operation: &str, path: &str) -> Result<Value> {
+        if !valid_name(name) || !valid_path(path) {
+            return Err("Invalid volume or path.".into());
         }
-        let end = text.floor_char_boundary(65536.min(text.len()));
-        Ok(json!({"text":&text[..end],"truncated":end<text.len()}))
+        let script = match operation {
+            "list" => LIST,
+            "preview" => PREVIEW,
+            _ => return Err("Unknown operation.".into()),
+        };
+        self.verify()?;
+        // Mounting a missing volume would create it.
+        let found = run(
+            &self.socket,
+            &["volume", "inspect", "--format", "{{.Name}}", "--", name],
+        )
+        .map_err(|_| "The volume no longer exists. Refresh the list.")?;
+        if found != name {
+            return Err("The volume changed. Refresh the list.".into());
+        }
+        run(
+            &self.socket,
+            &["image", "inspect", "--format", "{{.Id}}", IMAGE],
+        )
+        .map_err(|_| "Download alpine:3.21 first. StackLab uses it to read volumes.")?;
+        let mount = format!("type=volume,src={name},dst=/data,volume-nocopy,readonly");
+        let inside = format!("/data{}", if path == "/" { "" } else { path });
+        let raw = run(
+            &self.socket,
+            &[
+                "run",
+                "--rm",
+                "--pull=never",
+                "--network=none",
+                "--read-only",
+                "--cap-drop=ALL",
+                "--cap-add=DAC_READ_SEARCH",
+                "--security-opt=no-new-privileges",
+                "--mount",
+                &mount,
+                "--entrypoint",
+                "/bin/sh",
+                IMAGE,
+                "-c",
+                script,
+                "stacklab",
+                &inside,
+            ],
+        )
+        .map_err(|_| "Cannot read this path. It may have changed. Reload the files.")?;
+        self.verify()?;
+        if operation == "list" {
+            Ok(entries(&raw))
+        } else {
+            text(&raw)
+        }
     }
 
     #[cfg(target_os = "linux")]

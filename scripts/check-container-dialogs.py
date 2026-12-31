@@ -71,7 +71,7 @@ def exercise(session):
     # Only the in-memory workspace renders this control. Never reset it.
     element('[aria-label="Reset demo"]')
     for toggle in ("Collapse sidebar", "Expand sidebar"):
-        click('.side-link[aria-label="API client"]')
+        click('.side-link[aria-label="TestLab"]')
         element('.api-client [aria-label="New request"]')
         click('.side-link[aria-label="Containers"]')
         element('.inventory-row b[title="stacklab-qa-api"]')
@@ -94,7 +94,7 @@ def exercise(session):
     submit("Pause")
     element('[aria-label="Resume dialog-check"]')
     click('[data-selected=true] [data-action=more]')
-    if not js("""document.querySelector('[aria-label="Remove dialog-check"]')?.disabled"""):
+    if not js("""document.querySelector('[aria-label="Delete dialog-check"]')?.disabled"""):
         raise RuntimeError("Paused container can be removed")
     click('[data-selected=true] [data-action=more]')
     click('[aria-label="Resume dialog-check"]')
@@ -112,7 +112,7 @@ def exercise(session):
     menu("Edit and recreate")
     wait("scrollable editor", lambda: js("""Array.from(document.querySelectorAll('dialog[open] .sheet-body'))
         .some(d => d.scrollHeight > d.clientHeight && d.scrollTop === 0)"""))
-    click("dialog[open] button", "Check conflicts")
+    click("dialog[open] button", "Check name and ports")
     element('dialog[open] [role="alert"]', "Port 18080 is already in use")
     js("document.querySelector('dialog[open] .sheet-body').scrollTo(0, 10000)")
     wait("editor scroll", lambda: js("document.querySelector('dialog[open] .sheet-body').scrollTop > 0"))

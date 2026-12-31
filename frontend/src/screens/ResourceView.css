@@ -5,17 +5,19 @@
 .res-inventory .page-head { padding-inline: 20px; }
 .res-note { margin: 12px 20px 0; }
 .res-inventory .terminal-bar { flex: none; }
-.res-grid { min-width: 540px; display: grid; align-items: center; gap: 12px; padding: 0 20px; grid-template-columns: 18px minmax(0,1fr) 128px 176px 96px 32px; }
-.res-grid > .icon-btn { justify-self: end; color: var(--color-muted); }
+.res-grid { min-width: 540px; display: grid; align-items: center; gap: 12px; padding: 0 20px; grid-template-columns: 18px minmax(0,1fr) 112px 156px 92px var(--row-actions); }
+.resources { --row-actions: 212px; }
+.resources[data-page=Volumes] { --row-actions: 224px; }
+.resources[data-page=Networks] { --row-actions: 126px; }
 .res-grid .row-open { grid-column: 2 / 6; }
 .res-grid code { font-size: 13px; color: var(--color-soft); overflow: hidden; text-overflow: ellipsis; }
-.res-size { gap: 12px; }
-.res-size > i { flex: none; width: 100px; height: 4px; border-radius: 2px; background: var(--color-line); }
+.res-size { gap: 12px; padding-right: 12px; }
+.res-size > i { flex: none; width: 72px; height: 4px; border-radius: 2px; background: var(--color-line); }
 .res-size > i > b { display: block; height: 100%; border-radius: 2px; background: var(--color-muted); }
 .inventory-row[data-selected=true] .res-size > i > b { background: var(--color-soft); }
 .res-size > code { flex: 1; text-align: right; }
 .res-grid .res-size > code, .res-grid .res-subnet { color: var(--color-ink); }
-.res-links { font-size: 13px; color: var(--color-muted); }
+.res-links { white-space: nowrap; font-size: 13px; color: var(--color-muted); }
 .res-links[data-usage=linked] { color: var(--color-soft); }
 .res-links[data-usage=unknown] { color: var(--color-amber); }
 .res-copy { width: 22px; height: 22px; display: inline-flex; vertical-align: middle; margin-left: 4px; }
@@ -67,7 +69,10 @@ dialog.sheet[data-wide=true]:has(.sheet-logs) { width: 720px; }
 .builtin strong { display: block; font: 500 14px/20px var(--font-sans); }
 .builtin small { font-size: 13px; color: var(--color-muted); }
 @container (max-width: 700px) {
-  .res-grid { grid-template-columns: 18px minmax(0,1fr) 90px 108px 70px 32px; }
+  .res-grid { gap: 10px; grid-template-columns: 18px minmax(0,1fr) 72px 76px 84px 108px; }
+  .resources[data-page=Networks] .res-grid { grid-template-columns: 18px minmax(0,1fr) 72px 110px 84px 70px; }
+  .res-inventory .row-actions span { display: none; }
+  .resources:not([data-page=Networks]) .container-heading > button:nth-of-type(3) { justify-self: end; margin-right: 12px; }
   .res-size > i { display: none; }
   .builtin > div { grid-template-columns: 1fr; gap: 10px; }
 }
@@ -77,3 +82,13 @@ dialog.sheet[data-wide=true]:has(.sheet-logs) { width: 720px; }
 /* Detach shows when a row is pointed at or focused, as the design lists only the address. */
 .res-member .link { opacity: 0; }
 .res-member:is(:hover, :focus-within) .link { opacity: 1; }
+
+.res-reach p { margin: 8px 0 0; font-size: 13px; line-height: 19px; color: var(--color-muted); }
+.res-reach p code { font-size: 12px; color: var(--color-soft); }
+.res-reach > div { display: flex; align-items: center; gap: 8px; height: 36px; border-top: 1px solid var(--color-line); }
+.res-reach > p + div { margin-top: 10px; }
+.res-reach > div code { flex: 1; min-width: 0; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: text; }
+.res-reach small { font-size: 12px; color: var(--color-muted); }
+.network-choice { display: flex; align-items: flex-start; gap: 10px; font: 500 13px/18px var(--font-sans); }
+.network-choice > span { display: block; }
+.network-choice small { display: block; margin-top: 2px; font: 400 12px/17px var(--font-sans); color: var(--color-muted); }

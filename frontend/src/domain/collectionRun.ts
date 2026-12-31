@@ -1,5 +1,6 @@
 import { destination, resolveRequest, reviewTemplate, type Environment, type Saved } from "./apiLibrary.ts";
 import { checkProblem, evaluateChecks, emptyChecks, readPointer } from "./responseChecks.ts";
+import { runTest, testProblem } from "./responseTests.ts";
 import { capture } from "./captures.ts";
 import { fillPath, originOf, pathNames, pathValue, type Draft, type Reply } from "./requests.ts";
 import { publishedServices, targetKey } from "./serviceLink.ts";
@@ -54,6 +55,8 @@ export function planRun(steps:Step[], env:Environment|undefined, services:Servic
   return steps.map(step => {
     const problem=step.request.checks && checkProblem(step.request.checks);
     if(problem)throw Error(step.request.name+" · "+problem);
+    const unfinished=step.request.tests?.map(testProblem).find(Boolean);
+    if(unfinished)throw Error(step.request.name+" · "+unfinished);
     const priorOrigin = previous;
     const planned = known;
     const draft = build(step,planned,services,priorOrigin ? {origin:priorOrigin} : undefined);
@@ -87,14 +90,14 @@ export async function executeRun(plan:ReturnType<typeof planRun>, send:(d:Draft)
     try {
       const draft = item.resolve(prior,env);
       row.result = "Request error";
-      prior = await send(draft);
+      const reply = prior = await send(draft);
       if (signal.aborted) row.result = "Cancelled";
       else {
         row.status = prior.status;
         row.ms = prior.ms;
         const checks = item.step.request.checks ?? emptyChecks;
-        row.checks = evaluateChecks(prior,checks);
-        if (!checks.status) row.checks.unshift({label:"HTTP 2xx",passed:prior.status >= 200 && prior.status < 300});
+        row.checks = [...evaluateChecks(prior,checks),...(item.step.request.tests ?? []).map(test => runTest(reply,test))];
+        if (!checks.status && !item.step.request.tests?.some(test => test.from === "status")) row.checks.unshift({label:"HTTP 2xx",passed:prior.status >= 200 && prior.status < 300});
         row.result = row.checks.every(c => c.passed) ? "Passed" : "Failed";
         if (env && row.result === "Passed" && item.step.request.captures?.length)
           env = {...env,variables:capture(env.variables,prior,item.step.request.captures).variables};

@@ -19,7 +19,7 @@ test("desktop shows resource creation, protected deletion and attached container
   const { ResourceView } = await vite.ssrLoadModule("/src/screens/ResourceView.tsx");
   const data = await demoInventory().resourceInventory();
   const runtime = "Local Docker";
-  const header = {busy:false,sources:[{engine:"local",server:data.server,label:runtime}]};
+  const header = {busy:false,sources:[{engine:"local",server:data.server,label:runtime,images:["alpine:3.21"]}]};
   const { resourceRows } = await vite.ssrLoadModule("/src/domain/resources.ts");
   const show = (page, overrides={}, open=true) => {
     const groups=[{runtime,data:{...data,...overrides}}];
@@ -51,7 +51,7 @@ test("desktop shows resource creation, protected deletion and attached container
   const { ResourceLinks }=await vite.ssrLoadModule("/src/components/ResourceLinks.tsx");
   const tree=renderToStaticMarkup(h(ResourceLinks,{row:{id:member.id,runtime:{server:data.server,label:runtime}},
     groups:[{runtime,data:{...data,networks:[net],references:[member]}}]}));
-  assert.match(tree,/Resource connections/);
+  assert.match(tree,/Image, volumes and networks/);
   assert.match(tree,/title="qa"/);
   const {ContainerDialog}=await vite.ssrLoadModule("/src/components/ContainerDialog.tsx");
   const source={label:runtime,engine:"local",images:["example:latest"]};
@@ -66,6 +66,20 @@ test("desktop shows resource creation, protected deletion and attached container
   assert.match(settings,/Maximum retries/);
   assert.match(panel,/qa:\/data:ro/);
   assert.match(show("Volumes"),/Create volume/);
+  assert.match(show("Volumes"),/Last backup: none yet/);
+  assert.match(show("Volumes"),/>Browse files</);
+  assert.doesNotMatch(images,/>Remove tag</);
+  assert.match(show("Images",{images:[{...data.images[0],tags:["a:1","a:2"]}]}),/>Remove tag</);
+  // Your own networks come first, and Docker's own ones say so.
+  const mixed=show("Networks",{networks:[{...net,id:"b".repeat(64),name:"none",driver:"null",builtin:true},net],references:[member]},false);
+  assert.ok(mixed.indexOf('title="qa"') < mixed.indexOf('title="none"'));
+  assert.match(mixed,/Local Docker · Built-in/);
+  assert.doesNotMatch(mixed,/>null</);
+  assert.match(show("Volumes",{},false),/title="Volume">Volume</);
+  assert.match(show("Volumes",{},false),/aria-label="Back up [^"]+"/);
+  assert.match(show("Images",{},false),/aria-label="Run [^"]+"/);
+  assert.match(show("Networks",{networks:[{...net,builtin:true},net],references:[member]},false),/aria-label="Delete qa" disabled=""/);
+  for (const text of ["Load file","Save to file"]) assert.ok(images.includes(text), text);
   const empty = show("Volumes",{volumes:[],references:[]});
   assert.match(empty,/Create volume/);
   const detached = show("Networks",{references:[]});

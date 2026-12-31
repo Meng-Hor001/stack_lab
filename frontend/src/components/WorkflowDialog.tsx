@@ -38,7 +38,7 @@ export function WorkflowDialog({row,close,refresh}:{row:Container;close:()=>void
     }
   }
   return <ConfirmDialog open title="Local workflow" confirm="Run checks" cancel="Close" blocked={invalid}
-    facts={[["Container",row.name],["Runtime",runtime?.label]]}
+    facts={[["Container",row.name],["Engine",runtime?.label]]}
     description="Send up to six GET requests in order. Stop at the first failure. No credentials or retries."
     pending={pending || undefined} error={error} onClose={close} onConfirm={()=>void run(false)}>
     <fieldset className="grid gap-3" disabled={!!pending} onChange={()=>show(undefined)}>

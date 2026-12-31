@@ -7,6 +7,12 @@ pub enum ResourceAction {
         id: String,
         reference: String,
     },
+    /// Removes one of several tags. The image stays.
+    UntagImage {
+        id: String,
+        reference: String,
+    },
+    ClearBuildCache {},
     ConnectNetwork {
         id: String,
         name: String,
@@ -22,6 +28,9 @@ pub enum ResourceAction {
     },
     CreateNetwork {
         name: String,
+        /// Containers reach each other, but nothing outside the network.
+        #[serde(default)]
+        internal: bool,
     },
     CreateVolume {
         name: String,
@@ -48,6 +57,8 @@ impl ResourceAction {
     pub fn title(&self) -> &'static str {
         match self {
             Self::TagImage { .. } => "Tag image",
+            Self::UntagImage { .. } => "Remove tag",
+            Self::ClearBuildCache {} => "Clear build cache",
             Self::ConnectNetwork { .. } => "Connect network",
             Self::DisconnectNetwork { .. } => "Disconnect network",
             Self::PullImage { .. } => "Pull image",
@@ -104,6 +115,8 @@ impl ResourceAction {
         use ResourceAction::*;
         let valid = match self {
             TagImage { id, reference } => image_id(id) && tag_ok(reference),
+            UntagImage { id, reference } => image_id(id) && reference_ok(reference),
+            ClearBuildCache {} => true,
             ConnectNetwork {
                 id,
                 name,
@@ -116,7 +129,7 @@ impl ResourceAction {
             } => valid_id(id) && name_ok(name) && !protected_network(name) && valid_id(container),
             PullImage { reference } => reference_ok(reference),
             CreateVolume { name } => name_ok(name),
-            CreateNetwork { name } => name_ok(name) && !protected_network(name),
+            CreateNetwork { name, .. } => name_ok(name) && !protected_network(name),
             RunImage { id, name } => image_id(id) && name_ok(name),
             DeleteImage { id, tag } => image_id(id) && tag.as_deref().is_none_or(reference_ok),
             DeleteVolume { name, created } => {
@@ -144,7 +157,8 @@ fn resource_arguments_are_data() {
     assert!(reference_ok("registry.example:5000/team/worker:1.2.3"));
     assert!(!reference_ok("https://example.org/image"));
     assert!(ResourceAction::CreateNetwork {
-        name: "bridge".into()
+        name: "bridge".into(),
+        internal: false,
     }
     .validate()
     .is_err());

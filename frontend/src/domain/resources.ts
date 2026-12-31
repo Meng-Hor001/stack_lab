@@ -1,5 +1,7 @@
 export type ResourcePage = "Images" | "Networks" | "Volumes";
-export type Page = "Logs" | "Disk cleanup" | "Backup Center" | "API client" | "Overview" | "Monitoring" | "Containers" | "Engine Center" | "Settings" | ResourcePage;
+export type Page = "Disk cleanup" | "Backup Center" | "TestLab" | "Containers" | "Engine Center" | "Settings" | ResourcePage;
+/** Pages that open inside Settings. */
+export const inSettings = (page: Page) => page === "Settings" || page === "Engine Center" || page === "Backup Center" || page === "Disk cleanup";
 type Endpoint = { network_id: string; aliases: string[] | null; ipv4: string; ipv6: string };
 type Mount = { kind: string; name: string | null; destination: string; writable: boolean };
 export type Resources = {
@@ -21,14 +23,21 @@ export type DeleteResource =
   | { kind: "delete_volume"; name: string; created: string }
   | { kind: "delete_network"; id: string; name: string };
 export type ResourceAction = DeleteResource
-  | { kind:"tag_image"; id:string; reference:string }
+  | { kind:"tag_image"|"untag_image"; id:string; reference:string }
+  | { kind:"clear_build_cache" }
   | { kind:"connect_network"|"disconnect_network"; id:string; name:string; container:string }
   | { kind: "pull_image"; reference: string }
   | { kind: "run_image"; id: string; name: string }
-  | { kind: "create_network" | "create_volume"; name: string };
+  | { kind: "create_network"; name: string; internal?: boolean }
+  | { kind: "create_volume"; name: string };
 
 type Entry = {
   candidates?: {id:string;name:string}[];
+  /** The image has other tags, so this one can go without deleting the image. */
+  extraTag?: boolean;
+  /** Containers on this network find each other by name. */
+  named?: boolean;
+  internal?: boolean;
   target?: DeleteResource;
   protection?: string;
   driverOptions?:boolean;
@@ -38,13 +47,18 @@ type Entry = {
   subnet?: string;
   cells: string[];
   details: [string, string][];
-  services: { id: string; name: string; state: string; info?: string }[];
+  services: { id: string; name: string; state: string; info?: string; names?: string[] }[];
 };
 export function size(bytes: number | null) {
   if (bytes == null) return "Unavailable";
   if (bytes < 1000) return bytes + " B";
   const unit = Math.min(3, Math.floor(Math.log10(bytes) / 3));
   return Number((bytes / 1000 ** unit).toFixed(2)) + [" B", " KB", " MB", " GB"][unit];
+}
+
+/** The names other containers use. Engines also add the short container ID, which nobody types. */
+function reachable(container: { id: string; name: string }, aliases: string[] | null) {
+  return [...new Set([container.name, ...aliases ?? []])].filter(name => name && !container.id.startsWith(name));
 }
 
 export function entries(data: Resources, page: ResourcePage): Entry[] {
@@ -57,7 +71,8 @@ export function entries(data: Resources, page: ResourcePage): Entry[] {
       const tagged = split > tag.lastIndexOf("/");
       return {
         target: { kind: "delete_image", id: image.id, tag: tag || null },
-        protection: tags && tags.length > 1 ? "Remove extra tags with Docker before deleting this image." : undefined,
+        protection: tags && tags.length > 1 ? "This image has other tags. Use Remove tag to remove this one." : undefined,
+        extraTag: !!tag && !!tags && tags.length > 1,
         key: image.id + "/" + tag,
         title: tag || "Untagged image", bytes: image.size,
         cells: [tagged ? tag.slice(0, split) : tag || "<none>", tagged ? tag.slice(split + 1) : "—",
@@ -70,9 +85,9 @@ export function entries(data: Resources, page: ResourcePage): Entry[] {
   if (page === "Networks") return data.networks.map(n => {
     const services = refs.flatMap(r => Object.entries(r.networks)
       .filter(([name,e]) => e.network_id === n.id || name === n.name)
-      .map(([,e]) => ({ ...r, info: [e.ipv4, e.ipv6, ...(e.aliases ?? [])].filter(Boolean).join(" · ") })));
+      .map(([,e]) => ({ ...r, names: reachable(r, e.aliases), info: [e.ipv4, e.ipv6, ...(e.aliases ?? [])].filter(Boolean).join(" · ") })));
     const details: Entry["details"] = [["ID", n.id], ["Type", n.builtin ? "Built-in" : "User-defined"],
-      ["Internal", n.internal ? "Yes" : "No"]];
+      ["Internet", n.internal ? "Blocked" : n.driver === "null" ? "None" : "Allowed"]];
     for (const p of n.pools ?? []) {
       if (p.subnet) details.push(["Subnet", p.subnet]);
       if (p.gateway) details.push(["Gateway", p.gateway]);
@@ -80,7 +95,7 @@ export function entries(data: Resources, page: ResourcePage): Entry[] {
     }
     const candidates = !n.builtin && n.scope==="local" && n.driver==="bridge" && data.references ?
       refs.filter(r=>r.state==="running" && !services.some(s=>s.id===r.id)).map(({id,name})=>({id,name})) : undefined;
-    return { candidates, target: {kind: "delete_network", id: n.id, name: n.name},
+    return { candidates, named: !n.builtin && n.driver === "bridge", internal: n.internal, target: {kind: "delete_network", id: n.id, name: n.name},
       protection: n.builtin || n.scope !== "local" ? "Built-in and non-local networks are protected." : undefined,
       key: n.id, title: n.name, subnet: n.pools?.find(p => p.subnet)?.subnet ?? undefined,
       cells: [n.name, n.driver, n.scope, count(services.length)], details, services };
@@ -157,12 +172,19 @@ export function deletionBlock(row: ResourceRow) {
   return row.target ? "" : "This resource cannot be deleted.";
 }
 
-export function volumeBackupBlock(row:ResourceRow) {
+/** The small image that reads and writes volumes. */
+export const helperImage = "docker.io/library/alpine:3.21";
+/** False when the engine could not list its images, because the image may be there. */
+export function needsHelper(runtime?: { images: string[]; images_unavailable?: boolean }) {
+  return !!runtime && !runtime.images_unavailable && !runtime.images.some(tag => /^(docker\.io\/library\/)?alpine:3\.21$/.test(tag));
+}
+/** `stopping` allows running containers, because the backup stops them first. */
+export function volumeBackupBlock(row:ResourceRow, stopping = false) {
   if (row.target?.kind !== "delete_volume" || row.driverOptions || row.protection ||
       row.details.some(([key,value])=>key==="Anonymous" && value==="Yes") ||
       !/^[a-zA-Z0-9][a-zA-Z0-9_.-]{1,127}$/.test(row.title) || /^[a-f0-9]{64}$/i.test(row.title))
     return "Select an ordinary local named volume with a known creation time.";
   if(row.usage==="unknown") return "Refresh to verify all attachments.";
-  if(row.services.some(s=>!["created","exited"].includes(s.state)))
-    return "Stop every attached container before backup.";
+  if(row.services.some(s=>!["created","exited"].includes(s.state) && !(stopping && s.state==="running")))
+    return "Stop every container that uses it before backup.";
 }

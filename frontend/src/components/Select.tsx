@@ -104,7 +104,7 @@ export function Select({ children, className = "", ...props }: ComponentProps<"s
     event.preventDefault();
     event.stopPropagation();
   }
-  const label = props["aria-label"] ?? (props.name === "image" ? "Local image" : props.name === "runtime" ? "Runtime" : "Workspace");
+  const label = props["aria-label"] ?? (props.name === "image" ? "Local image" : props.name === "runtime" ? "Engine" : "Workspace");
   return <>
     <button ref={trigger} type="button" role="combobox" aria-label={label} aria-expanded={open}
       aria-controls={open ? id : undefined} aria-activedescendant={open ? id + active : undefined}

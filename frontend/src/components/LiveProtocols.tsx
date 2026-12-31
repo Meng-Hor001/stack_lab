@@ -1,62 +1,7 @@
-import {useEffect,useRef,useState} from "react";
-import {cancelRequest,grpcCall,protoMethods,sendRequest} from "../inventory";
-import {bearer,oauthOrigin,tokenRequest,beginCode,exchange,session,type Session} from "../domain/oauthClient";
+import {useEffect,useState} from "react";
+import {grpcCall,protoMethods} from "../inventory";
 import {commandError} from "../ipc/errors";
 import {keepDraft,protocolDrafts} from "../state/openTabs";
-
-export function ClientGrant({back,apply}:{back:()=>void;apply:(url:string,token:Session)=>void}) {
-  const [code,choose]=useState(false);
-  const [flow,start]=useState<Awaited<ReturnType<typeof beginCode>> & {resource:string}>();
-  const [busy,wait]=useState(false);
-  const [error,fail]=useState("");
-  const current=useRef("");
-  useEffect(()=>()=>{if(current.current) void cancelRequest(current.current).catch(()=>{}); current.current="";},[]);
-  return <div className="live-protocol"><form onSubmit={async e=>{
-    e.preventDefault();
-    if(current.current) return;
-    const form=new FormData(e.currentTarget);
-    const field=(name:string)=>String(form.get(name)??"").trim();
-    try {
-      const url=flow?.resource ?? field("resource");
-      oauthOrigin(url);
-      if(code && !flow) {
-        wait(true); fail("");
-        start({resource:url,...await beginCode(field("authorize"),field("token"),field("client"),field("redirect"),field("scope"))});
-        return;
-      }
-      const request=flow ? exchange(flow,field("callback")) : tokenRequest(field("token"),field("client"),String(form.get("secret")),field("scope"));
-      current.current=request.id;
-      wait(true); fail("");
-      const started=Date.now();
-      const reply=await sendRequest(request);
-      if(current.current===request.id) apply(url,flow ? session(reply,started,flow.endpoint,flow.client) : bearer(reply,started));
-    } catch { fail("Token unavailable. Verify endpoints, credentials, scope and callback. Restart sign-in if the code expired."); }
-    finally {current.current="";wait(false);}
-  }}>
-    <h1>OAuth 2.0</h1><label className="field">Grant type<select disabled={busy} value={code?"code":"client"} onChange={e=>{choose(e.target.value==="code");start(undefined);fail("");}}>
-      <option value="client">Client credentials</option><option value="code">Authorization code with PKCE</option>
-    </select></label>
-    <p>Tokens stay in this HTTP tab. Verify both destinations before continuing.</p>
-    <fieldset disabled={busy || !!flow}>
-      {code && <><label className="field">Authorization endpoint<input required name="authorize" type="url"/></label>
-      <label className="field">Registered loopback redirect URI<input required name="redirect" type="url" placeholder="http://127.0.0.1:8765/callback"/></label></>}
-      <label className="field">Token endpoint<input required name="token" type="url" placeholder="https://auth.example.com/token"/></label>
-      <label className="field">Client ID<input required name="client" autoComplete="off"/></label>
-      {!code && <label className="field">Client secret<input required type="password" name="secret" autoComplete="off"/></label>}
-      <label className="field">Scope (optional)<input name="scope"/></label>
-      <label className="field">API request URL<input required name="resource" type="url" placeholder="https://api.example.com/orders"/></label>
-    </fieldset>
-    {flow && <>
-      <p>Copy this link into your browser. After signing in, paste the full redirected address here within ten minutes. The loopback page may fail to load. Use a port with no running service.</p>
-      <label className="field">Sign-in link<input readOnly value={flow.url} onFocus={e=>e.target.select()}/></label>
-      <label className="field">Redirected address<input type="password" required autoComplete="off" name="callback"/></label>
-      <button className="btn" type="button" disabled={busy} onClick={()=>{start(undefined);fail("");}}>Restart sign-in</button>
-    </>}
-    {error && <p role="alert">{error}</p>}
-    <div><button className="btn primary" disabled={busy}>{busy?"Requesting…":code && !flow?"Create sign-in link":"Request token and open HTTP"}</button>
-    <button type="button" className="btn" onClick={back}>Back to HTTP</button></div>
-  </form></div>;
-}
 
 export function LiveGrpc({workspace}:{workspace:string}){
   const [kept]=useState(()=>protocolDrafts(workspace).rpc);

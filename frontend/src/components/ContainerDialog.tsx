@@ -5,9 +5,10 @@ import { Facts } from "./ConfirmDialog";
 import { Icon } from "./Icon";
 import { Select } from "./Select";
 import { nameFor } from "../domain/dockerRun";
-import { isRemote, type Runtime } from "../domain/runtimes";
+import { isRemote, mainRuntime, type Runtime } from "../domain/runtimes";
+import { Destination } from "./Destination";
 import { useState, type FormEvent, type RefObject } from "react";
-import { demo, desktop, readPorts, duplicateName, engineLabel, checkConflicts, label, type Container, type Action } from "../inventory";
+import { demo, desktop, engine, readPorts, duplicateName, engineLabel, checkConflicts, label, type Container, type Action } from "../inventory";
 
 type Props = {
   settings?:Settings; events?:HistoryEntry[];
@@ -37,10 +38,11 @@ const descriptions = {
   stop: "Requests to the published port may fail until the container starts again.",
   restart: "Existing connections may close while the container restarts.",
   start: "Run the configured process on the selected engine.",
-  remove: "Remove this container from the selected engine. Its writable layer is lost. Volumes are kept.",
+  remove: "Delete this container from the selected engine. Its writable layer is lost. Volumes are kept.",
 };
 
-const progress: Record<string,string> = { stop:"Stopping…", start:"Starting…", restart:"Restarting…", remove:"Removing…", create:"Creating…" };
+const verbs: Record<string,string> = { remove: "Delete" };
+const progress: Record<string,string> = { stop:"Stopping…", start:"Starting…", restart:"Restarting…", remove:"Deleting…", create:"Creating…" };
 
 function CreateFields({ rows, target,copyFrom,namedVolumes,settings }: { settings?:Settings; namedVolumes?:string[]; copyFrom?: Container; rows: Container[]; target: Runtime }) {
   const [volumes,editVolumes]=useState("");
@@ -71,7 +73,7 @@ function CreateFields({ rows, target,copyFrom,namedVolumes,settings }: { setting
       <PortFields source={copyFrom} rows={rows} recreate={!!settings}/>
       {check.port && <small className="invalid" role="alert">{check.port}</small>}
       <div className="create-check">
-        <span>{check.clear ? <b role="status">No conflicts in this snapshot</b> : isRemote(target) ? "Binds to 127.0.0.1 on the remote host" : "Only this computer can open it"}</span>
+        <span>{check.clear ? <b role="status">Name and ports are free</b> : isRemote(target) ? "Binds to 127.0.0.1 on the remote host" : "Only this computer can open it"}</span>
         <button type="button" className="link" onClick={e => {
           const form = e.currentTarget.form!;
           if (!form.reportValidity()) return;
@@ -85,7 +87,7 @@ function CreateFields({ rows, target,copyFrom,namedVolumes,settings }: { setting
               p.protocol, settings ? copyFrom : undefined)).find(Boolean)?.replace(/\.$/, "");
             setCheck({ name: taken || undefined, port, clear: !taken && !port });
           } catch(error) {setCheck({ port: (error as Error).message })}
-        }}>Check conflicts</button>
+        }}>Check name and ports</button>
       </div>
       <details open={!!settings} className="fold"><summary>Environment variables and named volumes<Icon name="chevron" size={14}/></summary>
         <label className="field">Environment variables
@@ -119,23 +121,19 @@ function CreateFields({ rows, target,copyFrom,namedVolumes,settings }: { setting
 }
 
 export function ContainerDialog({ settings,events,namedVolumes,copyFrom,dialog, modal, step, busy, close, submit, sources, rows, row, server, error }: Props) {
-  const [destination, choose] = useState("");
   const [start, startNow] = useState(true);
-  const target = copyFrom ? copyFrom.runtime ?? sources[0] : sources.find(s => s.engine === destination) ?? (sources.length === 1 ? sources[0] : undefined);
+  const verb = verbs[modal ?? ""] ?? label(modal ?? "");
+  const target = copyFrom ? copyFrom.runtime ?? sources[0] : mainRuntime(sources, engine);
   return (
     <dialog ref={dialog} aria-labelledby="action-title" className="sheet" data-wide={modal === "create" || modal === "configure"}
       onCancel={e => { e.preventDefault(); if (!busy) close(); }}>
       {modal && <form key={modal} onSubmit={submit}>
         <div className="sheet-body">
-          <h1 id="action-title">{settings ? "Edit and recreate "+copyFrom?.name : copyFrom ? "Duplicate "+copyFrom.name : modal==="events" ? "Event history" : label(modal) + " container"}</h1>
+          <h1 id="action-title">{settings ? "Edit and recreate "+copyFrom?.name : copyFrom ? "Duplicate "+copyFrom.name : modal==="events" ? "Event history" : verb + " container"}</h1>
           <p>{settings ? "Review sensitive values before creating a stopped replacement under a new name. The original stays intact. Ports use loopback. Re-add mounts manually. Custom networks, privileges, writable data and non-shell probes are excluded." : copyFrom ? "Creates a stopped copy with the original image and suggested limits. Startup, environment, data, networks and ports are excluded unless configured below." : descriptions[modal]}</p>
           {modal === "create" ? <div className="create-form">
-            {copyFrom ? <input type="hidden" name="runtime" value={target?.engine ?? ""}/> : <label className="field" hidden={sources.length === 1}>Runtime
-              <Select name="runtime" required value={target?.engine ?? ""} onChange={e => choose(e.target.value)}>
-                <option value="" disabled>Choose a runtime</option>
-                {sources.map(s => <option key={s.engine} value={s.engine}>{s.label}</option>)}
-              </Select>
-            </label>}
+            <input type="hidden" name="runtime" value={target?.engine ?? ""}/>
+            {!copyFrom && <Destination target={target}/>}
             {target && <CreateFields settings={settings} namedVolumes={namedVolumes} copyFrom={copyFrom} key={target.engine} rows={rows} target={target} />}
             {!copyFrom && target?.images_unavailable && <div className="banner banner-amber"><Icon name="info" size={16}/>Cannot read the local image list. Refresh before creating a container.</div>}
           </div> :
@@ -149,14 +147,14 @@ export function ContainerDialog({ settings,events,namedVolumes,copyFrom,dialog, 
             <Facts items={[["Engine", <span className="inline" title={row?.runtime?.server ?? server}>{demo ? "Demo" : row?.runtime?.label ?? engineLabel}</span>],
               ["Container", row?.name], ["ID", <span className="inline" title={row?.id}>{row?.id.slice(0,12)}</span>]]}/>}
           {error && <div role="alert" className="banner banner-danger"><Icon name="info" size={16}/>{error}</div>}
-          {busy && ["stop","restart","remove","start"].includes(modal) && <div className="banner banner-amber" role="status"><Icon name="info" size={16}/><strong>{label(modal)} requested, waiting for the engine</strong></div>}
+          {busy && ["stop","restart","remove","start"].includes(modal) && <div className="banner banner-amber" role="status"><Icon name="info" size={16}/><strong>{verb} requested, waiting for the engine</strong></div>}
         </div>
         <div className="sheet-actions">
           {modal === "create" && !copyFrom && <><label className="start-now"><input type="checkbox" className="sl-check" name="start" checked={start} onChange={e => startNow(e.target.checked)}/>Start it now</label><div className="spacer"/></>}
           <button type="button" className="btn" disabled={busy} onClick={close}>{modal==="events"?"Close":"Cancel"}</button>
           <button hidden={modal==="events"} disabled={busy || (modal === "create" && (!target || (!copyFrom && !!target.images_unavailable)))}
             className={"btn " + (modal === "remove" || modal === "stop" ? "danger" : "primary")}>
-            {busy ? step || (progress[modal] ?? "Working…") : modal==="configure" ? "Apply" : modal==="create" && !copyFrom && start ? "Create and start" : label(modal)}
+            {busy ? step || (progress[modal] ?? "Working…") : modal==="configure" ? "Apply" : modal==="create" && !copyFrom && start ? "Create and start" : verb}
           </button>
         </div>
       </form>}

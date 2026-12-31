@@ -4,9 +4,25 @@ pub mod workspace;
 use crate::domain::prompt::Prompt;
 use crate::domain::{engine::*, *};
 use std::{
-    sync::Mutex,
+    sync::{Mutex, MutexGuard, TryLockError},
     time::{Duration, Instant},
 };
+
+/// How long a read waits for another short operation on the same engine.
+const READ_WAIT: Duration = Duration::from_secs(3);
+
+fn wait_for<T>(slot: &Mutex<T>, limit: Duration) -> Result<MutexGuard<'_, T>> {
+    let start = Instant::now();
+    loop {
+        match slot.try_lock() {
+            Ok(guard) => return Ok(guard),
+            Err(TryLockError::WouldBlock) if start.elapsed() < limit => {
+                std::thread::sleep(Duration::from_millis(15))
+            }
+            Err(_) => return Err(BUSY.into()),
+        }
+    }
+}
 
 pub struct Session<C> {
     local: Mutex<Option<C>>,
@@ -86,7 +102,15 @@ impl<C: Provider> Session<C> {
         Ok(())
     }
     pub(crate) fn access<T>(&self, engine: Engine, f: impl FnOnce(&C) -> Result<T>) -> Result<T> {
-        let mut guard = self.slot(engine).try_lock().map_err(|_| BUSY)?;
+        self.access_within(engine, Duration::ZERO, f)
+    }
+    fn access_within<T>(
+        &self,
+        engine: Engine,
+        limit: Duration,
+        f: impl FnOnce(&C) -> Result<T>,
+    ) -> Result<T> {
+        let mut guard = wait_for(self.slot(engine), limit)?;
         if guard.is_none() {
             *guard = Some(C::connect(engine)?)
         }
@@ -97,9 +121,10 @@ impl<C: Provider> Session<C> {
         client.verify()?;
         f(client)
     }
-    // Release the session lock before slow, read-only operations.
+    // Release the session lock before slow, read-only operations. A page starts several reads at
+    // once, so each waits for its turn instead of failing.
     pub(crate) fn reader(&self, engine: Engine) -> Result<C> {
-        self.access(engine, |client| Ok(client.clone()))
+        self.access_within(engine, READ_WAIT, |client| Ok(client.clone()))
     }
 }
 #[derive(serde::Serialize)]
@@ -200,6 +225,17 @@ impl<C: Provider + Lifecycle> Session<C> {
     ) -> Result<String> {
         self.access(engine, |client| change(client, id, name, action, confirm))
     }
+    /// Changes several containers after one confirmation that names all of them. Returns why
+    /// each one failed, or None when it was changed.
+    pub fn change_many(
+        &self,
+        engine: Engine,
+        items: &[(String, String)],
+        action: Action,
+        confirm: impl FnOnce(Prompt) -> bool,
+    ) -> Result<Vec<Option<String>>> {
+        self.access(engine, |client| change_many(client, items, action, confirm))
+    }
     pub fn health<T>(
         &self,
         engine: Engine,
@@ -239,6 +275,79 @@ impl<C: Provider + Lifecycle> Session<C> {
         })
     }
 }
+fn change_many(
+    client: &impl Lifecycle,
+    items: &[(String, String)],
+    action: Action,
+    confirm: impl FnOnce(Prompt) -> bool,
+) -> Result<Vec<Option<String>>> {
+    if items.is_empty() || action == Action::Restart {
+        return Err("Select containers to start, stop or delete.".into());
+    }
+    let inspect = |(id, name): &(String, String)| {
+        client
+            .inspect_one(id)?
+            .filter(|row| row.id == *id && row.name == *name)
+            .ok_or_else(|| String::from("Target changed. Refresh."))
+    };
+    let mut before = Vec::with_capacity(items.len());
+    for item in items {
+        check_id(&item.0)?;
+        let row = inspect(item)?;
+        if !action.allowed(&row.state) {
+            return Err("State changed. Refresh before retrying.".into());
+        }
+        before.push(row);
+    }
+    let time = Instant::now();
+    let count = items.len();
+    // Only deleting loses something. A stopped container keeps its files and can start again.
+    if action == Action::Remove
+        && !confirm(Prompt {
+            title: format!(
+                "{} {count} {}?",
+                action.label(),
+                if count == 1 {
+                    "container"
+                } else {
+                    "containers"
+                }
+            ),
+            lines: vec![
+                "Files saved inside these containers are deleted. Volumes are kept.".into(),
+            ],
+            facts: std::iter::once(("Runs on".into(), client.place()))
+                .chain(
+                    items
+                        .iter()
+                        .map(|(id, name)| (name.clone(), id[..12].into())),
+                )
+                .collect(),
+            action: action.label().into(),
+            danger: true,
+        })
+    {
+        return Err(CANCELLED.into());
+    }
+    if time.elapsed() > Duration::from_secs(60) {
+        return Err("Confirmation expired. Try again.".into());
+    }
+    // One failure does not hide what happened to the others.
+    Ok(items
+        .iter()
+        .zip(&before)
+        .map(|(item, row)| {
+            let changed = || {
+                if inspect(item)? != *row {
+                    return Err("Container changed. Refresh.".into());
+                }
+                client.verify()?;
+                client.change(action, row)
+            };
+            changed().err()
+        })
+        .collect())
+}
 fn change(
     client: &impl Lifecycle,
     id: &str,
@@ -258,22 +367,18 @@ fn change(
         return Err("State changed. Refresh before retrying.".into());
     }
     let time = Instant::now();
-    if action != Action::Start
+    // Only deleting loses something. A stopped container keeps its files and can start again.
+    if action == Action::Remove
         && !confirm(Prompt {
-            title: format!("{action:?} {}?", before.name),
-            lines: vec![if action == Action::Remove {
-                "Files saved inside the container are deleted. Volumes are kept."
-            } else {
-                "Open connections to it may be interrupted."
-            }
-            .into()],
+            title: format!("{} {}?", action.label(), before.name),
+            lines: vec!["Files saved inside the container are deleted. Volumes are kept.".into()],
             facts: vec![
                 ("Container ID".into(), id[..12].into()),
                 ("Runs on".into(), client.place()),
                 ("Engine ID".into(), client.server().into()),
             ],
-            action: format!("{action:?}"),
-            danger: action == Action::Remove,
+            action: action.label().into(),
+            danger: true,
         })
     {
         return Err(CANCELLED.into());

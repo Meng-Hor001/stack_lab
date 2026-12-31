@@ -139,6 +139,16 @@ mod tests {
         assert!(!serde_json::to_string(&usage).unwrap().contains("private"));
     }
 
+    /// Only reads.
+    #[test]
+    #[ignore = "requires a running local Docker"]
+    fn live_disk_usage() -> Result<()> {
+        let docker = Docker::connect(crate::domain::engine::Engine::Local)?;
+        let usage = docker.disk_usage()?;
+        assert!(usage.layers.is_some());
+        Ok(())
+    }
+
     #[test]
     fn empty_groups_are_unknown_instead_of_zero() {
         // Podman's answer without any data.

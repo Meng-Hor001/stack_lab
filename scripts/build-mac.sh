@@ -6,7 +6,7 @@ if [[ $(uname -s) != Darwin ]]; then
   exit 1
 fi
 for tool in xcrun rustup cargo node pnpm; do
-  command -v "$tool" >/dev/null || { echo "Missing $tool. See README.md under Build for Mac." >&2; exit 1; }
+  command -v "$tool" >/dev/null || { echo "Missing $tool. See Build for Mac in docs/guide.md." >&2; exit 1; }
 done
 xcrun --sdk macosx --show-sdk-path >/dev/null
 rustup target add aarch64-apple-darwin x86_64-apple-darwin

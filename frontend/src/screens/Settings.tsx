@@ -1,10 +1,10 @@
 import { showWhatsNew } from "../components/WhatsNew";
 import { EngineResources, type EngineUse } from "../components/EngineResources";
 import { LocalHttps } from "../components/LocalHttps";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { unified, apiCredentials, demo, desktop, disconnect, dockerDesktop, engine, engines, installed, profiles, remote, selectEngine, startWithComputer, switchDemo, type Engine, keepInTray } from "../inventory";
 import { commandError } from "../ipc/errors";
-import { version } from "../components/About";
+import { ThisComputer, version, visit } from "../components/About";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { Icon } from "../components/Icon";
 import { Select } from "../components/Select";
@@ -30,19 +30,29 @@ const stores: Record<Store, [string, string]> = {
   session: ["Session-only credentials", "Credentials clear when StackLab closes"],
 };
 
-export type SettingsPage = "general" | "engine" | "network" | "notifications" | "privacy" | "updates";
+export type SettingsPage = "general" | "center" | "engine" | "network" | "notifications" | "backups" | "cleanup" | "privacy" | "about";
 /** Each page with the settings that search can find on it. */
 export const settingsPages: [SettingsPage, string, Parameters<typeof Icon>[0]["name"], string[]][] = [
-  ["general", "General", "settings", ["Theme", "Row size", "Start with your computer", "Start StackLab Engine", "Keep running in the tray", "First page", "Workspace"]],
-  ["engine", "Engine", "server", ["Memory limit", "CPU limit", "Stop when idle", "Engine profile", "Disconnect"]],
-  ["network", "Network", "network", ["Local HTTPS", "CA certificate", "Follow redirects"]],
+  ["general", "General", "settings", ["Theme", "Row size", "Start with your computer", "Start StackLab Engine", "Keep running in the tray", "First page", "Active workspace"]],
   ["notifications", "Notifications", "bell", ["Container problems", "Desktop notifications", "CPU alert", "Memory alert", "Background checks"]],
-  ["privacy", "Privacy and history", "lock", ["Credentials", "Diagnostics", "Request history", "Workflow reports"]],
-  ["updates", "Updates", "download", ["Check for updates", "Version"]],
+  ["privacy", "Privacy and history", "lock", ["Credentials", "Diagnostics", "Keep request history", "Clear history"]],
+  ["center", "Engine Center", "server", ["Start or stop the engine", "Setup checks", "Docker command", ...desktop ? ["Remote Docker"] : []]],
+  ["engine", "Engine options", "activity", ["Memory limit", "CPU limit", "Stop StackLab Engine when idle", "Main engine", "Disconnect"]],
+  ["network", "Network", "network", ["Local HTTPS", "CA certificate", "Follow redirects"]],
+  ...desktop ? [["backups", "Backup Center", "folder", ["Back up a volume", "Back up a container", "Restore a backup", "Backup schedules"]] as [SettingsPage, string, "folder", string[]]] : [],
+  ["cleanup", "Disk cleanup", "trash", ["Unused images", "Unused volumes", "Stopped containers", "Build cache"]],
+  ["about", "About", "info", ["About StackLab", "Check for updates automatically", "Version", "This computer", "Downloads"]],
 ];
+const menu: [string, SettingsPage[]][] = [["App", ["general", "notifications", "privacy"]], ["Engine", ["center", "engine", "network"]],
+  ["Storage", ["backups", "cleanup"]], ["StackLab", ["about"]]];
+/** One line under the name of each page. Engine Center, Backup Center and Disk cleanup have a header of their own. */
+const summaries: Partial<Record<SettingsPage, string>> = {
+  general: "How StackLab looks and starts", notifications: "What StackLab tells you about", privacy: "What StackLab keeps on this computer",
+  engine: "Limits, idle time and connection", network: "Redirects and local HTTPS", about: "Version, updates and this computer",
+};
 
 function Group({ title, children }: { title: string; children: ReactNode }) {
-  return <section className="settings-group"><h2>{title}</h2><div>{children}</div></section>;
+  return <section className="settings-group"><h3>{title}</h3><div>{children}</div></section>;
 }
 function Row({ title, hint, children }: { title: string; hint?: ReactNode; children?: ReactNode }) {
   return <div className="settings-row"><div><strong>{title}</strong>{hint && <small>{hint}</small>}</div>{children}</div>;
@@ -57,8 +67,9 @@ function LimitSelect({ label, value, options, change }: { label: string; value: 
     <option value="">Off</option>{all.map(n => <option key={n} value={n}>{n}%</option>)}</Select>;
 }
 
-export function Settings({ section = "general", header, containers, engineChanged, rows=[], monitoring, updates, engineSupported = false }: {
-  section?: SettingsPage; header: Session; containers: number; engineChanged?: () => void; rows?: import("../inventory").Container[];
+/** `children` is the open section when it is a tool of its own, such as Disk cleanup. */
+export function Settings({ section: page = "general", show: go = () => {}, children, header, containers, engineChanged, rows=[], monitoring, updates, engineSupported = false }: {
+  section?: SettingsPage; show?: (section: SettingsPage) => void; children?: ReactNode; header: Session; containers: number; engineChanged?: () => void; rows?: import("../inventory").Container[];
   monitoring?: Pick<Monitoring, "series" | "settings" | "save">; updates?: Updates; engineSupported?: boolean;
 }) {
   const { current } = useWorkspaces();
@@ -66,13 +77,27 @@ export function Settings({ section = "general", header, containers, engineChange
   const [store, setStore] = useState<Store>(sessionOnly() ? "session" : desktop ? "checking" : "locked");
   const [theme, chooseTheme] = useState<Theme>(themeChoice);
   const [problem, report] = useState("");
-  const [dialog, open] = useState<"diagnostics" | "history" | null>(null);
+  const [dialog, review] = useState<"diagnostics" | "history" | null>(null);
   const [notice, notify] = useState<Notice | null>(null);
-  const [page, go] = useState<SettingsPage>(section);
   const [query, search] = useState("");
   const wanted = query.trim().toLowerCase();
-  const shown = settingsPages.map(([key, name, icon, terms]) => ({ key, name, icon, found: wanted ? terms.filter(term => term.toLowerCase().includes(wanted)) : [] }))
-    .filter(({ name, found }) => !wanted || found.length || name.toLowerCase().includes(wanted));
+  const found = wanted ? settingsPages.flatMap(([key, name, icon, terms]) => [
+    ...name.toLowerCase().includes(wanted) ? [{ key, icon, name, term: "" }] : [],
+    ...terms.filter(term => term.toLowerCase().includes(wanted)).map(term => ({ key, icon, name, term }))]) : [];
+  const main = useRef<HTMLDivElement>(null);
+  const [jump, aim] = useState<{ key: SettingsPage; term: string }>();
+  /** Opens the page of a search result, then points at the setting on it. */
+  function open(result: typeof found[number]) {
+    aim({ key: result.key, term: result.term });
+    if (page !== result.key) go(result.key);
+  }
+  useEffect(() => {
+    if (!jump?.term || jump.key !== page) return;
+    const name = [...main.current?.querySelectorAll("strong, h3") ?? []].find(el => el.textContent === jump.term);
+    const row = name?.closest(".settings-row, .settings-block, .settings-group");
+    row?.scrollIntoView({ block: "center" });
+    row?.animate([{ background: "var(--color-mint-dim)" }, { background: "var(--color-mint-dim)", offset: .6 }, { background: "transparent" }], 1800);
+  }, [jump, page]);
   const compact = useCompactRows(), startsEngine = useStartsEngine(), first = useFirstPage(), redirects = useFollowsRedirects(), rest = useRestMinutes(), tray = useKeepsInTray(), watches = useWatchesContainers(), notifies = useNotifiesDesktop();
   const [trayed, setTrayed] = useState<boolean>();
   function keepTray(on: boolean) {
@@ -108,25 +133,33 @@ export function Settings({ section = "general", header, containers, engineChange
   const label = demo ? "Local Docker" : engines[engine];
   const diagnostics = ["profile=" + label, "engine_status=" + (header.server ? "connected" : "disconnected"),
     "app_version=" + version, "runtimes=" + (header.sources?.length ?? 0), "containers=" + containers].join("\n");
+  const linkFailed = (message: string) => notify({ title: "Could not open the page", detail: message, tone: "danger" });
   const [title, detail] = stores[store];
   return <main className="screen">
-    <div className="page-head"><h1>Settings</h1><div className="spacer"/>{page === "general" && <small className="settings-saved">Changes save automatically</small>}</div>
     <div className="settings-layout">
       <nav className="settings-nav" aria-label="Settings sections">
+        <h1>Settings</h1>
         <label className="search-field"><Icon name="search" size={16}/><input type="search" aria-label="Search settings" placeholder="Search settings" value={query}
-          onChange={e => search(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && shown[0]) go(shown[0].key); }}/></label>
-        {shown.map(({ key, name, icon, found }) => <button key={key} aria-label={name} title={name} aria-current={page === key ? "page" : undefined} onClick={() => go(key)}>
-          <Icon name={icon} size={18}/><span>{name}{found.length > 0 && <small>{found.join(", ")}</small>}</span></button>)}
-        {!shown.length && <p role="status">No matching settings</p>}
+          onChange={e => search(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && found[0]) open(found[0]); }}/></label>
+        {wanted ? found.map(result => <button key={result.key + result.term} onClick={() => open(result)}>
+          <Icon name={result.icon} size={18}/><span>{result.term || result.name}{result.term && <small>{result.name}</small>}</span></button>) :
+          menu.map(([title, keys]) => <div key={title} role="group" aria-label={title}><h2>{title}</h2>
+            {settingsPages.filter(([key]) => keys.includes(key)).map(([key, name, icon]) => <button key={key} aria-label={name} title={name} aria-current={page === key ? "page" : undefined} onClick={() => go(key)}>
+              <Icon name={icon} size={18}/><span>{name}</span></button>)}</div>)}
+        {!!wanted && !found.length && <p role="status">No matching settings</p>}
       </nav>
-      <div className="settings-main">
-      <div className="settings-body">
+      <div className="settings-main" ref={main}>
+      {children ?? <section className="settings-tool" aria-label={settingsPages.find(([key]) => key === page)?.[1]}>
+        <div className="page-head"><h2>{settingsPages.find(([key]) => key === page)?.[1]}</h2><small>{summaries[page]}</small><div className="spacer"/>
+          {page === "general" && <small className="settings-saved">Changes save automatically</small>}</div>
+        <div className="settings-body" key={page}>
         {page === "general" && <>
           <Group title="Look">
-            <Row title="Theme" hint="System follows your desktop."><div className="segmented" role="group" aria-label="Theme">
-              {themes.map(([key, label]) => <button key={key} aria-pressed={theme === key}
-                onClick={() => { setTheme(key); chooseTheme(key); }}>{label}</button>)}</div></Row>
-            <Row title="Row size" hint="How much space lists use."><div className="segmented" role="group" aria-label="Row size">
+            <div className="settings-block"><strong>Theme</strong>
+              <div className="theme-cards" role="group" aria-label="Theme">{themes.map(([key, label]) => <button key={key} aria-pressed={theme === key}
+                onClick={() => { setTheme(key); chooseTheme(key); }}>
+                <span aria-hidden="true">{(key === "system" ? ["light", "dark"] : [key]).map(look => <i key={look} data-look={look}><b/><em/><em/><em/></i>)}</span>{label}</button>)}</div></div>
+            <Row title="Row size" hint="How much space each row in a list takes."><div className="segmented" role="group" aria-label="Row size">
               <button aria-pressed={!compact} onClick={() => setCompactRows(false)}>Comfortable</button>
               <button aria-pressed={compact} onClick={() => setCompactRows(true)}>Compact</button></div></Row>
           </Group>
@@ -163,7 +196,7 @@ export function Settings({ section = "general", header, containers, engineChange
                 <button className="btn danger" disabled={!installed} onClick={() => demo ? switchDemo(false) : disconnect()}>Disconnect</button>}</Row>
           </Group>
         </>}
-        {page === "network" && <><Group title="API client">
+        {page === "network" && <><Group title="TestLab">
           <Row title="Follow redirects" hint="Opens the new address when a server answers with a redirect. Credentials are never sent to another server.">
             <Switch label="Follow redirects" on={redirects} change={setFollowsRedirects}/></Row>
         </Group><Group title="Local HTTPS (experimental)">
@@ -189,7 +222,7 @@ export function Settings({ section = "general", header, containers, engineChange
             <Row title={title} hint={<span role="status">{problem || detail}</span>}>
               <button className="btn" disabled={store === "session"} onClick={() => { setSessionOnly(true); setStore("session"); report(""); }}>Use session only</button>
               {store !== "unlocked" && <button className="btn primary" disabled={store === "checking" || (!desktop && !demo)} onClick={() => void unlock()}>Unlock store</button>}</Row>
-            <Row title="Diagnostics" hint="Credentials and request bodies are never included."><button className="btn" onClick={() => open("diagnostics")}>Preview diagnostics</button></Row>
+            <Row title="Diagnostics" hint="Credentials and request bodies are never included."><button className="btn" onClick={() => review("diagnostics")}>Preview diagnostics</button></Row>
           </Group>
           <Group title="History">
             <Row title="Keep request history" hint={error || `${entries.length} requests, ${workflows.length} reports and ${timelines.length} timelines saved in this workspace`}>
@@ -200,31 +233,42 @@ export function Settings({ section = "general", header, containers, engineChange
                 {report.steps.map(s=><p key={s.index}>{s.index}. HTTP {s.actual} · expected {s.expected} · {s.ms} ms</p>)}
               </details>)}
             </details></div>}
-            <Row title="Clear history" hint="Keeps up to 100 requests and 50 reports. Saved requests stay."><button className="btn danger" disabled={!entries.length && !workflows.length && !timelines.length} onClick={() => open("history")}>Clear history</button></Row>
+            <Row title="Clear history" hint="Keeps up to 100 requests and 50 reports. Saved requests stay."><button className="btn danger" disabled={!entries.length && !workflows.length && !timelines.length} onClick={() => review("history")}>Clear history</button></Row>
           </Group>
         </>}
-        {page === "updates" && updates && <Group title="Updates">
-          <Row title="Check for updates automatically" hint={desktop ? "Nothing downloads without your click." : "Needs the installed desktop app."}>
-            <Switch label="Check for updates automatically" on={updates.automatic} disabled={updates.busy || !desktop} change={updates.enable}/></Row>
-          <Row title={"Version " + version} hint={<span role="status">{updates.message || "The version you are using."}</span>}>
-            {desktop && <button className="btn" onClick={() => showWhatsNew()}>What’s new</button>}
-            {updates.latest?.installable && !updates.progress && <button className="btn primary" disabled={updates.busy} onClick={() => void updates.install()}>Download and install</button>}
-            <button className="btn" disabled={updates.busy || !desktop} onClick={() => void updates.check()}>{updates.checkFailed ? "Try again" : "Check now"}</button></Row>
-          {updates.latest && !updates.latest.installable && <div className="settings-block"><p>Open About to download this version.</p></div>}
-        </Group>}
-      </div>
+        {page === "about" && <>
+          <div className="about-head"><img src="/stacklab.svg" width="156" alt="StackLab"/><small>Version {version}, by @Meng-Hor001</small></div>
+          {updates && <Group title="Updates">
+            <Row title="Check for updates automatically" hint={desktop ? "Nothing downloads without your click." : "Needs the installed desktop app."}>
+              <Switch label="Check for updates automatically" on={updates.automatic} disabled={updates.busy || !desktop} change={updates.enable}/></Row>
+            <Row title={updates.latest ? "Version " + updates.latest.version + " is available" : "Version " + version}
+              hint={<span role="status">{updates.message || "The version you are using."}{updates.latest && !updates.latest.installable && " Use Downloads to install it yourself."}</span>}>
+              {desktop && <button className="btn" onClick={() => showWhatsNew()}>What’s new</button>}
+              {updates.latest?.installable ? !updates.progress && <button className="btn primary" disabled={updates.busy} onClick={() => void updates.install()}>Download and install</button> :
+                <button className="btn" disabled={updates.busy || !desktop} onClick={() => void updates.check()}>{updates.checkFailed ? "Try again" : "Check now"}</button>}</Row>
+            {updates.progress && updates.progress[1] !== 0 && <div className="settings-block update-panel">
+              <progress aria-label="Update download" max={updates.progress[1] ?? 1} value={updates.progress[1] ? updates.progress[0] : undefined}/></div>}
+          </Group>}
+          {(desktop || demo) && <Group title="This computer"><ThisComputer/></Group>}
+          <Group title="Links">
+            <Row title="StackLab on GitHub" hint="Read the code, report a problem or download any version.">
+              <button className="btn" onClick={() => visit(true, linkFailed)}>Downloads</button>
+              <button className="btn" onClick={() => visit(false, linkFailed)}>GitHub</button></Row>
+          </Group>
+        </>}
+        </div></section>}
       </div>
     </div>
     <ConfirmDialog open={dialog === "diagnostics"} title="Sanitized diagnostics" description="Review the content before copying it."
-      confirm="Copy preview" onClose={() => open(null)} onConfirm={async () => {
+      confirm="Copy preview" onClose={() => review(null)} onConfirm={async () => {
         try { await navigator.clipboard.writeText(diagnostics); notify({ title: "Diagnostics copied", detail: "Credentials are never included" }); }
         catch { notify({ title: "Clipboard unavailable", detail: "Select the preview text to copy it", tone: "amber" }); }
-        open(null);
+        review(null);
       }}><pre className="settings-preview">{diagnostics}</pre></ConfirmDialog>
     <ConfirmDialog open={dialog === "history"} danger title="Clear request history" confirm="Clear history"
-      description="Remove sanitized requests, workflow reports and saved lifecycle events. Saved templates stay available." onClose={() => open(null)} onConfirm={() => {
+      description="Remove sanitized requests, workflow reports and saved lifecycle events. Saved templates stay available." onClose={() => review(null)} onConfirm={() => {
         apply({ kind: "clear" });
-        open(null);
+        review(null);
         notify({ title: "Request history cleared", detail: "Saved templates are still available" });
       }}/>
     <Toast notice={notice} dismiss={() => notify(null)}/>

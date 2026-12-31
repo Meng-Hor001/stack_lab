@@ -259,7 +259,7 @@ fn live_engine() -> Result<()> {
     let archive = folder.join("container.slbackup");
     docker.backup(&id, &archive)?;
     let copy = format!("{}-copy", draft.name);
-    docker.restore(&copy, &archive)?;
+    docker.restore(&copy, &archive, &Default::default())?;
 
     let since = Instant::now();
     platform::stop()?;

@@ -1,8 +1,9 @@
 import { ProjectBackups } from "./ProjectBackups";
-import { useRef, useState } from "react";
-import { isRemote, type Runtime } from "../domain/runtimes";
+import { useEffect, useRef, useState, type RefObject } from "react";
+import { isRemote, mainRuntime, type Runtime } from "../domain/runtimes";
+import { Destination } from "./Destination";
 import { projectActions, type ComposeOperation, type Project, type Preview, type Instance } from "../domain/compose";
-import { runtimeClient } from "../inventory";
+import { engine, runtimeClient } from "../inventory";
 import { commandError } from "../ipc/errors";
 import type { useInventory } from "../state/useInventory";
 import { Select } from "./Select";
@@ -10,7 +11,9 @@ import { Icon } from "./Icon";
 import "./ComposeProject.css";
 
 const identity = (s:Runtime) => JSON.stringify([s.engine,s.server,s.connection?.generation]);
-type Props = { state:ReturnType<typeof useInventory> };
+type Props = { state:ReturnType<typeof useInventory>;
+  /** Set to open the dialog from a menu elsewhere. The own button is left out then. */
+  opener?:RefObject<(()=>void)|null> };
 
 export function ServicePreview({preview,logs,disabled}:{preview:Preview;logs?:(row:Instance)=>void;disabled:boolean}) {
   return <>
@@ -35,8 +38,11 @@ export function ServicePreview({preview,logs,disabled}:{preview:Preview;logs?:(r
   </>;
 }
 
-export function ComposeProject({state}:Props) {
+export function ComposeProject({state,opener}:Props) {
   const choices=state.sources.filter(s=>s.connection?.generation && !isRemote(s));
+  const main=mainRuntime(choices,engine);
+  // Starting a project on another engine would duplicate its containers, so ask only when one already runs elsewhere.
+  const owners=choices.filter(s=>s===main || state.rows.some(r=>r.compose_project && r.runtime?.engine===s.engine && r.runtime.server===s.server));
   const dialog=useRef<HTMLDialogElement>(null);
   const [selected,select]=useState<string>();
   const [project,setProject]=useState<Project>();
@@ -92,10 +98,12 @@ export function ComposeProject({state}:Props) {
     catch(e){fail(commandError(e).message);}
     finally{wait("");}
   }
+  function start(){select(main?identity(main):"");dialog.current?.showModal();}
+  useEffect(()=>{if(opener)opener.current=start;});
   return <>
-    <button className="btn" disabled={state.busy || !choices.length}
-      title={choices.length?"Manage a Docker Compose project":"Connect a local runtime to use Compose"}
-      onClick={()=>{select(choices.length===1?identity(choices[0]):"");dialog.current?.showModal();}}>Compose</button>
+    {!opener && <button className="btn" disabled={state.busy || !choices.length}
+      title={choices.length?"Manage a Docker Compose project":"Connect a local engine to use Compose"}
+      onClick={start}>Compose projects</button>}
     <dialog className="sheet compose-dialog" ref={dialog} aria-labelledby="compose-title"
       onCancel={e=>{e.preventDefault();back();}}>
       {selected!==undefined && <>
@@ -106,10 +114,9 @@ export function ComposeProject({state}:Props) {
       <div className="sheet-body">
         {backups ? source && <ProjectBackups source={source} project={project} busy={!!pending} wait={wait} refresh={state.refresh}/> : !project ? <>
           <p>Open a trusted compose.yaml or docker-compose.yml file to inspect services, dependencies, volumes and ports before running anything.</p>
-          <label>Runtime<Select aria-label="Compose runtime" value={selected} disabled={!!pending} onChange={e=>select(e.target.value)}>
-            <option value="">Choose runtime</option>
-            {choices.map(s=><option key={identity(s)} value={identity(s)}>{s.label} · {s.connection?.socket}</option>)}
-          </Select></label>
+          {owners.length>1 ? <label>Where this project’s containers are<Select aria-label="Compose engine" value={selected} disabled={!!pending} onChange={e=>select(e.target.value)}>
+            {owners.map(s=><option key={identity(s)} value={identity(s)}>{s===main?"New project, or in "+s.label:s.label}</option>)}
+          </Select></label> : <Destination target={source}/>}
           <p>Requires Docker Compose. Configuration resolution can read .env and other referenced files.</p>
         </> : log ? <pre className="compose-logs">{log.lines.join("\n")||"No recent logs."}</pre> :
           editor ? <>
@@ -139,7 +146,7 @@ export function ComposeProject({state}:Props) {
       </div>
       {!backups && project?.message && !editor && !log && !error && <div className="compose-status" role="status">{project.message}</div>}
       {pending && <div className="compose-status" role="status">Waiting for {pending==="open"?"file selection":backups?"project backup operation":"Docker Compose"}…</div>}
-      {(error || (!source && project)) && <div role="alert" className="banner banner-danger">{error||"Runtime changed. Reopen the project."}</div>}
+      {(error || (!source && project)) && <div role="alert" className="banner banner-danger">{error||"Engine changed. Reopen the project."}</div>}
       <footer className="sheet-actions">
         {discard ? <><strong>Discard unsaved edits?</strong><button className="btn" onClick={()=>ask(false)}>Keep editing</button>
           <button className="btn danger" onClick={back}>Discard</button></> : <>

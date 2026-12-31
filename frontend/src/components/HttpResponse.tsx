@@ -1,16 +1,20 @@
 import { ResponseComparison } from "./ResponseComparison";
 import { jsonSyntax } from "./JsonSyntax";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { findOffsets, statusText, statusTone, type Reply, type Timing } from "../domain/requests";
+import { findOffsets, statusText, statusTone, type Pair, type Reply, type Timing } from "../domain/requests";
+import { bytes } from "../domain/monitoring";
+import { captureOf, equalTest, isGroup, isPrivate, linePlaces, sortRows, tableOf, typeTest, writeCsv, type Place, type Table } from "../domain/responseData";
+import type { ResponseTest } from "../domain/responseTests";
+import { commandError } from "../ipc/errors";
 import { Facts } from "./ConfirmDialog";
 import { Icon } from "./Icon";
 
 import { prettyJson } from "../domain/json";
 
-function jsonLines(value: string) {
+function jsonLines(value: string, places: (Place | undefined)[]) {
   if (value.length > 32_000) return value;
   return value.split("\n").map((line,index) =>
-    <span className="api-line" key={index}>{jsonSyntax(line)}</span>);
+    <span className="api-line" key={index} data-line={places[index] && index}>{jsonSyntax(line)}</span>);
 
 }
 
@@ -39,7 +43,7 @@ function remark(reply: Reply) {
   return [text?.slice(0,160) ?? statusText(reply.status), "The server returned this HTTP response."];
 }
 
-export function HttpResponse({ baseline,pin,prior, result, pending, error, waiting, changed, hint, importSchema, mock }: {
+export function HttpResponse({ baseline,pin,prior, result, pending, error, waiting, changed, hint, importSchema, mock, test, save, write }: {
   baseline?:Reply; pin:(value?:Reply)=>void;
   prior?:Reply; result?:Reply; pending:boolean; error:string;
   /** Host shown while the request is running. */
@@ -48,14 +52,26 @@ export function HttpResponse({ baseline,pin,prior, result, pending, error, waiti
   changed?:boolean; hint?:string; importSchema?:(reply:Reply)=>void;
   /** Adds this reply to the mock server. */
   mock?:(reply:Reply)=>void;
+  /** Adds a test, or keeps a value of this reply as a variable. */
+  test?:(test:ResponseTest)=>void; save?:(row:Pair)=>void;
+  /** Asks where to save a file. Left out in a browser, which downloads it. */
+  write?:(document:string)=>Promise<void>;
 }) {
   const [tab, select] = useState("Body");
-  const [pretty, format] = useState(true);
+  const [view, show] = useState<"pretty"|"raw"|"table">("pretty");
+  const [place, pick] = useState<{ at:Place; left:number; top:number }>();
+  const [sort, order] = useState<{ column:number; down:boolean }>();
+  const menu = useRef<HTMLDialogElement>(null);
   const [copied, report] = useState("");
   const json = useMemo(() => {
     if (!result?.body || result.binary || result.truncated) return;
     return prettyJson(result.body);
   }, [result]);
+  const places = useMemo(() => json && json.length <= 32_000 ? linePlaces(json) : [], [json]);
+  const table = useMemo(() => json ? tableOf(json) : undefined, [json]);
+  const pretty = view !== "raw", grid = tab === "Body" && view === "table" && table ? table : undefined;
+  const rows = useMemo(() => grid && sort && sort.column < grid.columns.length ? sortRows(grid.rows,sort.column,sort.down) : grid?.rows ?? [], [grid,sort]);
+  useEffect(() => { if (place) menu.current?.showModal(); }, [place]);
   const text = tab === "Headers" ? result?.headers.map(([k,v]) => k + ": " + v).join("\n") :
     pretty && json ? json : result?.body;
   const binary = tab === "Body" && result?.binary;
@@ -73,9 +89,32 @@ export function HttpResponse({ baseline,pin,prior, result, pending, error, waiti
   function move(delta:number) {
     if (count) jump((index + delta + count) % count);
   }
-  async function copy() {
-    if (!text) return;
-    try { await navigator.clipboard.writeText(text); report("Copied"); }
+  function say(message: string) {
+    report(message);
+    window.setTimeout(() => report(""), 2500);
+  }
+  async function store() {
+    if (!result || !text) return;
+    const kind = grid ? "csv" : tab === "Body" && json ? "json" : "txt";
+    const body = grid ? writeCsv(grid,rows) : text;
+    try {
+      if (write) await write(JSON.stringify({format:"stacklab-response-v1",type:kind,body}));
+      else {
+        const link = document.createElement("a");
+        link.download = "response." + kind;
+        link.href = URL.createObjectURL(new Blob([body],{type:"text/plain"}));
+        link.click();
+        window.setTimeout(() => URL.revokeObjectURL(link.href),1000);
+      }
+      say("Saved");
+    } catch (e) {
+      const problem = commandError(e);
+      if (problem.code !== "cancelled") say(problem.message);
+    }
+  }
+  async function copy(value = grid ? writeCsv(grid,rows) : text) {
+    if (!value) return;
+    try { await navigator.clipboard.writeText(value); report("Copied"); }
     catch { report("Copy failed"); }
     window.setTimeout(() => report(""), 1800);
   }
@@ -102,14 +141,20 @@ export function HttpResponse({ baseline,pin,prior, result, pending, error, waiti
           {status}
         </div>
         <div className="api-tools" hidden={!tools}>
+            {tab === "Body" && <small title={result.bytes.toLocaleString() + " bytes"}>{bytes(result.bytes).join(" ")}</small>}
             {schema && importSchema && <button className="btn ghost small" onClick={() => importSchema(result)}>Import</button>}
             {mock && !result.binary && !result.truncated && <button className="btn ghost small" title="Return this reply from the mock server" onClick={() => mock(result)}>Mock</button>}
-            {tab === "Body" && json && <button className="btn ghost small" onClick={() => format(!pretty)}>{pretty ? "Raw" : "Pretty"}</button>}
-            {!binary && text && <button className="icon-btn" aria-label="Find in response" title="Find in response"
+            {copied && <small role="status">{copied}</small>}
+            {tab === "Body" && json && <div className="segmented" role="group" aria-label="Show response as">
+              {(table ? ["pretty","table","raw"] as const : ["pretty","raw"] as const).map(name =>
+                <button key={name} aria-pressed={(grid ? "table" : view === "raw" ? "raw" : "pretty") === name} onClick={() => { show(name); showFind(false); }}>{{pretty:"Pretty",table:"Table",raw:"Raw"}[name]}</button>)}
+            </div>}
+            {!binary && text && !grid && <button className="icon-btn" aria-label="Find in response" title="Find in response"
               aria-pressed={finding} onClick={() => showFind(!finding)}><Icon name="search" size={16}/></button>}
-            {!binary && text && <button className="icon-btn" aria-label="Copy response" title={copied || "Copy response"} onClick={copy}>
+            {!binary && text && <button className="icon-btn" aria-label="Copy response" title={grid ? "Copy as CSV" : "Copy response"} onClick={() => void copy()}>
               <Icon name={copied === "Copied" ? "check" : "copy"} size={16}/></button>}
-            <span className="sr-only" role="status">{copied}</span>
+            {!binary && text && <button className="icon-btn" aria-label="Save response to a file" title={grid ? "Save as CSV" : "Save to a file"} onClick={() => void store()}>
+              <Icon name="download" size={16}/></button>}
         </div>
         {tab === "Compare" ? prior ?
           <ResponseComparison previous={baseline??prior} current={result} pinned={!!baseline}
@@ -117,7 +162,7 @@ export function HttpResponse({ baseline,pin,prior, result, pending, error, waiti
           <div className="response-diff"><p>Send again in this tab to compare responses.</p>
             <button className="btn small" onClick={()=>pin(baseline?undefined:result)}>{baseline?"Unpin":"Pin this response"}</button></div>
         : tab === "Timing" ? <TimingBars timing={result.timing} total={result.ms}/> : <>
-        {finding && !binary && <div className="api-find">
+        {finding && !binary && !grid && <div className="api-find">
           <input autoFocus type="search" aria-label="Search response" placeholder="Find in response" maxLength={128}
             value={query} onChange={e => { search(e.target.value); jump(0); }}
             onKeyDown={e => {
@@ -134,10 +179,37 @@ export function HttpResponse({ baseline,pin,prior, result, pending, error, waiti
           <ol>{result.redirects.map(([code,url],i) => <li key={i}><b>{code}</b> <code>{url}</code></li>)}</ol></details>}
         {note && <div className="api-notes"><div className="banner banner-amber" role="status"><Icon name="info" size={18}/>
           <div><strong>{note[0]}</strong>{note[1]}</div></div></div>}
-        <pre tabIndex={0} title={result.url}>{text && count ? <>{text.slice(0,offset)}<mark ref={highlight}>{text.slice(offset,offset+query.length)}</mark>{text.slice(offset+query.length)}</> : binary ? "Binary response, preview unavailable" : tab === "Body" && pretty && json ? jsonLines(json) : text || "(empty response)"}</pre>
+        {grid ? <ResponseTable table={grid} rows={rows} sort={sort} order={order}/> : <pre tabIndex={0} title={places.length && pretty && tab === "Body" ? undefined : result.url} data-pick={!!test && tab === "Body" && pretty && places.length > 0 || undefined} onClick={e => {
+          if (!test || window.getSelection()?.toString()) return;
+          const line = (e.target as Element).closest<HTMLElement>("[data-line]");
+          const at = line && places[Number(line.dataset.line)];
+          if (at) pick({at,left:Math.max(8,Math.min(e.clientX,window.innerWidth-328)),top:Math.max(8,Math.min(e.clientY+10,window.innerHeight-250))});
+        }}>{text && count ? <>{text.slice(0,offset)}<mark ref={highlight}>{text.slice(offset,offset+query.length)}</mark>{text.slice(offset+query.length)}</> : binary ? "Binary response, preview unavailable" : tab === "Body" && pretty && json ? jsonLines(json,places) : text || "(empty response)"}</pre>}
         </>}
       </> : <p className="api-hint">{hint ?? "Send a request to see the response"}</p>}
+    {place && <dialog ref={menu} className="popup value-menu" aria-label="Use this value" style={{left:place.left,top:place.top}} onClose={() => pick(undefined)}
+      onClick={e => { if (e.target === e.currentTarget || (e.target as Element).closest("button")) e.currentTarget.close(); }}>
+      <h3><code>{place.at.path || "Whole response"}</code></h3>
+      {!isGroup(place.at) && !isPrivate(place.at) && place.at.text.length <= 2048 && <button onClick={() => test?.(equalTest(place.at))}><Icon name="check" size={16}/><span>Test that it stays <code>{place.at.text.slice(0,40) || "empty"}</code></span></button>}
+      <button onClick={() => test?.(typeTest(place.at))}><Icon name="check" size={16}/><span>Test that it is {({array:"a list",object:"an object",string:"text",number:"a number",boolean:"true or false",null:"null"})[place.at.kind]}</span></button>
+      {save && !isGroup(place.at) && place.at.kind !== "null" && <button onClick={() => save(captureOf(place.at))}><Icon name="variable" size={16}/><span>Save as <code>{"{{" + captureOf(place.at)[1] + "}}"}</code></span></button>}
+      <hr/>
+      {!isGroup(place.at) && <button onClick={() => void copy(place.at.text)}><Icon name="copy" size={16}/><span>Copy value</span></button>}
+      <button onClick={() => void copy(place.at.path || "$")}><Icon name="copy" size={16}/><span>Copy path</span></button>
+    </dialog>}
   </section>;
+}
+
+function ResponseTable({ table, rows, sort, order }: { table:Table; rows:string[][]; sort?:{column:number;down:boolean}; order:(next?:{column:number;down:boolean})=>void }) {
+  return <div className="response-table" tabIndex={0}>
+    <table><thead><tr>{table.columns.map((name,i) => {
+      const on = sort?.column === i;
+      return <th key={name} aria-sort={on ? sort.down ? "descending" : "ascending" : undefined}>
+        <button title="Sort" onClick={() => order(on && sort.down ? undefined : {column:i,down:on})}>{name}{on && <Icon name="chevronDown" size={12} className={sort.down ? "" : "rotate-180"}/>}</button></th>;
+    })}</tr></thead>
+    <tbody>{rows.map((row,i) => <tr key={i}>{row.map((cell,j) => <td key={j} title={cell.length > 40 ? cell.slice(0,1000) : undefined}>{cell.slice(0,300)}</td>)}</tr>)}</tbody></table>
+    <p>{table.total === 1 ? "1 row" : table.total + " rows"}{table.name && " in " + table.name}{table.total > rows.length && ", showing the first " + rows.length}</p>
+  </div>;
 }
 
 function TimingBars({ timing, total }: { timing?:Timing|null; total:number }) {

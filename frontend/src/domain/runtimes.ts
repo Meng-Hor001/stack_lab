@@ -49,8 +49,13 @@ export async function collect(
     fleet.sources.push(runtime);
     fleet.rows.push(...rows.map(row => ({ ...row, runtime })));
   });
-  if (!fleet.sources.length) throw Error(problems.join("\n") || "No runtime is available.");
+  if (!fleet.sources.length) throw Error(problems.join("\n") || "No engine is available.");
   return fleet;
+}
+
+/** Where new containers, images and volumes go. `collect` lists StackLab Engine first and a remote host last. */
+export function mainRuntime<T extends Pick<Runtime, "engine">>(sources: T[], chosen: Profile): T | undefined {
+  return sources.find(source => source.engine === chosen) ?? sources[0];
 }
 
 export function runtimeKey(source: Pick<Runtime,"engine"|"server">) {

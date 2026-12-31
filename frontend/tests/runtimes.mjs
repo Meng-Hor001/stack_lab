@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { acknowledgeEvents, collect, rowKey } from "../src/domain/runtimes.ts";
+import { acknowledgeEvents, collect, mainRuntime, rowKey } from "../src/domain/runtimes.ts";
 import { engines, engineSession } from "../src/state/engine.ts";
 import { desktopClient } from "../src/ipc/client.ts";
 
@@ -24,6 +24,14 @@ test("Private Docker and a shared Docker socket produce one row, other sockets s
   const changed = await collect(["stacklab"], engines, [], async () => snapshot("/run/shared/docker.sock","new"));
   assert.notEqual(rowKey(fleet.rows[0]), rowKey(changed.rows[0]));
   await assert.rejects(collect(["local"], engines, [], async () => { throw Error("down"); }), /Local Docker · down/);
+});
+
+test("new resources go to StackLab Engine, or to the first running engine when it is stopped", () => {
+  const native = {engine:"native"}, local = {engine:"local"}, remote = {engine:"remote"};
+  assert.equal(mainRuntime([native,local,remote],"native"), native);
+  assert.equal(mainRuntime([local,remote],"native"), local);
+  assert.equal(mainRuntime([native,local],"local"), local);
+  assert.equal(mainRuntime([],"native"), undefined);
 });
 
 test("same ID on two runtimes routes commands to the owning profile with an unmodified ID", async () => {
@@ -151,5 +159,5 @@ test("runtimes that are not running are skipped without a message", async () => 
   const fleet = await collect(["native","local","podman","remote"], engines, ["local","podman"], read);
   assert.deepEqual(fleet.sources.map(s => s.engine), ["native"]);
   assert.deepEqual(fleet.failures, [engines.remote]);
-  await assert.rejects(collect(["local"], engines, ["local"], read), /No runtime is available/);
+  await assert.rejects(collect(["local"], engines, ["local"], read), /No engine is available/);
 });

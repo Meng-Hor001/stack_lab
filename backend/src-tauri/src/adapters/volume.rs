@@ -1,6 +1,8 @@
 // A versioned header, digest over metadata + tar, then a restricted tar stream.
 use super::{backup::valid_name, docker_cli, relay::Relay, run, Docker};
 use crate::domain::{engine::Identity, valid_id, Result, CANCELLED};
+use age::secrecy::SecretString;
+pub use lock::Lock;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{
@@ -11,10 +13,12 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
+
+mod lock;
 #[cfg(test)]
 pub(super) mod tests;
 
-const IMAGE: &str = "alpine:3.21";
+pub(super) const IMAGE: &str = "alpine:3.21";
 const MAGIC: &[u8] = b"StackLab volume v1\n";
 const BAD:&str="Invalid or unsupported volume archive. Only ordinary files and directories with safe UTF-8 paths are supported.";
 const IO: &str = "Volume archive I/O failed. Check permissions and free disk space.";
@@ -40,7 +44,6 @@ impl Job {
 }
 struct Report {
     source: String,
-    created: u64,
     files: u64,
     bytes: u64,
     start: u64,
@@ -56,6 +59,17 @@ fn begin(f: &mut File, name: &str) -> Result<()> {
         .and_then(|_| f.write_all(&[name.len() as u8]))
         .and_then(|_| f.write_all(name.as_bytes()))
         .map_err(|_| IO.into())
+}
+/// Reads the label at the start of a volume backup: whether it is locked, then its name and time.
+pub(super) fn recognize(head: &[u8]) -> Option<(bool, Option<(String, u64)>)> {
+    if head.starts_with(lock::MAGIC) {
+        return Some((true, None));
+    }
+    let label = head.get(OFFSET as usize..)?.strip_prefix(MAGIC)?;
+    let (time, rest) = label.split_first_chunk::<8>()?;
+    let (length, rest) = rest.split_first()?;
+    let name = std::str::from_utf8(rest.get(..*length as usize)?).ok()?;
+    valid_name(name).then(|| (false, Some((name.into(), u64::from_le_bytes(*time)))))
 }
 fn copy_chunks(mut input: impl Read, mut output: impl Write, job: &Job) -> Result<()> {
     let mut buf = vec![0; 256 * 1024];
@@ -83,7 +97,6 @@ fn validate(f: &mut File, seal: bool, job: &Job) -> Result<Report> {
     let mut prefix = vec![0; MAGIC.len() + 9];
     f.read_exact(&mut prefix).map_err(|_| BAD)?;
     let meta = prefix.strip_prefix(MAGIC).ok_or(BAD)?;
-    let created = u64::from_le_bytes(meta[..8].try_into().unwrap());
     let mut name = vec![0; meta[8] as usize];
     f.read_exact(&mut name).map_err(|_| BAD)?;
     let source = String::from_utf8(name).map_err(|_| BAD)?;
@@ -93,7 +106,6 @@ fn validate(f: &mut File, seal: bool, job: &Job) -> Result<Report> {
     let start = f.stream_position().map_err(|_| IO)?;
     let mut report = Report {
         source,
-        created,
         files: 0,
         bytes: 0,
         start,
@@ -321,15 +333,35 @@ impl Docker {
         result
     }
     pub fn save_volume(&self, name: &str, created: &str, path: &Path, job: &Job) -> Result<String> {
+        self.save_volume_locked(name, created, path, job, None)
+    }
+    /// Encrypts the file when there is a lock. The plain copy never gets a name on disk.
+    pub fn save_volume_locked(
+        &self,
+        name: &str,
+        created: &str,
+        path: &Path,
+        job: &Job,
+        lock: Option<&Lock>,
+    ) -> Result<String> {
         if !valid_name(name) || path.exists() {
             return Err("Choose a named volume and a new archive filename.".into());
         }
         let identity = self.volume_info(name, Some(created))?;
         self.check_volume_idle(name)?;
-        let mut tmp = tempfile::NamedTempFile::new_in(path.parent().ok_or(IO)?).map_err(|_| IO)?;
-        begin(tmp.as_file_mut(), name)?;
-        self.volume_transfer(name, &identity, tmp.as_file(), true, job)?;
-        let report = validate(tmp.as_file_mut(), true, job)?;
+        let folder = path.parent().ok_or(IO)?;
+        let mut tmp = tempfile::NamedTempFile::new_in(folder).map_err(|_| IO)?;
+        let mut plain = match lock {
+            Some(_) => tempfile::tempfile_in(folder),
+            None => tmp.as_file().try_clone(),
+        }
+        .map_err(|_| IO)?;
+        begin(&mut plain, name)?;
+        self.volume_transfer(name, &identity, &plain, true, job)?;
+        let report = validate(&mut plain, true, job)?;
+        if let Some(lock) = lock {
+            lock.seal(&mut plain, tmp.as_file_mut(), job)?;
+        }
         job.check()?;
         tmp.persist_noclobber(path)
             .map_err(|_| "Cannot save. Check space and choose an unused filename.")?;
@@ -345,13 +377,23 @@ impl Docker {
         job: &Job,
         confirm: impl FnOnce(String) -> bool,
     ) -> Result<String> {
+        self.load_volume_locked(name, path, job, None, confirm)
+    }
+    pub fn load_volume_locked(
+        &self,
+        name: &str,
+        path: &Path,
+        job: &Job,
+        password: Option<SecretString>,
+        confirm: impl FnOnce(String) -> bool,
+    ) -> Result<String> {
         if !valid_name(name) || valid_id(name) || !path.is_file() {
             return Err(BAD.into());
         }
         // Never pass a mutable user-selected file to the extractor after checking it.
         job.stage.store(1, Ordering::Relaxed);
         let mut tmp = tempfile::tempfile().map_err(|_| IO)?;
-        copy_chunks(File::open(path).map_err(|_| IO)?, &mut tmp, job)?;
+        lock::open(File::open(path).map_err(|_| IO)?, &mut tmp, password, job)?;
         let r = validate(&mut tmp, false, job)?;
         tmp.seek(SeekFrom::Start(r.start)).map_err(|_| IO)?;
         self.verify()?;
@@ -364,8 +406,8 @@ impl Docker {
         job.stage.store(4, Ordering::Relaxed);
         job.check()?;
         if !confirm(format!(
-            "Restore {} (Unix time {}) into new volume {name} on {}? {} files, {} bytes. Only restore trusted archives. Ownership and permissions depend on runtime support.",
-            r.source, r.created, self.place(), r.files, r.bytes
+            "Restore {} into new volume {name} on {}? {} files, {} bytes. Only restore trusted archives. Ownership and permissions depend on runtime support.",
+            r.source, self.place(), r.files, r.bytes
         )) { return Err(CANCELLED.into()); }
         self.verify()?;
         job.check()?;
@@ -391,7 +433,10 @@ impl Docker {
             self.volume_transfer(name, &v, &tmp, false, job)
         })();
         result.map_err(|e| format!("{e} Inspect {name} before use. It may be incomplete."))?;
-        Ok(format!("Restored {name} · {} files · {} bytes. Attach {name} to a separate test container and verify your data before switching over.",r.files,r.bytes))
+        Ok(format!(
+            "Restored {name} · {} files · {} bytes.",
+            r.files, r.bytes
+        ))
     }
 }
 

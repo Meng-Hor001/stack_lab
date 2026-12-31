@@ -155,6 +155,20 @@ fn resolve_podman_endpoints(networks: &[Network], rows: &mut [Reference]) {
 }
 
 impl Docker {
+    /// ID, name and state of every container that keeps this volume busy.
+    pub(super) fn volume_users(&self, name: &str) -> Result<Vec<(String, String, String)>> {
+        Ok(self
+            .references()?
+            .into_iter()
+            .filter(|row| {
+                row.mounts
+                    .iter()
+                    .any(|m| m.kind == "volume" && m.name.as_deref() == Some(name))
+                    && !matches!(row.state.as_str(), "created" | "exited")
+            })
+            .map(|row| (row.id, row.name, row.state))
+            .collect())
+    }
     pub(super) fn check_volume_idle(&self, name: &str) -> Result<()> {
         let refs = self
             .references()

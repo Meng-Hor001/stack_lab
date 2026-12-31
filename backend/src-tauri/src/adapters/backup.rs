@@ -59,6 +59,10 @@ pub(super) fn read_header(file: &mut File) -> Result<String> {
     file.seek(SeekFrom::Start(payload())).map_err(|_| IO)?;
     Ok(format!("sha256:{id}"))
 }
+/// Whether a file starts like a container backup.
+pub(super) fn recognizes(head: &[u8]) -> bool {
+    head.starts_with(MAGIC)
+}
 pub fn valid_name(name: &str) -> bool {
     (2..=128).contains(&name.len())
         && name.as_bytes()[0].is_ascii_alphanumeric()
@@ -69,6 +73,17 @@ pub fn valid_name(name: &str) -> bool {
 
 // Stream directly between Docker and a file handle. The archive never crosses IPC.
 pub(super) fn transfer(socket: &str, file: &File, save: Option<&str>) -> Result<()> {
+    transfer_job(socket, file, save, &super::volume::Job::default())
+}
+/// Reports the moved bytes to `job` and stops when it is cancelled.
+pub(super) fn transfer_job(
+    socket: &str,
+    file: &File,
+    save: Option<&str>,
+    job: &super::volume::Job,
+) -> Result<()> {
+    job.check()?;
+    let mut position = file;
     let mut cmd = docker_cli(socket);
     if let Some(image) = save {
         cmd.args(["image", "save", image]);
@@ -97,12 +112,17 @@ pub(super) fn transfer(socket: &str, file: &File, save: Option<&str>) -> Result<
                         .into(),
                 )
             }
-            Ok(None) if start.elapsed() < DEADLINE => {
+            Ok(None) if start.elapsed() < DEADLINE && job.check().is_ok() => {
+                if let Ok(bytes) = position.stream_position() {
+                    job.transferred
+                        .store(bytes, std::sync::atomic::Ordering::Relaxed);
+                }
                 std::thread::sleep(Duration::from_millis(100))
             }
             _ => {
                 let _ = child.kill();
                 let _ = child.wait();
+                job.check()?;
                 return Err(UNCERTAIN.into());
             }
         }
@@ -168,14 +188,17 @@ impl Docker {
         result
     }
 
-    pub fn restore(&self, name: &str, path: &Path) -> Result<String> {
+    pub fn restore(&self, name: &str, path: &Path, job: &super::volume::Job) -> Result<String> {
         if !valid_name(name) {
             return Err("Enter a new container name.".into());
         }
         let mut file = File::open(path).map_err(|_| IO)?;
         let image = read_header(&mut file)?;
         self.verify()?;
-        transfer(&self.socket, &file, None)?;
+        let size = file.metadata().map_err(|_| IO)?.len();
+        job.total.store(size, std::sync::atomic::Ordering::Relaxed);
+        job.stage.store(3, std::sync::atomic::Ordering::Relaxed);
+        transfer_job(&self.socket, &file, None, job)?;
         self.verify()?;
         let id=super::run(&self.socket,&["create","--pull=never","--network=none","--name",name,&image])
             .map_err(|_|format!("Image loaded. Could not confirm creation of {name}. Check the name and refresh before retrying."))?;
@@ -211,15 +234,8 @@ fn archive_integrity() {
 #[test]
 #[ignore = "requires a disposable local Docker test and alpine:3.21"]
 fn live_backup_round_trip() {
-    use super::{run, Engine};
-    let docker = Docker::connect(
-        if std::env::var("STACKLAB_TEST_ENGINE").as_deref() == Ok("native") {
-            Engine::Native
-        } else {
-            Engine::Local
-        },
-    )
-    .unwrap();
+    use super::run;
+    let docker = super::volume::tests::runtime();
     let unique = format!("sl-test-{}", uuid::Uuid::new_v4());
     let copy = format!("{unique}-copy");
     let path = std::env::temp_dir().join(format!("{unique}.slbackup"));
@@ -243,7 +259,9 @@ fn live_backup_round_trip() {
         if docker.backup(&id, &path).is_ok() {
             return Err("Existing backup overwritten".into());
         }
-        docker.restore(&copy, &path)?;
+        let found = super::opened::peek(&path)?;
+        assert!(found.kind == super::opened::Kind::Container && !found.locked);
+        docker.restore(&copy, &path, &super::volume::Job::default())?;
         if cli(&["inspect", "--format", "{{.State.Running}}", &copy])? != "false" {
             return Err("Restore started a container".into());
         }

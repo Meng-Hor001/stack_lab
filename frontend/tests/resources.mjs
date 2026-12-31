@@ -104,6 +104,18 @@ test("desktop sends the resource action to the selected runtime and server exact
   assert.deepEqual(calls,[["resource_action",{engine:"rootless",server:"daemon",action}]]);
 });
 
+test("a network lists the names its containers answer to", async () => {
+  const { entries } = await import("../src/domain/resources.ts");
+  const id = "abcdef123456".padEnd(64, "0");
+  const network = { id:"n", name:"shop", driver:"bridge", scope:"local", internal:true, builtin:false, pools:null };
+  const data = { networks:[network], references:[{ id, name:"shop-db-1", state:"running",
+    networks:{ shop:{ network_id:"n", aliases:["db","shop-db-1","abcdef123456"], ipv4:"", ipv6:"" } } }] };
+  const row = entries(data, "Networks")[0];
+  assert.deepEqual(row.services[0].names, ["shop-db-1","db"]);
+  assert.ok(row.named && row.internal);
+  assert.equal(entries({ ...data, networks:[{ ...network, builtin:true }] }, "Networks")[0].named, false);
+});
+
 test("bridge attachment candidates exclude members and stopped containers",async()=>{
   const {entries}=await import("../src/domain/resources.ts");
   const bridge={name:"qa",id:"network",scope:"local",driver:"bridge",builtin:false};
@@ -124,4 +136,18 @@ test("volume backup requires an identified local volume and known stopped attach
   for(const change of [{usage:"unknown"},{driverOptions:true},{target:undefined},{details:[["Anonymous","Yes"]]},
     {protection:"remote"},...["running","paused","restarting"].map(state=>({services:[{state}]}))])
     assert.ok(volumeBackupBlock({...row,...change}));
+});
+
+test("a backup may stop running containers and knows when its helper image is missing", async () => {
+  const { needsHelper } = await import("../src/domain/resources.ts");
+  const row = { title:"orders", target:{ kind:"delete_volume", name:"orders", created:"now" }, details:[], usage:"linked", services:[{ state:"running" }] };
+  assert.ok(volumeBackupBlock(row));
+  assert.equal(volumeBackupBlock(row, true), undefined);
+  assert.ok(volumeBackupBlock({ ...row, services:[{ state:"paused" }] }, true));
+  for (const tag of ["alpine:3.21", "docker.io/library/alpine:3.21"]) assert.equal(needsHelper({ images:[tag] }), false);
+  assert.equal(needsHelper({ images:["alpine:3.20", "me/alpine:3.21"] }), true);
+  assert.equal(needsHelper({ images:[], images_unavailable:true }), false);
+  const image = { id:"a", size:1, os:"linux", architecture:"amd64" };
+  assert.deepEqual(entries({ images:[{ ...image, tags:["a:1","a:2"] }], references:[] }, "Images").map(entry => entry.extraTag), [true, true]);
+  assert.equal(entries({ images:[{ ...image, tags:["a:1"] }], references:[] }, "Images")[0].extraTag, false);
 });

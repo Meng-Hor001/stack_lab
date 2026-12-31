@@ -36,7 +36,7 @@ test("variables and ordinary fields are kept", () => {
   assert.deepEqual(JSON.parse(JSON.stringify(back.template)),kept);
 });
 
-test("damaged storage never blocks the API client", () => {
+test("damaged storage never blocks TestLab", () => {
   for (const data of [null,"","{","[]",'{"tabs":3}','{"tabs":[null,{},{"template":{"method":"FETCH"}}]}']) assert.deepEqual(readTabs(data),[]);
   const good = JSON.parse(writeTabs([tab]));
   good.tabs.unshift({template:{...template,headers:"x"}},{template:{...template,disabledHeaders:[9]}});
@@ -67,4 +67,14 @@ test("sent requests are bounded and newest first", () => {
   const wide = {...tab,template:{...template,format:"raw",body:"x".repeat(90_000)}};
   for (let n = 0; n < 20; n++) rows = addSent(rows,sentRequest("w" + n,"/",wide));
   assert.ok(JSON.stringify(rows).length < 1_000_200 && rows[0].key === "w19");
+});
+
+test("a tab knows when something was left out on disk", () => {
+  const back = tab => readTabs(writeTabs([tab]))[0].cut;
+  assert.equal(back(tab),false);
+  assert.equal(back({...tab,cut:true}),true);
+  assert.equal(back({...tab,template:{...template,headers:[["Authorization","Bearer synthetic"]]}}),true);
+  assert.equal(back({...tab,template:{...template,body:"x".repeat(1_600_000)}}),true);
+  // Files from older versions do not say, so nothing is assumed.
+  assert.equal(readTabs(JSON.stringify({tabs:[tab]}))[0].cut,true);
 });

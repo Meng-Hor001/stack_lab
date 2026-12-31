@@ -103,13 +103,35 @@ test("JSON formatting preserves exact numbers, duplicate keys and escaped string
 });
 
 test("JSON body tools preserve exact tokens and provide live feedback", async () => {
-  const {prettyJson,minifyJson,jsonStatus,jsonNewline} = await import("../src/domain/json.ts");
+  const {prettyJson,minifyJson,checkJson,arrangeJson,repairJson,shiftLines,jsonNewline} = await import("../src/domain/json.ts");
+  const {jsonProblem} = await import("../src/domain/jsonProblem.ts");
   const sample = String.raw`{"id":9999999999999999999,"id":1.000e+4,"s":" a  b \" text ","ok":true}`;
   assert.equal(minifyJson(prettyJson(sample)),sample);
   assert.equal(minifyJson('{"bad":}'),undefined);
-  assert.equal(jsonStatus("[]"),"Valid JSON");
-  assert.match(jsonStatus('{"a":}'),/^Invalid JSON/);
-  assert.match(jsonStatus('{"a":{{amount}}}'),/on send/);
+  assert.equal(checkJson("[]").text,"Valid JSON");
+  assert.equal(checkJson(" ").state,"empty");
+  assert.match(checkJson('{"a":{{amount}}}').text,/Valid JSON.*on send/);
+  assert.equal(checkJson('{ {{fields}} }').state,"later");
+  assert.equal(checkJson('{"a":"{{x}}",}').state,"invalid");
+  for (const [text,line,message] of [['{"a":}',1,/value before }/],['{\n"a":1\n"b":2}',3,/comma before/],['{"a":1,\n}',1,/extra comma/],["{'a':1}",1,/double quotes/],['{a:1}',1,/names/],
+    ['{"a":True}',1,/true/],['{"a":"x\n}',1,/Close/],['{"a":1',1,/Add }/],['[1}',1,/Use ]/],['{} x',1,/after the end/],['{"a" 1}',1,/colon/],['{"a":01}',1,/number/],['{"a":tea}',1,/Put text/],['"\\x"',1,/backslash/]]) {
+    const check = checkJson(text);
+    assert.equal(check.state,"invalid",text); assert.equal(check.line,line,text); assert.match(check.text,message,text);
+  }
+  assert.deepEqual(JSON.parse(repairJson(`{ // note\n name: 'Da"ra', "ok": True "list": [1,2,], }`)),{name:'Da"ra',ok:true,list:[1,2]});
+  assert.equal(repairJson('{"a":tea}'),'{"a":tea}');
+  assert.equal(arrangeJson('{"a":{{x}},"b":"{{ y }}","c":[{{ $guid }}]}',prettyJson),'{\n  "a": {{x}},\n  "b": "{{ y }}",\n  "c": [\n    {{ $guid }}\n  ]\n}');
+  assert.deepEqual(shiftLines("a\n  b\nc",0,6,false),{from:0,to:5,insert:"  a\n    b"});
+  assert.equal(shiftLines("a\n  b",3,3,true).insert,"b");
+  // The checker and the parser must agree on every text.
+  const parts = ['{','}','[',']',',',':','"a"','1','-0.5e3','true','null',' ','\n','"\\n"','01','"','\\',"'",'x'];
+  let seed = 7;
+  for (let n = 0; n < 20000; n++) {
+    let text = "";
+    for (let k = 0; k < 1 + n % 9; k++) text += parts[seed = (seed * 48271) % 2147483647, seed % parts.length];
+    let ok = true; try { JSON.parse(text); } catch { ok = false; }
+    assert.equal(jsonProblem(text) === undefined,ok,JSON.stringify(text));
+  }
   assert.deepEqual(jsonNewline("  []",3),{insert:"\n    \n  ",cursor:8});
 });
 
@@ -230,4 +252,13 @@ test("secret variables work in credential headers only from the editor", () => {
   assert.deepEqual(resolveRequest({...draft,id:"a"},env,true).headers[0],["Authorization","Bearer " + secret]);
   assert.throws(() => resolveRequest({...draft,id:"a"},env),/secret variables/);
   assert.equal(destination("https://good.test@evil.test/a"),"https://evil.test");
+});
+
+test("text pasted into an empty name becomes rows", async () => {
+  const { pastedRows } = await import("../src/domain/requests.ts");
+  assert.deepEqual(pastedRows("?page=2&sort=a+b", false, 100), { rows: [["page","2"],["sort","a b"]], disabled: [] });
+  assert.deepEqual(pastedRows("Accept: text/plain\n// X-Debug: 1", true, 64), { rows: [["Accept","text/plain"],["X-Debug","1"]], disabled: [1] });
+  assert.deepEqual(pastedRows("Accept: text/plain", true, 64)?.rows, [["Accept","text/plain"]]);
+  for (const plain of ["page", "c2VjcmV0==", "created:after", ""]) assert.equal(pastedRows(plain, false, 100), undefined);
+  assert.equal(pastedRows("a=1&b=2", false, 1), undefined);
 });

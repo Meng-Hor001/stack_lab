@@ -94,6 +94,54 @@ export function prepare(draft: Draft): Draft {
     body: draft.format === "none" || draft.format === "multipart" ? "" : draft.body };
 }
 
+/** Moves the query of a typed address into the parameter list. Leaves it alone when a part would change its meaning. */
+export function splitQuery(url: string, params: Pair[], disabled: number[] = []) {
+  const at = url.indexOf("?");
+  if (at < 0) return;
+  const parts = url.slice(at + 1).split("#")[0].split("&").filter(Boolean);
+  const found: Pair[] = [];
+  for (const part of parts) {
+    const equals = part.indexOf("=");
+    if (equals < 1) return;
+    try { found.push([part.slice(0, equals), part.slice(equals + 1)].map(text => decodeURIComponent(text.replaceAll("+", " "))) as Pair); }
+    catch { return; }
+  }
+  if (!found.length) return;
+  const rows = params.slice(), off = disabled.slice(), used = new Set<number>();
+  for (const [key, value] of found) {
+    let i = rows.findIndex(([name], n) => name === key && !off.includes(n) && !used.has(n));
+    if (i < 0) i = rows.findIndex(([name, text], n) => !name && !text && !used.has(n));
+    if (i < 0) i = rows.length;
+    rows[i] = [key, value];
+    if (off.includes(i)) off.splice(off.indexOf(i), 1);
+    used.add(i);
+  }
+  return rows.length > 100 ? undefined : { url: url.slice(0, at), params: rows, disabled: off };
+}
+
+/** One "name: value" per line. A line that starts with // is switched off. */
+export const writeRows = (rows: Pair[], disabled: number[]) => rows.map(([key, value], i) => key || value ? (disabled.includes(i) ? "// " : "") + key + ": " + value : "").filter(Boolean).join("\n");
+export function readRows(text: string, most: number) {
+  const rows: Pair[] = [], disabled: number[] = [];
+  for (const line of text.split("\n")) {
+    const off = /^\s*\/\/\s?/.exec(line), plain = off ? line.slice(off[0].length) : line;
+    if (!plain.trim() || rows.length === most) continue;
+    const colon = plain.indexOf(":");
+    if (off) disabled.push(rows.length);
+    rows.push(colon < 0 ? [plain.trim(), ""] : [plain.slice(0, colon).trim(), plain.slice(colon + 1).replace(/^ /, "")]);
+  }
+  return { rows: rows.length ? rows : [["", ""]] as Pair[], disabled };
+}
+
+/** Rows in text pasted into an empty name: "a=1&b=2", or "name: value" lines. Other text is an ordinary name. */
+export function pastedRows(text: string, headers: boolean, most: number) {
+  const plain = text.trim(), lines = plain.split(/\r?\n/).filter(line => line.trim());
+  if (lines.length > 1 ? lines.every(line => /^[^:]+:/.test(line.replace(/^\s*\/\/\s?/, ""))) : headers && /^[^\s:]+:\s*\S/.test(plain)) return readRows(lines.join("\n"), most);
+  if (headers || lines.length !== 1 || !/^\??[^\s=&?]+=[^\s=]/.test(plain)) return;
+  const found = [...new URLSearchParams(plain.replace(/^\?/, ""))] as Pair[];
+  return found.length <= most ? { rows: found, disabled: [] as number[] } : undefined;
+}
+
 export function historyEntry(method: Method, result: Reply): Entry {
   return { method, origin: originOf(result.url), status: result.status, time: new Date().toTimeString().slice(0, 8) };
 }

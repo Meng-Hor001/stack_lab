@@ -1,9 +1,12 @@
 import { emptyLibrary, included, reviewTemplate, validate, type Template } from "./apiLibrary.ts";
+import { toPointer } from "./responseTests.ts";
 import { methods, secretHeader, splitAddress, type Auth, type Pair, type Reply } from "./requests.ts";
 
 /** An open request tab. `auth`, `reply` and `generation` stay in memory and are never written to disk. */
 export type OpenTab = {
   savedId?:string; group?:string; name?:string; graphql?:boolean; active?:boolean; dirty?:boolean;
+  /** Something was left out on disk, so this must not replace the saved request by itself. */
+  cut?:boolean;
   template:Template;
   /** Where the request went when it was kept. Another destination needs a new review. */
   origin:string;
@@ -34,7 +37,8 @@ export function withoutSecrets(template:Template):Template {
   const disabledHeaders = [...new Set([...(template.disabledHeaders ?? []),...off])].sort((a,b) => a - b);
   const url = safeUrl(template.url);
   const checks = template.checks && template.checks.pointer.split("/").some(key => sensitive.test(key)) ? {...template.checks,expected:""} : template.checks;
-  const copy:Template = {...template,url,checks,params:clear(template.params),headers:clear(template.headers),
+  const tests = template.tests?.map(test => (test.from === "json" ? toPointer(test.path).split("/") : [test.path]).some(key => hidden(key,test.value)) ? {...test,value:""} : test);
+  const copy:Template = {...template,url,checks,...(tests ? {tests} : {}),params:clear(template.params),headers:clear(template.headers),
     disabledHeaders:disabledHeaders.length ? disabledHeaders : undefined,
     ...(template.form ? {form:clear(template.form)} : {}),
     body:safeBody(template.body)};
@@ -47,11 +51,13 @@ const untouched = (tab:OpenTab) => !tab.savedId && !tab.dirty && !tab.template.u
 const large = 100_000, most = 50;
 
 export function writeTabs(tabs:OpenTab[]) {
-  const rows = tabs.filter(tab => !untouched(tab)).slice(-most).map(({savedId,group,name,graphql,active,dirty,template,origin,values,credential}) =>
-    ({savedId,group,name,graphql,active,dirty,origin,values,credential,template:withoutSecrets(template)}));
+  const rows = tabs.filter(tab => !untouched(tab)).slice(-most).map(({savedId,group,name,graphql,active,dirty,cut,template,origin,values,credential}) => {
+    const clean = withoutSecrets(template);
+    return {savedId,group,name,graphql,active,dirty,cut:!!cut || JSON.stringify(clean) !== JSON.stringify(template),origin,values,credential,template:clean};
+  });
   const data = JSON.stringify({version:1,tabs:rows});
   if (data.length < 1_500_000) return data;
-  return JSON.stringify({version:1,tabs:rows.map(row => row.template.body.length > large ? {...row,template:{...row.template,body:""}} : row)});
+  return JSON.stringify({version:1,tabs:rows.map(row => row.template.body.length > large ? {...row,cut:true,template:{...row.template,body:""}} : row)});
 }
 
 /** Skips a damaged tab instead of losing all of them. */
@@ -70,7 +76,7 @@ export function readTabs(data:string | null | undefined):OpenTab[] {
       const text = (value:unknown) => typeof value === "string" ? value.slice(0,256) : undefined;
       const values = Object.fromEntries(Object.entries(row.values ?? {}).filter(([,value]) => typeof value === "string"));
       return [{savedId:text(row.savedId),group:text(row.group),name:text(row.name),credential:text(row.credential),origin:text(row.origin) ?? "",
-        graphql:row.graphql === true,active:row.active === true,dirty:row.dirty === true,template,values}];
+        graphql:row.graphql === true,active:row.active === true,dirty:row.dirty === true,cut:row.cut !== false,template,values}];
     } catch { return []; }
   });
 }

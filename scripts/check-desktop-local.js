@@ -43,7 +43,7 @@ window.addEventListener("load", async () => {
   const report = passed => fetch("/RESULT_TOKEN", {method:"POST",body:JSON.stringify({passed,step})});
   try {
     await wait(step, () => window.__TAURI__ && document.querySelector('[aria-label="Reset demo"]'));
-    await click('.side-link[aria-label="API client"]');
+    await click('.side-link[aria-label="TestLab"]');
     await find('.api-client [aria-label="New request"]');
     await wait("demo health request", () => document.querySelector('.api-editor:not([hidden]) [aria-label="Request URL"]')?.value.endsWith("/health"));
     if (window.previewResponse) {
@@ -51,7 +51,7 @@ window.addEventListener("load", async () => {
       headers.click();
       await click(".api-request .api-check input");
     }
-    await click('.api-address button', 'Send');
+    await click('.api-address [aria-label="Send request"]');
     if (window.previewResponse) {
       await wait("Orders health response", () => document.querySelector(".api-response .api-status b")?.textContent.startsWith("200"));
       await find(".log-match","written by your request");
@@ -74,16 +74,14 @@ window.addEventListener("load", async () => {
     // The request is locked until its response arrives.
     await find('.api-response .api-status b', '200 OK');
     await click('.api-request .api-tabset button', 'Checks');
-    await click('.request-checks button', 'Add check');
-    const status = await find('[aria-label="Expected status"]');
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(status, "200");
-    status.dispatchEvent(new Event("input", {bubbles:true}));
+    // The first test asks for status 200.
+    await click('.request-checks button', 'Add test');
     await find('.api-editor:not([hidden]) footer [data-tone=mint]', '1 of 1 checks passed');
-    await click('.api-address button', 'Save');
-    await submit("Save");
+    // A request in a collection saves itself.
+    if (document.querySelector('.api-editor:not([hidden]) [aria-label="Add to a collection"]')) throw Error("saved request");
     await click('.api-response button', 'Compare');
     await click('.response-diff button', 'Pin this response');
-    await click('.api-address button', 'Send');
+    await click('.api-address [aria-label="Send request"]');
     await click('.api-response button', 'Compare');
     await find('.response-diff button', 'Unpin');
     await find('.response-diff th', 'Baseline');
@@ -114,7 +112,7 @@ window.addEventListener("load", async () => {
     await submit("Pause");
     await find('[aria-label="Resume dialog-check"]');
     await click('[data-selected=true] [data-action=more]');
-    await wait("paused deletion blocked", () => document.querySelector('[aria-label="Remove dialog-check"]')?.disabled);
+    await wait("paused deletion blocked", () => document.querySelector('[aria-label="Delete dialog-check"]')?.disabled);
     await click('[data-selected=true] [data-action=more]');
     await click('[aria-label="Resume dialog-check"]');
     await submit("Resume");
@@ -130,7 +128,7 @@ window.addEventListener("load", async () => {
     await submit("Cancel");
     const editor = (await menu("Edit and recreate")).querySelector(".sheet-body");
     await wait("editor starts at top", () => editor.scrollHeight > editor.clientHeight && !editor.scrollTop);
-    await click("dialog[open] button", "Check conflicts");
+    await click("dialog[open] button", "Check name and ports");
     await find('dialog[open] [role="alert"]', "Port 18080 is already in use");
     editor.scrollTop = editor.scrollHeight;
     await wait("editor scroll", () => editor.scrollTop>0);

@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { deletionBlock, type ResourcePage, type ResourceRow, type ResourceAction } from "../domain/resources";
-import type { Runtime } from "../domain/runtimes";
-import { demo, desktop, runtimeClient } from "../inventory";
+import { mainRuntime, type Runtime } from "../domain/runtimes";
+import { Destination } from "./Destination";
+import { demo, desktop, engine, runtimeClient } from "../inventory";
 import { commandError } from "../ipc/errors";
 import { Icon } from "./Icon";
-import { HubSearch, PushImage } from "./ImageTools";
+import { ConfirmDialog } from "./ConfirmDialog";
+import { volumeBackupTime } from "../state/backupHistory";
+import { HubSearch, ImageFile, PushImage } from "./ImageTools";
 import { LogLine } from "./LogLine";
 import { Select } from "./Select";
 import { Toast } from "./Toast";
@@ -15,7 +18,7 @@ type Panel =
   | { type: "attach"; row: ResourceRow }
   | { type: "tag"; row: ResourceRow }
   | { type: "run"; row: ResourceRow }
-  | { type: "create"; runtime: string }
+  | { type: "create" }
   | { type: "logs"; title: string; lines: string[] };
 const createLabels = { Images: "Download image", Networks: "Create network", Volumes: "Create volume" };
 const noun = { Images: "image", Networks: "network", Volumes: "volume" };
@@ -28,6 +31,8 @@ export function useResourceActions(page: ResourcePage, sources: Runtime[], busy:
   const dialog = useRef<HTMLDialogElement>(null);
   const reference = useRef<HTMLInputElement>(null);
   const [pushing, push] = useState<ResourceRow>();
+  const [saving, save] = useState<ResourceRow>();
+  const [unsaved, warn] = useState<{ names: string[]; go: () => void }>();
   useEffect(() => {
     if (panel) dialog.current?.showModal();
     else dialog.current?.close();
@@ -56,6 +61,8 @@ export function useResourceActions(page: ResourcePage, sources: Runtime[], busy:
   function submit(source: Runtime, action: ResourceAction, title: string) {
     const description = {
       tag_image: ["Adding tag","Image tagged"],
+      untag_image: ["Removing tag","Tag removed"],
+      clear_build_cache: ["Clearing","Build cache cleared"],
       connect_network: ["Connecting container","Container connected"],
       disconnect_network: ["Disconnecting container","Container disconnected"],
       pull_image: ["Pulling image", "Image pulled"],
@@ -71,6 +78,17 @@ export function useResourceActions(page: ResourcePage, sources: Runtime[], busy:
       return description[1] + ". " + title + " on " + source.label;
     });
   }
+  /** Asks first when a volume has no backup, because its data cannot be downloaded again. */
+  function guard(rows: ResourceRow[], go: () => void) {
+    const names = demo ? [] : rows.filter(row => row.target?.kind === "delete_volume" && !volumeBackupTime(row.server, row.target)).map(row => row.title);
+    if (!names.length) return go();
+    open(undefined);
+    warn({ names, go });
+  }
+  function remove(row: ResourceRow) {
+    const source = sourceOf(row), { target } = row;
+    if (source && target && !deletionBlock(row)) guard([row], () => submit(source, target, row.title));
+  }
   function buttons(row: ResourceRow) {
     const source = sourceOf(row);
     const reason = deletionBlock(row);
@@ -80,15 +98,18 @@ export function useResourceActions(page: ResourcePage, sources: Runtime[], busy:
           onClick={() => open({type:"run",row})}>Run container</button>}
         {row.target?.kind==="delete_image" && <button disabled={disabled || !source}
           onClick={()=>open({type:"tag",row})}>Add tag</button>}
+        {row.target?.kind==="delete_image" && row.extraTag && <button disabled={disabled || !source} onClick={()=>{
+          if (source && row.target?.kind==="delete_image" && row.target.tag) submit(source,{kind:"untag_image",id:row.target.id,reference:row.target.tag},row.target.tag);
+        }}>Remove tag</button>}
+        {desktop && row.target?.kind==="delete_image" && <button disabled={disabled || !source}
+          onClick={()=>{ open(undefined); save(row); }}>Save to file</button>}
         {desktop && row.target?.kind==="delete_image" && row.target.tag && <button disabled={disabled || !source}
           onClick={()=>{ open(undefined); push(row); }}>Push</button>}
         {row.candidates && <button disabled={disabled || !source || !row.candidates.length}
-          title={row.candidates.length ? "Connect a running container" : "No unattached running containers on this runtime"}
+          title={row.candidates.length ? "Connect a running container" : "No other running containers on this engine"}
           onClick={()=>open({type:"attach",row})}>Attach container</button>}
         <button className="res-delete" disabled={disabled || !source || !!reason} title={reason}
-          onClick={() => {
-            if (source && row.target && !reason) submit(source, row.target, row.title);
-          }}>Delete {noun[page]}</button>
+          onClick={() => remove(row)}>Delete {noun[page]}</button>
       </div>
       {reason && <p className="res-block">{reason}</p>}
     </>;
@@ -138,9 +159,10 @@ export function useResourceActions(page: ResourcePage, sources: Runtime[], busy:
   const footer = (name: string, blocked: boolean) => <div className="sheet-actions">
     <button type="button" className="btn" onClick={() => open(undefined)}>Cancel</button>
     <button className="btn primary" disabled={disabled || blocked}>{name}</button></div>;
+  const target = mainRuntime(sources, engine);
   const pull = page === "Images" && panel?.type === "create";
   return {
-    deleteSelected: (rows: ResourceRow[], clear: () => void) => execute("Deleting selected " + page.toLowerCase(), async () => {
+    deleteSelected: (rows: ResourceRow[], clear: () => void) => guard(rows, () => void execute("Deleting selected " + page.toLowerCase(), async () => {
       const batches = new Map<Runtime, ResourceRow[]>();
       for (const row of rows) {
         const source = sourceOf(row);
@@ -161,7 +183,7 @@ export function useResourceActions(page: ResourcePage, sources: Runtime[], busy:
           } catch (error) {
             const failure = commandError(error);
             if (failure.code === "cancelled") break;
-            const previous = deleted ? "Deleted " + deleted + " on previous runtimes. " : "";
+            const previous = deleted ? "Deleted " + deleted + " on previous engines. " : "";
             throw Error(previous + source.label + ". " + failure.message);
           }
         }
@@ -169,14 +191,21 @@ export function useResourceActions(page: ResourcePage, sources: Runtime[], busy:
       }
       if (deleted === rows.length) clear();
       return deleted ? "Deleted " + deleted + " of " + rows.length + " selected." : "";
-    }),
-    pending, buttons, controls, detach, createLabel,
-    create: (runtime: string) => open({type:"create",runtime}),
+    })),
+    pending, disabled, buttons, controls, detach, createLabel, remove, ready: (row: ResourceRow) => !disabled && !!sourceOf(row),
+    run: (row: ResourceRow) => open({type:"run",row}),
+    create: () => open({type:"create"}),
     menu: (row: ResourceRow) => open({type:"menu",row}),
     feedback: pending ? <span className="refresh-pill" role="status"><Icon name="refresh" size={14}/>{pending}…</span> :
       feedback ? <Toast notice={{ title: feedback.text.split(". ")[0].replace(/\.$/, ""), detail: feedback.text.split(". ").slice(1).join(". "),
         tone: feedback.error ? "danger" : "mint" }} dismiss={() => report(undefined)}/> : null,
-    dialog: <><PushImage row={pushing} source={pushing && sourceOf(pushing)} close={() => push(undefined)} registries={registries}/><dialog ref={dialog} className="sheet" data-wide={panel?.type === "logs"} aria-label="Resource actions"
+    dialog: <>
+      <ConfirmDialog open={!!unsaved} danger title="Delete without a backup?" confirm="Delete without backup" onClose={() => warn(undefined)}
+        description="StackLab has not backed up these volumes from the Volumes page. Their data cannot be recovered after deletion."
+        onConfirm={() => { warn(undefined); unsaved?.go(); }}>
+        <ul className="cleanup-names">{unsaved?.names.map((name, i) => <li key={i}><Icon name="volume" size={14}/><code>{name}</code></li>)}</ul></ConfirmDialog>
+      <ImageFile row={saving} source={saving && sourceOf(saving)} open={!!saving} close={() => save(undefined)} loaded={refresh}/>
+      <PushImage row={pushing} source={pushing && sourceOf(pushing)} close={() => push(undefined)} registries={registries}/><dialog ref={dialog} className="sheet" data-wide={panel?.type === "logs"} aria-label="Resource actions"
       onCancel={() => open(undefined)}>
       {panel?.type === "logs" && <><div className="sheet-body">
         <h2>Recent logs</h2><p>{panel.title}</p>
@@ -188,7 +217,7 @@ export function useResourceActions(page: ResourcePage, sources: Runtime[], busy:
         <div className="res-options">
           <button onClick={() => { inspect(panel.row); open(undefined); }}>Inspect {noun[page]}</button>
           {panel.row.cells[0] !== "<none>" && <button onClick={() => copy(panel.row.title)}>
-            {page === "Images" ? "Copy image reference" : "Copy name"}</button>}
+            {page === "Images" ? "Copy image name" : "Copy name"}</button>}
           {panel.row.target && "id" in panel.row.target && <button onClick={() => {
             const target = panel.row.target;
             if (target && "id" in target) copy(target.id);
@@ -238,29 +267,25 @@ export function useResourceActions(page: ResourcePage, sources: Runtime[], busy:
             if (source && panel.row.target?.kind === "delete_image")
               submit(source, {kind:"run_image",id:panel.row.target.id,name}, name);
           } else {
-            const source = sources.find(s => s.engine === data.get("engine"));
-            if (source) submit(source, pull ? {kind:"pull_image",reference:name} :
-              {kind:page === "Networks" ? "create_network" : "create_volume",name}, name);
+            if (target) submit(target, pull ? {kind:"pull_image",reference:name} : page === "Networks" ?
+              {kind:"create_network",name,internal:data.has("internal")} : {kind:"create_volume",name}, name);
           }
         }}><div className="sheet-body">
         <h2>{panel.type === "run" ? "Run container" : createLabel}</h2>
         <p>{panel.type === "run" ? panel.row.title + " on " + panel.row.runtime + ". Uses the default command without publishing ports." :
-          pull ? "Downloads the image from its registry to the selected runtime" : page === "Networks" ? "Creates a local bridge network on the selected runtime" : "Creates a local volume on the selected runtime"}</p>
-        <div className="sheet-fields">{panel.type === "create" && <label className="field">Runtime
-            <Select required name="engine" aria-label="Target runtime"
-              value={sources.find(s => s.label === panel.runtime)?.engine ?? (sources.length === 1 ? sources[0].engine : "")}
-              onChange={e => open({type:"create",runtime:sources.find(s => s.engine === e.target.value)?.label ?? ""})}>
-              <option value="" disabled>Choose runtime</option>
-              {sources.map(s => <option key={s.engine} value={s.engine}>{s.label}</option>)}
-            </Select>
-          </label>}
+          pull ? "Downloads the image from its registry" : page === "Networks" ? "Containers on the same network can reach each other by name" : "Creates a local volume"}</p>
+        {panel.type === "create" && <Destination target={target}/>}
+        <div className="sheet-fields">
         {pull && desktop && <HubSearch choose={name => { if (reference.current) reference.current.value = name; }}/>}
-        <label className="field">{pull ? "Image reference" : panel.type === "run" ? "Container name" : page === "Networks" ? "Bridge network name" : "Local volume name"}
+        <label className="field">{pull ? "Image name" : panel.type === "run" ? "Container name" : page === "Networks" ? "Network name" : "Local volume name"}
           <input ref={reference} className="mono" name="name" required maxLength={pull ? 512 : 128} minLength={pull ? 1 : 2}
             pattern={pull ? undefined : "[a-zA-Z0-9][a-zA-Z0-9_.\\-]+"}
-            placeholder={pull ? "docker.io/library/nginx:alpine" : "my-project"}/>
-        </label></div></div>
-        {footer(panel.type === "run" ? "Run container" : createLabel, panel.type === "run" && !sourceOf(panel.row))}
+            placeholder={pull ? "Like docker.io/library/nginx:alpine" : "Like my-project"}/>
+        </label>
+        {panel.type === "create" && page === "Networks" && <label className="network-choice"><input type="checkbox" className="sl-check" name="internal"/>
+            <span>Block internet access<small>Containers reach each other but nothing outside. Good for databases. Published ports may not open.</small></span></label>}
+        </div></div>
+        {footer(panel.type === "run" ? "Run container" : createLabel, panel.type === "run" ? !sourceOf(panel.row) : !target)}
       </form>}
     </dialog></>,
   };

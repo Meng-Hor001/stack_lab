@@ -5,7 +5,7 @@ import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createServer } from "vite";
 import { demoUsage } from "../src/demo/monitoring.ts";
-import { alerts, axisMax, bytes, csv, currentUsage, everyMs, keepMs, memoryPercent, readRules, record, runs, sorted, sumUsage, totals, usage } from "../src/domain/monitoring.ts";
+import { alerts, axisMax, bytes, currentUsage, everyMs, keepMs, memoryPercent, readRules, record, runs, usage } from "../src/domain/monitoring.ts";
 
 const source = { engine: "local", server: "srv", label: "Docker" };
 const reading = (id, seconds, over = {}) => ({ id, name: id, read: new Date(seconds * 1000).toISOString(), cpu: null, cpu_ns: seconds * 5e8,
@@ -26,12 +26,11 @@ test("rates come from engine timestamps and never from a reset or a long pause",
   assert.equal(usage(first, reading("a", 10), 0).cpu, null, "same reading");
 });
 
-test("stopped containers leave a gap, drop out of totals and expire", () => {
+test("stopped containers leave a gap and expire", () => {
   let series = play([[0, pass(reading("a", 0), reading("b", 0))], [5, pass(reading("a", 5), reading("b", 5))], [10, pass(reading("a", 10))]]);
   const [a, b] = [...series.values()];
   assert.deepEqual([a.live, b.live], [true, false]);
   assert.equal(b.points.length, 3);
-  assert.equal(totals(series.values()).memory, 50);
   series = play([[15, pass(reading("b", 15))]], series);
   assert.equal([...series.values()].find(x => x.id === "b").points.at(-1).cpu, null, "no rate across the gap");
   series = record(series, pass(reading("a", 20)), keepMs + 60000);
@@ -63,10 +62,7 @@ test("alerts need three readings in a row", () => {
   assert.equal(memoryPercent({ memory: 5, limit: null }), null);
 });
 
-test("sorting puts unknown values last and lines split at gaps", () => {
-  const series = play([[0, pass(reading("a", 0, { memory: null }), reading("b", 0, { memory: 1 }), reading("c", 0, { memory: 9 }))]]);
-  assert.deepEqual(sorted(series.values(), "memory").map(x => x.id), ["c", "b", "a"]);
-  assert.deepEqual(sorted(series.values(), "name").map(x => x.id), ["a", "b", "c"]);
+test("lines split at gaps", () => {
   const points = [0, 5000, 10000, 60000].map((time, i) => ({ time, cpu: i === 1 ? null : i }));
   assert.deepEqual(runs(points, "cpu").map(run => run.length), [1, 1, 1]);
 });
@@ -85,43 +81,10 @@ test("units and axes are readable", () => {
   assert.deepEqual([axisMax(0, false), axisMax(45, false), axisMax(230, false), axisMax(3000, true)], [2, 60, 300, 4096]);
 });
 
-test("CSV covers the range and cannot carry a spreadsheet formula", () => {
-  const series = play([[0, pass(reading("a", 0))], [5, pass(reading("a", 5, { name: '=HYPERLINK("x")' }))]]);
-  const lines = csv(series.values(), 5000).trimEnd().split("\r\n");
-  assert.equal(lines.length, 2);
-  assert.match(lines[1], /^"1970-01-01T00:00:05.000Z","'=HYPERLINK\(""x""\)","a","Docker",50,50,100,100,,0,0$/);
-});
-
 test("saved rules reject anything unusable", () => {
   const off = { cpu: null, memory: null, background: false };
   for (const bad of [null, "", "null", "[]", "{", '{"cpu":"90","memory":0,"background":1}', '{"cpu":-1,"memory":101}']) assert.deepEqual(readRules(bad), off);
   assert.deepEqual(readRules('{"cpu":250,"memory":80,"background":true}'), { cpu: 250, memory: 80, background: true });
-});
-
-test("the Monitoring page renders its empty, live and alerting states", async t => {
-  const vite = await createServer({ root: fileURLToPath(new URL("../", import.meta.url)), configFile: false, esbuild: { jsx: "automatic" },
-    server: { middlewareMode: true, ws: false, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true } });
-  const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
-  globalThis.window = { location: { search: "?demo=1" }, sessionStorage: { getItem: () => null } };
-  t.after(async () => { await vite.close(); if (previous) Object.defineProperty(globalThis, "window", previous); else delete globalThis.window; });
-  const { Monitoring } = await vite.ssrLoadModule("/src/screens/Monitoring.tsx");
-  const { inventory } = await vite.ssrLoadModule("/src/inventory.ts");
-  const { rows } = await inventory();
-  const state = over => ({ series: new Map(), settings: readRules(null), paused: false, pause() {}, failed: [], omitted: 0, updated: 0, log: [], active: [], save() {}, ...over });
-  const show = (over, props) => renderToStaticMarkup(h(Monitoring, { state: state(over), connected: true, busy: false, navigate() {}, inspect() {}, ...props }));
-  assert.match(show(), /Reading metrics/);
-  assert.match(show({ updated: 1 }), /No running containers/);
-  assert.match(show({}, { connected: false }), /Open Engine Center/);
-  const now = Date.now();
-  let series = new Map();
-  for (let i = 5; i >= 0; i--) series = record(series, [{ source, result: demoUsage(rows, now - i * everyMs) }], now - i * everyMs);
-  const rules = { cpu: 10, memory: null, background: false };
-  const html = show({ series, updated: now, settings: rules, active: alerts(series.values(), rules), failed: ["Podman"] });
-  assert.match(html, /orders-db/);
-  assert.match(html, /limits? exceeded/);
-  assert.match(html, /No reading from Podman/);
-  assert.match(html, /aria-sort="descending"/);
-  assert.doesNotMatch(html, /NaN|undefined|Infinity/);
 });
 
 test("the container list shows only fresh readings of running containers", () => {
@@ -131,5 +94,4 @@ test("the container list shows only fresh readings of running containers", () =>
   assert.equal(currentUsage(series, { ...row, state: "exited" }, 5000), undefined);
   assert.equal(currentUsage(series, { ...row, runtime: { engine: "remote", server: "srv" } }, 5000), undefined);
   assert.equal(currentUsage(series, row, 60000), undefined, "an old reading is not current");
-  assert.deepEqual(sumUsage([undefined, { cpu: 2, memory: null }, { cpu: 3, memory: null }]), { cpu: 5, memory: null });
 });

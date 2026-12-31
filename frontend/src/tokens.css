@@ -20,6 +20,9 @@
   --color-raised: #192532;
   --color-active: #2a3c4b;
   --color-field: #0b121a;
+  /* Around the page: title bar and sidebar. */
+  --color-frame: #0a1017;
+  --color-layer: #46a08d;
   --color-line: #253342;
   --color-edge: #314150;
   --color-ink: #ecf2f7;
@@ -89,19 +92,21 @@
 }
 :root { --ssh-tile: #123d57; }
 
-/* Light theme. Same variable names as the Figma file's white mode. */
+/* Light theme: gray window, white cards and neutral text, like System Settings on a Mac. */
 :root[data-theme=light] {
   color-scheme: light;
-  --color-canvas: #ffffff;
-  --color-surface: #f5f8fa;
-  --color-raised: #ebf1f4;
-  --color-active: #dbe5eb;
+  --color-canvas: #f5f5f7;
+  --color-surface: #ffffff;
+  --color-raised: #ededf0;
+  --color-active: #dedee3;
   --color-field: #ffffff;
-  --color-line: #dfe7ec;
-  --color-edge: #c3cfd8;
-  --color-ink: #0f1c27;
-  --color-soft: #3f5163;
-  --color-muted: #586a7b;
+  --color-frame: #e8e8ec;
+  --color-layer: #4aa892;
+  --color-line: #e1e1e6;
+  --color-edge: #c7c7cd;
+  --color-ink: #1d1d1f;
+  --color-soft: #48484d;
+  --color-muted: #626268;
   --color-mint: #0a7560;
   --color-danger: #b3261e;
   --color-amber: #85560a;
@@ -117,9 +122,9 @@
   --ssh-tile: #dcebff;
 }
 :root[data-theme=light], :root[data-theme=light] ::backdrop {
-  --shade: 15 28 39;
+  --shade: 0 0 0;
   --shade-strength: .34;
-  --scrim: #0f1c276b;
+  --scrim: #0000004d;
 }
 /* The same drawings with the light colors. */
 :root[data-theme=light] img[src="/stacklab.svg"] { content: url(/stacklab-light.svg); }

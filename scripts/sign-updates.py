@@ -25,7 +25,7 @@ def bridge(directory, target, version, public_key):
                  f"stacklab-{version}-1-x86_64.pkg.tar.zst", f"StackLab-{version}-mac-universal.app.tar.gz"):
         shutil.copyfile(directory / name, target / name.replace(version, BRIDGE, 1))
     notes = (f"This update installs StackLab {version}. Version numbers restart at {version}, which is newer than 1.25.0. "
-             "It brings new Containers, Settings and API client screens. Your workspaces and containers stay in place.")
+             "It brings new Containers, Settings and TestLab screens. Your workspaces and containers stay in place.")
     sign(target, BRIDGE, notes, public_key, "latest.json")
 
 

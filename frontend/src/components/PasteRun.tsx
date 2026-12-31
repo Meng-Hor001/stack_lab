@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { composeFile, localImage, maskRun, readRun, type RunPlan } from "../domain/dockerRun";
-import { isRemote, type Runtime } from "../domain/runtimes";
-import { checkConflicts, desktop, exportCollection, type Container } from "../inventory";
+import { isRemote, mainRuntime, type Runtime } from "../domain/runtimes";
+import { Destination } from "./Destination";
+import { checkConflicts, desktop, engine, exportCollection, type Container } from "../inventory";
 import { commandError } from "../ipc/errors";
 import { Icon } from "./Icon";
-import { Select } from "./Select";
 
 const plural = (count: number, one: string) => count + " " + one + (count === 1 ? "" : "s");
 
@@ -16,13 +16,12 @@ export function PasteRun({ sources, rows, volumes, busy, create, close }: {
   create: (plan: RunPlan, source: Runtime, start: boolean) => Promise<string>; close: () => void;
 }) {
   const [text, edit] = useState("");
-  const [destination, choose] = useState("");
   const [problem, fail] = useState("");
   const [saved, tell] = useState("");
   const [start, startNow] = useState(true);
   const dialog = useRef<HTMLDialogElement>(null), cover = useRef<HTMLPreElement>(null);
   useEffect(() => { dialog.current?.showModal(); }, []);
-  const target = sources.find(source => source.engine === destination) ?? sources[0];
+  const target = mainRuntime(sources, engine);
   const names = rows.filter(row => !desktop || row.runtime?.engine === target?.engine && row.runtime?.server === target?.server).map(row => row.name).join("\n");
   const { plan, error } = useMemo<{ plan?: RunPlan; error?: string }>(() => {
     if (!text.trim()) return {};
@@ -81,8 +80,7 @@ export function PasteRun({ sources, rows, volumes, busy, create, close }: {
         </div>
         <p>Nothing runs until you confirm.</p></div>
       <div><h3>StackLab will create</h3>
-        {sources.length > 1 && <label className="field">Runtime<Select aria-label="Runtime" value={target?.engine} disabled={!!busy} onChange={e => choose(e.target.value)}>
-          {sources.map(source => <option key={source.engine} value={source.engine}>{source.label}</option>)}</Select></label>}
+        <Destination target={target}/>
         {draft ? <dl>{facts.map(([name, value], i) => <div key={i}><dt>{name}</dt><dd title={value}>{value}</dd></div>)}</dl> :
           <p role={error ? "alert" : undefined} className={error ? "text-danger" : ""}>{error ?? "Paste a command to see what it creates."}</p>}
         {draft && (conflict ? <p className="paste-check text-danger" role="alert"><Icon name="info" size={16}/>{conflict}</p> :
@@ -96,6 +94,7 @@ export function PasteRun({ sources, rows, volumes, busy, create, close }: {
       <label className="start-now"><input type="checkbox" className="sl-check" checked={start} disabled={!!busy} onChange={e => startNow(e.target.checked)}/>Start it now</label>
       <button className="btn" disabled={!!busy} onClick={close}>Cancel</button>
       <button className="btn primary" disabled={!plan || !!conflict || !target || !!busy} onClick={async () => {
+        if (!target) return;
         fail("");
         tell("");
         const message = await create(plan!, target, start);

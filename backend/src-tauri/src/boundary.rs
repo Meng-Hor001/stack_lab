@@ -68,6 +68,7 @@ fn valid(command: &str, payload: &Value) -> bool {
         "compose_project" => &["engine", "server", "generation", "up"],
         "create_container" => &["engine", "draft"],
         "change_container" => &["engine", "id", "name", "action"],
+        "change_containers" => &["engine", "items", "action"],
         "manage_stacklab" => &["engine", "start"],
         "rest_engine" => &["minutes"],
         "remote_docker" => &["action"],
@@ -83,8 +84,29 @@ fn valid(command: &str, payload: &Value) -> bool {
         "local_terminal_open" => &["cols", "rows", "output"],
         "terminal_open" => &["engine", "id", "spec", "output"],
         "terminal_control" => &["session", "action"],
-        "volume_archive" => &["engine", "server", "generation", "name", "created", "job"],
+        "volume_archive" => &[
+            "engine",
+            "server",
+            "generation",
+            "name",
+            "created",
+            "password",
+            "job",
+        ],
+        "open_backup" => &["schedule"],
+        "restore_backup" => &[
+            "engine",
+            "server",
+            "generation",
+            "backup",
+            "name",
+            "password",
+            "job",
+        ],
+        "volume_schedule" => &["request"],
         "volume_control" => &["job", "cancel"],
+        "volume_files" => &["engine", "server", "name", "operation", "path"],
+        "image_file" => &["engine", "server", "image", "job"],
         "container_archive" => &["engine", "server", "generation", "container", "name"],
         "copy_container" => &["engine", "items", "server", "generation", "job"],
         "container_tool" => &["engine", "id", "server", "operation", "path"],
@@ -247,6 +269,22 @@ fn valid(command: &str, payload: &Value) -> bool {
                 Some("stop" | "remove" | "restart" | "start")
             )
         }
+        "change_containers" => {
+            matches!(args["action"].as_str(), Some("stop" | "remove" | "start"))
+                && args["items"].as_array().is_some_and(|items| {
+                    (1..=50).contains(&items.len())
+                        && items.iter().all(|item| {
+                            serde_json::from_value::<(String, String)>(item.clone()).is_ok_and(
+                                |(id, name)| {
+                                    domain::valid_id(&id)
+                                        && !name.is_empty()
+                                        && name.len() <= 512
+                                        && !name.chars().any(char::is_control)
+                                },
+                            )
+                        })
+                })
+        }
         "open_stacklab_project" => args["releases"].is_boolean(),
         #[cfg(unix)]
         "remote_docker" => {
@@ -282,6 +320,32 @@ fn valid(command: &str, payload: &Value) -> bool {
                     args["request"].clone(),
                 )
                 .is_ok_and(|r| r.valid())
+        }
+        "volume_schedule" => {
+            serde_json::from_value::<crate::commands::schedules::Request>(args["request"].clone())
+                .is_ok_and(|r| r.valid())
+        }
+        "volume_files" => {
+            args["server"]
+                .as_str()
+                .is_some_and(|s| !s.is_empty() && s.len() <= 1024)
+                && args["name"]
+                    .as_str()
+                    .is_some_and(crate::adapters::backup::valid_name)
+                && matches!(args["operation"].as_str(), Some("list" | "preview"))
+                && args["path"]
+                    .as_str()
+                    .is_some_and(crate::adapters::tools::valid_path)
+        }
+        "image_file" => {
+            transfer(args)
+                && serde_json::from_value::<Option<(String, Option<String>)>>(args["image"].clone())
+                    .is_ok_and(|image| {
+                        image.is_none_or(|(id, tag)| {
+                            domain::valid_id(&id)
+                                && tag.as_deref().is_none_or(domain::resources::reference_ok)
+                        })
+                    })
         }
         "container_files" => {
             transfer(args)
@@ -435,11 +499,30 @@ fn valid(command: &str, payload: &Value) -> bool {
                     }) && args["name"]
                         .as_str()
                         .is_some_and(crate::adapters::backup::valid_name)
-                        && (args["created"].is_null()
-                            || args["created"]
+                        && args["created"]
+                            .as_str()
+                            .is_some_and(|s| !s.is_empty() && s.len() <= 128)
+                        && (args["password"].is_null()
+                            || args["password"]
                                 .as_str()
-                                .is_some_and(|s| !s.is_empty() && s.len() <= 128))
+                                .is_some_and(crate::commands::schedules::strong))
                 }
+        }
+        "open_backup" => args["schedule"].is_null() || is_uuid(&args["schedule"]),
+        "restore_backup" => {
+            ["backup", "job"].iter().all(|key| is_uuid(&args[*key]))
+                && ["server", "generation"].iter().all(|key| {
+                    args[*key]
+                        .as_str()
+                        .is_some_and(|s| !s.is_empty() && s.len() <= 1024)
+                })
+                && args["name"]
+                    .as_str()
+                    .is_some_and(crate::adapters::backup::valid_name)
+                && (args["password"].is_null()
+                    || args["password"]
+                        .as_str()
+                        .is_some_and(|s| !s.is_empty() && s.len() <= 1024))
         }
         "copy_container" => {
             ["server", "generation"].iter().all(|key| {
@@ -458,8 +541,7 @@ fn valid(command: &str, payload: &Value) -> bool {
                 args[*key]
                     .as_str()
                     .is_some_and(|s| !s.is_empty() && s.len() <= 1024)
-            }) && (args["container"].is_null()
-                || args["container"].as_str().is_some_and(domain::valid_id))
+            }) && args["container"].as_str().is_some_and(domain::valid_id)
                 && args["name"]
                     .as_str()
                     .is_some_and(crate::adapters::backup::valid_name)
@@ -527,12 +609,20 @@ fn valid(command: &str, payload: &Value) -> bool {
     }
 }
 
+fn is_uuid(value: &Value) -> bool {
+    value
+        .as_str()
+        .is_some_and(|s| s.len() == 36 && uuid::Uuid::parse_str(s).is_ok())
+}
+
 // Commands that never read local paths or treat a published port as local.
 // New commands stay unavailable to a remote host until they are listed here.
 fn remote_ready(command: &str) -> bool {
     matches!(
         command,
         "volume_archive"
+            | "open_backup"
+            | "restore_backup"
             | "list_containers"
             | "container_problems"
             | "inventory_events"
@@ -543,6 +633,7 @@ fn remote_ready(command: &str) -> bool {
             | "create_container"
             | "configure_container"
             | "change_container"
+            | "change_containers"
             | "recent_logs"
             | "follow_logs"
             | "container_stats"
@@ -550,6 +641,8 @@ fn remote_ready(command: &str) -> bool {
             | "disk_usage"
             | "container_tool"
             | "container_files"
+            | "volume_files"
+            | "image_file"
             | "push_image"
             | "registry_accounts"
             | "terminal_open"
@@ -631,6 +724,9 @@ fn released(command: &str) -> bool {
             | "pick_build_folder"
             | "build_image"
             | "container_files"
+            | "volume_files"
+            | "volume_schedule"
+            | "image_file"
             | "mock_server"
             | "keep_in_tray"
             | "container_problems"
@@ -660,6 +756,7 @@ fn released(command: &str) -> bool {
             | "compose_workspace"
             | "create_container"
             | "change_container"
+            | "change_containers"
             | "ssh_import"
             | "ssh_keys"
             | "ssh_identities"
@@ -668,6 +765,8 @@ fn released(command: &str) -> bool {
             | "terminal_open"
             | "terminal_control"
             | "container_archive"
+            | "open_backup"
+            | "restore_backup"
             | "copy_container"
             | "volume_archive"
             | "volume_control"
@@ -774,7 +873,13 @@ mod tests {
     #[test]
     fn archive_permissions() {
         let permissions = include_str!("../permissions/desktop.toml");
-        for command in ["volume_archive", "volume_control", "container_archive"] {
+        for command in [
+            "volume_archive",
+            "volume_control",
+            "container_archive",
+            "open_backup",
+            "restore_backup",
+        ] {
             assert!(released(command) && permissions.contains(&format!("\"{command}\"")));
         }
         assert!(!permissions.contains("\"ssh_terminal_open\""));
@@ -989,22 +1094,65 @@ mod tests {
     #[test]
     fn archive_boundary() {
         let job = uuid::Uuid::new_v4().to_string();
-        let mut volume = json!({"engine":"local","server":"daemon","generation":"generation","created":null,"name":"orders-copy","job":job});
+        let mut volume = json!({"engine":"local","server":"daemon","generation":"generation","created":"today","password":null,"name":"orders-copy","job":job});
         assert!(released("volume_archive") && valid("volume_archive", &volume));
-        volume["created"] = json!("today");
+        volume["password"] = json!("short");
+        assert!(!valid("volume_archive", &volume));
+        volume["password"] = json!("example password");
         assert!(valid("volume_archive", &volume));
+        assert!(released("volume_schedule"));
+        assert!(valid(
+            "volume_schedule",
+            &json!({"request":{"kind":"list"}})
+        ));
         volume["path"] = json!("/tmp/file");
         assert!(!valid("volume_archive", &volume));
+        let files = |operation: &str, path: &str| {
+            valid(
+                "volume_files",
+                &json!({"engine":"local","server":"daemon","name":"orders","operation":operation,"path":path}),
+            )
+        };
+        assert!(released("volume_files") && files("list", "/") && files("preview", "/a b/c"));
+        assert!(!files("terminal", "/") && !files("list", "/../etc"));
+        let image = |image: Value| {
+            valid(
+                "image_file",
+                &json!({"engine":"local","server":"daemon","image":image,"job":job}),
+            )
+        };
+        assert!(released("image_file") && image(json!(null)));
+        assert!(image(json!(["a".repeat(64), "orders:1"])) && image(json!(["a".repeat(64), null])));
+        assert!(!image(json!(["a".repeat(64), "--output=/tmp/x"])) && !image(json!(["x", null])));
         assert!(
             released("volume_control")
                 && valid("volume_control", &json!({"job":job,"cancel":true}))
         );
-        let mut archive = json!({"engine":"local","server":"daemon","generation":"generation","container":null,"name":"orders-copy"});
+        let mut archive = json!({"engine":"local","server":"daemon","generation":"generation","container":"a".repeat(64),"name":"orders-copy"});
         assert!(released("container_archive") && valid("container_archive", &archive));
+        archive["container"] = json!(null);
+        assert!(!valid("container_archive", &archive));
         archive["container"] = json!("a".repeat(64));
-        assert!(valid("container_archive", &archive));
         archive["path"] = json!("/tmp/file");
         assert!(!valid("container_archive", &archive));
+        // The page names an opened file by its ID and never by a path.
+        assert!(valid("open_backup", &json!({"schedule":null})));
+        assert!(valid("open_backup", &json!({"schedule":job})));
+        assert!(!valid("open_backup", &json!({"schedule":"/etc/passwd"})));
+        assert!(!valid(
+            "open_backup",
+            &json!({"schedule":null,"path":"/etc/passwd"})
+        ));
+        let restore = |key: &str, value: Value| {
+            let mut args = json!({"engine":"local","server":"daemon","generation":"generation","backup":job,
+                "name":"orders-restored","password":null,"job":job});
+            args[key] = value;
+            valid("restore_backup", &args)
+        };
+        assert!(restore("password", json!("short")) && restore("engine", json!("remote")));
+        assert!(!restore("backup", json!("/tmp/orders.slvolume")));
+        assert!(!restore("name", json!("--all")) && !restore("password", json!("")));
+        assert!(!restore("path", json!("/tmp/orders.slvolume")));
     }
     #[cfg(unix)]
     #[test]
@@ -1030,9 +1178,7 @@ mod tests {
             assert!(valid("recent_logs", &json!({"engine":engine,"id":id})));
         }
         let mut volume = json!({"engine":"remote","server":"s","generation":"g",
-            "created":null,"name":"orders","job":uuid::Uuid::new_v4().to_string()});
-        assert!(valid("volume_archive", &volume));
-        volume["created"] = json!("timestamp");
+            "created":"timestamp","password":null,"name":"orders","job":uuid::Uuid::new_v4().to_string()});
         assert!(valid("volume_archive", &volume));
         volume["name"] = json!("../orders");
         assert!(!valid("volume_archive", &volume));
@@ -1052,7 +1198,7 @@ mod tests {
             ),
             (
                 "container_archive",
-                json!({"server":"s","generation":"g","container":null,"name":"orders"}),
+                json!({"server":"s","generation":"g","container":id,"name":"orders"}),
             ),
         ];
         for (command, mut payload) in blocked {
@@ -1178,6 +1324,18 @@ fn resource_commands_are_strictly_typed() {
             &json!({"engine":"native","server":"daemon","actions":actions}),
         )
     };
+    let change = |items: Value, action: &str| {
+        valid(
+            "change_containers",
+            &json!({"engine":"native","items":items,"action":action}),
+        )
+    };
+    let web = json!(["a".repeat(64), "web"]);
+    assert!(released("change_containers"));
+    assert!(change(json!([web]), "stop") && change(json!([web, web]), "start"));
+    assert!(!change(json!([web]), "restart") && !change(json!([]), "stop"));
+    assert!(!change(json!([["bad", "web"]]), "stop"));
+    assert!(!change(json!(vec![web; 51]), "stop"));
     assert!(batch(
         json!([{"kind":"delete_network","name":"net","id":"a".repeat(64)}])
     ));
@@ -1216,11 +1374,21 @@ fn resource_commands_are_strictly_typed() {
     assert!(allowed(
         json!({"kind":"create_network","name":"demo-network"})
     ));
+    assert!(allowed(
+        json!({"kind":"create_network","name":"demo","internal":true})
+    ));
+    assert!(!allowed(
+        json!({"kind":"create_network","name":"demo","subnet":"8.8.8.0/24"})
+    ));
     assert!(!allowed(json!({"kind":"delete_volume","name":"data"})));
     assert!(!allowed(
         json!({"kind":"delete_network","name":"net","id":"a".repeat(64),"force":true})
     ));
     assert!(!allowed(json!({"kind":"prune"})));
+    let untag = json!({"kind":"untag_image","id":"a".repeat(64),"reference":"team/api:dev"});
+    assert!(allowed(untag.clone()) && !batch(json!([untag])));
+    assert!(allowed(json!({"kind":"clear_build_cache"})));
+    assert!(!allowed(json!({"kind":"clear_build_cache","all":true})));
     assert!(!valid(
         "resource_action",
         &json!({"engine":"local","action":{"kind":"create_volume","name":"data"}})

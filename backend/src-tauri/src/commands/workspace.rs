@@ -126,6 +126,31 @@ fn log_export(
     }
 }
 
+fn response_export(json: &serde_json::Value) -> crate::domain::Result<(&'static str, String)> {
+    let body = json["body"].as_str().ok_or("Invalid response.")?;
+    let name = match json["type"].as_str() {
+        Some("json") => "response.json",
+        Some("csv") => "response.csv",
+        Some("txt") => "response.txt",
+        _ => return Err("Invalid response format.".into()),
+    };
+    Ok((name, body.to_owned()))
+}
+
+#[test]
+fn response_exports_use_known_types() {
+    let mut data = serde_json::json!({"type":"csv","body":"id\r\n1\r\n"});
+    assert_eq!(
+        response_export(&data).unwrap(),
+        ("response.csv", "id\r\n1\r\n".into())
+    );
+    data["type"] = "sh".into();
+    assert!(response_export(&data).is_err());
+    data["type"] = "txt".into();
+    data["body"] = 1.into();
+    assert!(response_export(&data).is_err());
+}
+
 fn compose_export(json: &serde_json::Value) -> crate::domain::Result<String> {
     json["document"]
         .as_str()
@@ -196,6 +221,8 @@ pub async fn export_collection(app: tauri::AppHandle, document: String) -> Reply
         };
         let (filename, document) = if json["format"] == "stacklab-logs-v1" {
             log_export(&json, &document)?
+        } else if json["format"] == "stacklab-response-v1" {
+            response_export(&json)?
         } else if json["format"] == "stacklab-compose-v1" {
             ("compose.yaml", compose_export(&json)?)
         } else {
@@ -203,6 +230,8 @@ pub async fn export_collection(app: tauri::AppHandle, document: String) -> Reply
         };
         let (label, ext) = if filename.ends_with(".txt") {
             ("Text", "txt")
+        } else if filename.ends_with(".csv") {
+            ("CSV", "csv")
         } else if filename.ends_with(".yaml") {
             ("Compose file", "yaml")
         } else {

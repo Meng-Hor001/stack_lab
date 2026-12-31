@@ -3,10 +3,13 @@ pub mod api;
 pub mod autostart;
 pub mod backup;
 pub mod build;
+#[cfg(target_os = "linux")]
+pub mod cli;
 pub mod compose;
 mod controls;
 pub mod copy;
 mod create;
+pub mod opened;
 pub mod uploads;
 // Linux uses only the limit types, because every platform has the same commands.
 #[cfg_attr(target_os = "linux", allow(dead_code))]
@@ -17,6 +20,7 @@ pub mod grpc;
 pub mod host;
 pub mod https;
 pub mod hub;
+mod image_file;
 pub mod image_review;
 pub mod keychain;
 mod lines;
@@ -35,6 +39,7 @@ pub mod terminal;
 pub mod tools;
 pub mod updates;
 pub mod usage;
+pub mod volume_schedule;
 use engine::Engine;
 pub mod inventory;
 pub mod metrics;
@@ -990,3 +995,5 @@ fn live_limits() -> Result<()> {
     result
 }
 pub mod volume;
+#[cfg(target_os = "linux")]
+pub mod zoom;

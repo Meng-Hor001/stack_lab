@@ -6,6 +6,7 @@ import { isRemote } from "../domain/runtimes";
 import { demo, desktop, engine, healthPort, localHttps, openLocalPort, runtimeClient, type Container } from "../inventory";
 import { commandError } from "../ipc/errors";
 import { ContainerFiles } from "./ContainerFiles";
+import { ContainerGlyph } from "./ContainerGlyph";
 import { Icon } from "./Icon";
 import { Status } from "./Status";
 import { Sparkline, UsageChart } from "./UsageChart";
@@ -13,6 +14,8 @@ import { Sparkline, UsageChart } from "./UsageChart";
 type Props = {
   row: Container;
   busy: boolean;
+  /** This container is being started right now. */
+  starting?: boolean;
   series?: Map<string, Series>;
   /** Opens the full log panel. */
   logs: () => void;
@@ -26,6 +29,7 @@ type Props = {
   children?: ReactNode;
 };
 const tabs = ["Overview", "Logs", "Stats", "Terminal", "Files"] as const;
+const restartNames: Record<string, string> = { no: "Off", always: "Always", "unless-stopped": "Unless stopped", "on-failure": "After a failure" };
 const size = (value: number | null | undefined) => bytes(value).join(" ").trim();
 const rate = (value: number | null | undefined) => value == null ? "–" : size(value) + "/s";
 
@@ -62,7 +66,7 @@ function RecentLogs({ row, count, open, busy, full = false }: { row: Container; 
   </section>;
 }
 
-export function ContainerDetails({ row, busy, series, logs, terminal, start, metrics, test, close, tell, fail, children }: Props) {
+export function ContainerDetails({ row, busy, series, logs, terminal, start, starting, metrics, test, close, tell, fail, children }: Props) {
   const [tab, open] = useState<typeof tabs[number]>("Overview");
   const [routes, route] = useState<string[]>([]);
   const active = row.state === "running";
@@ -85,7 +89,7 @@ export function ContainerDetails({ row, busy, series, logs, terminal, start, met
   const web = active && !remote ? row.ports.filter(healthPort) : [];
   return <div className="container-details">
     <div className="inspector-top">
-      <div><span className="glyph" data-running={active}><Icon name="cube" size={16}/></span>
+      <div><ContainerGlyph image={row.image} running={active}/>
         <div><h2 title={row.name}>{row.name}</h2><button className="plain" title={"Copy image name " + row.image} aria-label="Copy image name" onClick={() => copy(row.image, "Image name")}>{row.image}</button></div>
         <Status state={row.state} failed={!active && !!(row.diagnosis || row.startup_issue)}/>
         <button className="icon-btn" aria-label="Close container details" disabled={busy} onClick={close}><Icon name="close" size={16}/></button></div>
@@ -100,7 +104,7 @@ export function ContainerDetails({ row, busy, series, logs, terminal, start, met
         <div><strong>{row.diagnosis.title}</strong>{row.diagnosis.detail}
           <button className="link" disabled={busy} onClick={logs}>View logs</button></div>
       </div>}
-      {["created", "exited"].includes(row.state) && <section><button className="btn primary start-container" disabled={busy} onClick={start}><Icon name="start" size={16}/>Start container</button></section>}
+      {["created", "exited"].includes(row.state) && <section><button className="btn primary start-container" disabled={busy} onClick={start}>{starting ? "Starting…" : <><Icon name="start" size={16}/>Start container</>}</button></section>}
       <section className="open-at" aria-label="Published ports"><h3>Open at</h3>
         {routes.map(url => <div key={url} data-route><code title={url}>{url.replace("https://", "")}</code>
           <button className="icon-btn" aria-label={"Copy " + url} title="Copy address" onClick={() => copy(url, "Address")}><Icon name="copy" size={14}/></button></div>)}
@@ -108,14 +112,14 @@ export function ContainerDetails({ row, busy, series, logs, terminal, start, met
           const address = (port.ip === "" || port.ip === "0.0.0.0" || port.ip === "::" ? "127.0.0.1" : port.ip.includes(":") ? "[" + port.ip + "]" : port.ip) + ":" + port.host;
           return <div key={i}><code title={remote ? "On the remote host" : active ? address : "Opens when the container runs"}>{remote ? "Remote port " + port.host : address}</code>
             <small>to {port.target}</small>
-            {web.length > 1 && web.includes(port) && <button className="icon-btn" disabled={busy} aria-label={"Test port " + port.host} title={"Test port " + port.host + " in API client"} onClick={() => test(port.host)}><Icon name="api" size={14}/></button>}
+            {web.length > 1 && web.includes(port) && <button className="icon-btn" disabled={busy} aria-label={"Test port " + port.host} title={"Test port " + port.host + " in TestLab"} onClick={() => test(port.host)}><Icon name="api" size={14}/></button>}
             <button className="icon-btn" aria-label={"Copy " + address} title="Copy address" onClick={() => copy(address, "Address")}><Icon name="copy" size={14}/></button></div>;
         })}
         {!row.ports.length && <p>This container has no port to open from your computer.</p>}
         {row.ports.length > 0 && <div className="open-actions">
           <button className="btn small" disabled={busy || !web.length || !desktop} title={demo ? "Demo containers have no real address" : !web.length ? "Needs a running container with a published TCP port" : undefined}
             onClick={() => openLocalPort(Number(web[0].host)).catch(reason => fail(commandError(reason).message))}>Open in browser</button>
-          <button className="btn small" disabled={busy || !web.length} onClick={() => test(web[0].host)}>Test in API client</button>
+          <button className="btn small" disabled={busy || !web.length} onClick={() => test(web[0].host)}>Open in TestLab</button>
         </div>}
       </section>
       {active && <section className="usage-now">
@@ -126,11 +130,11 @@ export function ContainerDetails({ row, busy, series, logs, terminal, start, met
         <dt>Container ID</dt><dd title={row.id}>{row.id.slice(0,12)}<button className="icon-btn" aria-label="Copy full ID" title="Copy full ID" onClick={() => copy(row.id, "ID")}><Icon name="copy" size={14}/></button></dd>
         <dt>Network</dt><dd>{row.networks.join(", ") || "None"}</dd>
         <dt>Mounts</dt><dd>{row.mounts.join(", ") || "None"}</dd>
-        <dt>Restart</dt><dd>{row.limits?.restart ?? "no"}</dd>
+        <dt>Auto restart</dt><dd>{restartNames[row.limits?.restart || "no"] ?? row.limits?.restart}</dd>
       </dl></section>
       <RecentLogs row={row} count={4} open={logs} busy={busy}/>
       <details><summary>More details<Icon name="chevron" size={14}/></summary><dl>
-        <dt>Runtime</dt><dd>{row.runtime?.label ?? "Local Docker"}</dd>
+        <dt>Engine</dt><dd>{row.runtime?.label ?? "Local Docker"}</dd>
         {row.compose_project && <><dt>Project</dt><dd>{row.compose_project}</dd></>}
         {row.compose_service && <><dt>Service</dt><dd>{row.compose_service}</dd></>}
         <dt>Health</dt><dd>{row.health}</dd>

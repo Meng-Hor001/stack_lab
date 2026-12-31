@@ -1,1 +1,24 @@
-{"bundle":{"icon":["icons/icon.icns"]}}
+{
+  "bundle": {
+    "icon": [
+      "icons/icon.icns"
+    ]
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "StackLab",
+        "decorations": true,
+        "width": 1440,
+        "height": 900,
+        "minWidth": 720,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "trafficLightPosition": {
+          "x": 14,
+          "y": 18
+        }
+      }
+    ]
+  }
+}

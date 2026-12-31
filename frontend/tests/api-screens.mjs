@@ -72,10 +72,15 @@ test("desktop exposes native protocol clients and disables simulated clients", a
   const { GrpcClient } = await vite.ssrLoadModule("/src/components/GrpcClient.tsx");
   const { OAuthPage } = await vite.ssrLoadModule("/src/components/OAuthPage.tsx");
   const { HttpResponse } = await vite.ssrLoadModule("/src/components/HttpResponse.tsx");
-  const {LiveGrpc,ClientGrant}=await vite.ssrLoadModule("/src/components/LiveProtocols.tsx");
+  const {LiveGrpc}=await vite.ssrLoadModule("/src/components/LiveProtocols.tsx");
   const {StreamClient}=await vite.ssrLoadModule("/src/components/StreamClient.tsx");
   assert.match(renderToStaticMarkup(h(LiveGrpc,{workspace:"w"})),/accept="\.proto"/);
-  assert.match(renderToStaticMarkup(h(ClientGrant)),/Authorization code with PKCE/);
+  const {OAuthForm,JwtForm,emptySignIn}=await vite.ssrLoadModule("/src/components/SignIn.tsx");
+  const { AuthPanel } = await vite.ssrLoadModule("/src/components/AuthPanel.tsx");
+  assert.match(renderToStaticMarkup(h(OAuthForm,{draft:emptySignIn,origin:"https://a.test"})),/Client credentials.*Token URL.*disabled="">Get token/s);
+  assert.match(renderToStaticMarkup(h(JwtForm,{draft:emptySignIn})),/HS256.*disabled="">Create token/s);
+  const panel = renderToStaticMarkup(h(AuthPanel,{origin:"https://a.test",auth:null,credential:"",kind:"oauth",signIn:h("i",null,"form")}));
+  assert.match(panel,/OAuth 2\.0.*<i>form<\/i>/s);
   assert.match(renderToStaticMarkup(h(StreamClient,{workspace:"w"})),/Stream URL.*Connect/s);
   const rpc = renderToStaticMarkup(h(GrpcClient,{stacked:false}));
   assert.match(rpc, /gRPC calls are not available yet/);

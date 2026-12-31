@@ -109,6 +109,15 @@ impl Action {
             Self::Remove => "rm",
         }
     }
+    /// The word people see on buttons and in questions.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Start => "Start",
+            Self::Stop => "Stop",
+            Self::Restart => "Restart",
+            Self::Remove => "Delete",
+        }
+    }
     pub fn allowed(self, state: &str) -> bool {
         match self {
             Self::Stop | Self::Restart => state == "running",
@@ -244,6 +253,7 @@ fn creation_policy() {
 fn removal_policy() {
     assert!(!Action::Remove.allowed("running"));
     assert!(!Action::Remove.allowed("paused"));
+    assert_eq!(Action::Remove.label(), "Delete");
     assert!(Action::Remove.allowed("exited"));
     assert!(!valid_id("abc"));
 }

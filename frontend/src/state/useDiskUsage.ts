@@ -2,10 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import { runtimeClient } from "../inventory";
 import { runtimeKey, type Runtime } from "../domain/runtimes";
 import type { DiskUsage } from "../domain/cleanup";
+import { commandError } from "../ipc/errors";
 
 /** Measures disk use when a page needs it. Large volumes are slow to measure, so ordinary refreshes never repeat it. */
 export function useDiskUsage(sources: Runtime[], active: boolean) {
-  const [state, set] = useState<{ key: string; usage: DiskUsage[]; failed: string[]; time: string }>();
+  const [state, set] = useState<{ key: string; usage: DiskUsage[]; failed: { label: string; reason: string }[]; time: string }>();
   const [busy, wait] = useState(false);
   const key = sources.map(runtimeKey).join("\n");
   const run = useRef(0);
@@ -14,13 +15,13 @@ export function useDiskUsage(sources: Runtime[], active: boolean) {
     wait(true);
     const results = await Promise.allSettled(sources.map(async source => {
       const data = await runtimeClient(source.engine).diskUsage();
-      if (data.server !== source.server) throw Error("Runtime changed");
+      if (data.server !== source.server) throw Error("Engine changed");
       return data;
     }));
     if (request !== run.current) return;
-    set({ key, time: new Date().toTimeString().slice(0, 5),
+    set({ key, time: new Date().toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }),
       usage: results.flatMap(result => result.status === "fulfilled" ? [result.value] : []),
-      failed: results.flatMap((result, i) => result.status === "rejected" ? [sources[i].label] : []) });
+      failed: results.flatMap((result, i) => result.status === "rejected" ? [{ label: sources[i].label, reason: commandError(result.reason).message }] : []) });
     wait(false);
   }
   useEffect(() => {

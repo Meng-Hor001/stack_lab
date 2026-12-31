@@ -6,21 +6,23 @@ import { useWorkspaces } from "../state/Workspaces";
 import type { publishedServices } from "../domain/serviceLink";
 import type { Container } from "../inventory";
 import { readBruno, writeBruno } from "../domain/bruno";
-import { useMemo, useEffect, useRef, useState } from "react";
+import { useMemo, useEffect, useRef, useState, type ReactNode } from "react";
 import { Icon } from "./Icon";
 import { Select } from "./Select";
 import { readPostman, writePostman, readEnvironment, writeEnvironment } from "../domain/postman";
 import { desktop, exportCollection } from "../inventory";
 import { commandError } from "../ipc/errors";
 import { duplicateGroup, duplicateRequest, moveRequest, copyVariables, flaggedTemplates, repairTemplates, newCollectionRequest, exportData, importData, limit, type Group, type Library, type Saved, type Template, type Variable } from "../domain/apiLibrary";
-import { statusText, statusTone, type HistoryEntry } from "../domain/requests";
 import type { Notice } from "./Toast";
 import type { ApiStore, LibraryAction } from "../state/useApiLibrary";
 
 type Service = ReturnType<typeof publishedServices>[number];
-type Props = {services?:Service[]; found?:Map<string,number|null>; explore?:(service:Service)=>void; rows:Container[]; store:ApiStore; open:(request?:Saved)=>void; selected?:string; methods:Map<string,Template["method"]>;
-  history:HistoryEntry[]; showHistory:()=>void; repeat?:(entry:HistoryEntry)=>void; added?:string};
-export function ApiLibrary({rows,store,open,selected,methods,history,showHistory,repeat,added,services=[],found,explore}:Props) {
+type Props = {
+  /** The active environment and the history, shown under the collections. */
+  environment?:ReactNode;
+  services?:Service[]; found?:Map<string,number|null>; explore?:(service:Service)=>void; rows:Container[]; store:ApiStore; open:(request?:Saved)=>void; selected?:string; methods:Map<string,Template["method"]>;
+  added?:string};
+export function ApiLibrary({rows,store,open,selected,methods,added,services=[],found,explore,environment}:Props) {
   const {lib,edit,ready} = store;
   const [run,setRun] = useState("");
   const [filter,search] = useState("");
@@ -225,6 +227,7 @@ export function ApiLibrary({rows,store,open,selected,methods,history,showHistory
       {!roots.length && <button className="link library-create" disabled={!ready} onClick={() => edit({kind:"collection"})}><Icon name="plus" size={14}/>Create collection</button>}
       {roots.length > 0 && !roots.some(Boolean) && <small className="library-none">No matches</small>}
     </div>
+    {environment}
     {services.length > 0 && <><div className="library-heading"><h2>Found in containers</h2></div>
       <div className="library-found">{services.map(service => {
         const routes = found?.get(service.key);
@@ -232,16 +235,6 @@ export function ApiLibrary({rows,store,open,selected,methods,history,showHistory
         return <div key={service.key}><Icon name="cube" size={16}/><span><b title={service.name}>{service.name}</b><small>{note}</small></span>
           <button className="icon-btn" aria-label={"Add requests from " + service.name} title={routes === null ? "New request to this container" : "Look for API routes"} disabled={!ready} onClick={() => explore?.(service)}><Icon name="plus" size={16}/></button></div>;
       })}</div></>}
-    <section className="library-past" aria-label="History">
-    <div className="library-heading"><h2>History</h2>
-      <button className="icon-btn quiet" aria-label="Open request history" title="Request history" onClick={showHistory}><Icon name="history" size={16}/></button></div>
-    <div className="library-history">
-      {history.slice(0,20).map((entry,i) => <button type="button" key={entry.start + "-" + i} title={"Open as a new request to " + entry.origin} onClick={() => repeat?.(entry)}>
-        <b>{entry.method}</b><code>{entry.path ?? entry.origin.replace(/^https?:\/\//,"")}</code>
-        <strong data-tone={statusTone(entry.status)} title={statusText(entry.status) + ", " + new Date(entry.start).toLocaleString()}>{entry.status}</strong></button>)}
-      {!history.length && <small className="library-none">No requests yet</small>}
-    </div>
-    </section>
   </aside>;
 }
 
@@ -348,7 +341,8 @@ export function LibraryDialog({store,action:a,notify}:{store:ApiStore;action:Lib
         if (!deleting) {
           const target = group || crypto.randomUUID();
           if (!group) next.groups = [...lib.groups,{id:target,name:collection.trim(),parent:""}];
-          const request = {...a.template,...named,group:target};
+          const others = {...next,requests:lib.requests.filter(r => r.id !== id)};
+          const request = {...(lib.requests.find(r => r.id === id) ?? a.template),id,name:named.name || newCollectionRequest(others,target).name,group:target};
           if (item) next.requests = lib.requests.map(r => r.id === id ? request : r);
           else next.requests.push(request);
         }
@@ -362,7 +356,7 @@ export function LibraryDialog({store,action:a,notify}:{store:ApiStore;action:Lib
       }
       if (await save(next)) {
         if (!deleting && a.kind === "request") a.saved?.(id);
-        const label = name.trim();
+        const label = name.trim() || "New Request";
         if (deleting) notify?.({title:title.replace(/^Delete (.)(.*)\?$/,(_,first:string,rest:string) => first.toUpperCase() + rest) + " deleted",detail:item?.name});
         else if (a.kind === "request") notify?.({title:item ? "Template updated" : "Template saved",detail:label + ", sign-in values are not stored"});
         else if (a.kind === "collection") notify?.(item ? {title:"Collection updated",detail:label} : {title:"Collection created",detail:"Add a request to " + label},item ? undefined : id);
@@ -417,7 +411,7 @@ export function LibraryDialog({store,action:a,notify}:{store:ApiStore;action:Lib
                 onChange={e => void loadEnvironment(e.target.files?.[0])}/></label>
               <small>Review enabled variables before saving. Secret and token values start blank. Saving selects this environment.</small>
             </>}
-            <label className="field">Name<input autoFocus required maxLength={80} value={name} onChange={e => rename(e.target.value)} placeholder={a.kind === "environment" ? "Staging" : a.kind === "request" ? "Get order" : "Payments"}/></label>
+            <label className="field">Name<input autoFocus required={a.kind !== "request"} maxLength={80} value={name} onChange={e => rename(e.target.value)} placeholder={a.kind === "environment" ? "Staging" : a.kind === "request" ? "New Request" : "Payments"}/></label>
             {a.kind === "collection" && <label className="field">Description, optional<input maxLength={400} value={description} onChange={e => describe(e.target.value)}/></label>}
             {a.kind === "request" && <>
               <div className="field">Save to<Select aria-label="Save to" value={group} onChange={e => move(e.target.value)}>

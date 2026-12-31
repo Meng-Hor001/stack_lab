@@ -1,4 +1,4 @@
-// Run twice against the same isolated desktop profile. No HTTP requests are sent by the API client.
+// Run twice against the same isolated desktop profile. No HTTP requests are sent by TestLab.
 sessionStorage.setItem("stacklab.engine","native");
 window.addEventListener("load",async()=>{
   const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
@@ -35,7 +35,7 @@ window.addEventListener("load",async()=>{
   const toggle=()=>press(label("Show collections"));
   const report=passed=>fetch("/RESULT_TOKEN",{method:"POST",body:JSON.stringify({passed,step})});
   try {
-    await press('.side-link[aria-label="API client"]');
+    await press('.side-link[aria-label="TestLab"]');
     await find(".api-client");
     if(document.querySelector(".api-client[data-library=false]")) await toggle();
     if("LIBRARY_PHASE"==="create"){
@@ -77,7 +77,7 @@ window.addEventListener("load",async()=>{
       await find(".variable-options button","base_url");
       if(document.querySelectorAll(".variable-options button").length!==1) throw Error();
       (await find(url)).dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true,cancelable:true}));
-      await find(".api-editor:not([hidden]) footer span","Sends to stage.test");
+      await find('.api-editor:not([hidden]) .api-url [title="Sends to stage.test"]');
       await fill(url,template);
       await press(".api-address button","Save");
       await fill(name,"List orders");
@@ -127,20 +127,16 @@ window.addEventListener("load",async()=>{
     await find(".library-children .library-children .library-request span","List orders");
     await press(".library-request span","List orders");
     if((await find(url)).value!==template) throw Error();
-    await find(".api-editor:not([hidden]) footer span","Sends to stage.test");
-    if(document.querySelector(".api-client[data-library=true]")){
-      await press(label("More tools"));
-      await press(".head-tools .btn","Hide collections");
-    }
+    await find('.api-editor:not([hidden]) .api-url [title="Sends to stage.test"]');
+    if(document.querySelector(".api-client[data-library=false]")) await toggle();
     await press(active,"Staging");
     await press('[role="option"]',"Development");
-    await find(".api-editor:not([hidden]) footer span","Sends to dev.test");
+    await find('.api-editor:not([hidden]) .api-url [title="Sends to dev.test"]');
     if("LIBRARY_PHASE"==="create"){
       await press(active,"Development");
       await press('[role="option"]',"Staging");
       await find(active,"Staging");
     } else {
-      await toggle();
       await press(active);
       await press('[role="option"]',"Edit Development");
       const secret=await find(label("Value 2"));

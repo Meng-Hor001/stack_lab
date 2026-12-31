@@ -1,3 +1,5 @@
+import { jsonProblem, type JsonProblem } from "./jsonProblem.ts";
+
 // Only change whitespace. Re-serializing parsed JSON can round IDs or drop duplicate keys.
 export function prettyJson(body: string) {
   if (body.length > 256_000) return;
@@ -25,21 +27,48 @@ export function minifyJson(text: string) {
   return text.replace(/"(?:[^"\\]|\\.)*"|\s+/g, part => part.startsWith('"') ? part : "");
 }
 
-export function jsonStatus(text: string) {
-  if (!text.trim()) return "Enter a JSON value";
-  if (/\{\{\s*[\w.-]+\s*\}\}/.test(text)) return "Variables checked on send";
-  try { JSON.parse(text); return "Valid JSON"; }
-  catch (error) {
-    const message = (error as Error).message;
-    const offset = /position (\d+)/.exec(message)?.[1];
-    const location = /line (\d+) column (\d+)/.exec(message);
-    if (location) return `Invalid JSON · Ln ${location[1]}, Col ${location[2]}`;
-    if (offset || /unexpected end/i.test(message)) {
-      const lines = text.slice(0, offset ? Number(offset) : text.length).split("\n");
-      return `Invalid JSON · Ln ${lines.length}, Col ${lines.at(-1)!.length + 1}`;
-    }
-    return "Invalid JSON";
+/** Hides each unquoted {{variable}} behind a text value of the same length, so the rest can be checked and arranged. */
+function maskVariables(text: string) {
+  const names: string[] = [];
+  if (text.includes("\uE000")) return { text, names };
+  return { names, text: text.replace(/"(?:[^"\\\n]|\\.)*"|\{\{\s*\$?[\w.-]+\s*\}\}/g, part => part.startsWith('"') ? part : (names.push(part), '"' + "\uE000".repeat(part.length - 2) + '"')) };
+}
+export function arrangeJson(text: string, change: (text: string) => string | undefined) {
+  const { text: masked, names } = maskVariables(text);
+  return change(masked)?.replace(/"\uE000+"/g, part => names.shift() ?? part);
+}
+
+export type JsonCheck = { state: "empty" | "valid" | "later" | "invalid"; text: string; line?: number; problem?: JsonProblem };
+export function checkJson(text: string): JsonCheck {
+  if (!text.trim()) return { state: "empty", text: "Empty body" };
+  const { text: masked, names } = maskVariables(text);
+  const any = names.length > 0 || /\{\{\s*\$?[\w.-]+\s*\}\}/.test(text);
+  try { JSON.parse(masked); return { state: "valid", text: any ? "Valid JSON, variables filled on send" : "Valid JSON" }; } catch { /* Explained below. */ }
+  // An unquoted variable can hold any part of the body, so the text may still become valid.
+  if (names.length) return { state: "later", text: "Checked on send, after variables are filled" };
+  const problem = jsonProblem(text);
+  if (!problem) return { state: "invalid", text: "Invalid JSON" };
+  const line = text.slice(0, problem.offset).split("\n").length;
+  return { state: "invalid", text: "Line " + line + ": " + problem.message, line, problem };
+}
+
+/** Repairs what can be repaired without guessing: commas, quotes, comments and closing brackets. */
+export function repairJson(text: string) {
+  for (let i = 0; i < 200; i++) {
+    const fix = jsonProblem(text)?.fix;
+    if (!fix) break;
+    text = text.slice(0, fix.start) + fix.insert + text.slice(fix.end);
   }
+  return text;
+}
+
+/** Moves the selected lines in or out by one step. */
+export function shiftLines(text: string, start: number, end: number, out: boolean) {
+  const from = text.lastIndexOf("\n", start - 1) + 1;
+  const last = end > start && text[end - 1] === "\n" ? end - 1 : end;
+  const next = text.indexOf("\n", last), to = next < 0 ? text.length : next;
+  const lines = text.slice(from, to).split("\n").map(line => out ? line.replace(/^(?: {1,2}|\t)/, "") : line && "  " + line);
+  return { from, to, insert: lines.join("\n") };
 }
 
 export function jsonNewline(text: string, cursor: number) {

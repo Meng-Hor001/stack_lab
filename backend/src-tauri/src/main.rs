@@ -48,6 +48,7 @@ fn main() {
         .manage(adapters::mock::Mock::default())
         .setup(move |app| {
             tray::create(app.handle());
+            commands::schedules::watch(app.handle().clone());
             if let Ok(folder) = app.path().app_local_data_dir() {
                 adapters::registry::Accounts::tidy(&folder);
             }
@@ -98,6 +99,10 @@ fn main() {
         .plugin(
             tauri::plugin::Builder::<tauri::Wry>::new("navigation")
                 .on_navigation(|view, url| boundary::page(view.label(), url, tauri::is_dev()))
+                .on_webview_ready(|_view| {
+                    #[cfg(target_os = "linux")]
+                    let _ = _view.with_webview(|view| adapters::zoom::lock(&view.inner()));
+                })
                 .build(),
         )
         .invoke_handler(boundary::guard(tauri::generate_handler![
@@ -148,6 +153,7 @@ fn main() {
             commands::create_container,
             commands::configure_container,
             commands::change_container,
+            commands::change_containers,
             commands::recent_logs,
             commands::follow_logs,
             commands::read_logs,
@@ -156,6 +162,8 @@ fn main() {
             commands::container_archive,
             commands::copy_container,
             commands::volume_archive,
+            commands::restore::open_backup,
+            commands::restore::restore_backup,
             commands::volume_control,
             commands::terminal::ssh_import,
             commands::terminal::ssh_keys,
@@ -175,6 +183,9 @@ fn main() {
             commands::pick_build_folder,
             commands::build_image,
             commands::container_files,
+            commands::volume_files,
+            commands::schedules::volume_schedule,
+            commands::image_file,
             commands::mock_server
         ]))
         .build(tauri::generate_context!())

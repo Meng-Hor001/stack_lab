@@ -1,4 +1,6 @@
+import { dynamicServer, dynamicValue, isDynamic } from "./dynamicValues.ts";
 import { emptyChecks, type Checks } from "./responseChecks.ts";
+import { needsValue, testLimit, toPointer, validTest, type ResponseTest } from "./responseTests.ts";
 import type { Operation } from "./openapi.ts";
 import type { Target } from "./serviceLink.ts";
 import { methods, originOf, secretHeader, splitAddress, prepare, type Auth, type Draft, type Pair } from "./requests.ts";
@@ -8,6 +10,7 @@ export type Group = Named & { parent:string; description?:string };
 export type Switches = { disabledParams?:number[]; disabledHeaders?:number[] };
 export type Template = Omit<Draft,"id"|"link"|"auth"|"format"|"redirects"> & Switches & {
   checks?:Checks;
+  tests?:ResponseTest[];
   /** JSON pointer and the variable that keeps its value. */
   captures?:Pair[];
   target?:Target;
@@ -69,6 +72,7 @@ export function validate(lib:Library) {
         (Object.keys(emptyChecks) as (keyof Checks)[]).every(k => typeof c[k] === "string" && c[k].length <= 512),
         "Invalid saved response checks.");
     }
+    if (r.tests !== undefined) check(Array.isArray(r.tests) && r.tests.length <= testLimit && r.tests.every(validTest),"Invalid saved response tests.");
     if (r.captures !== undefined) {
       check(Array.isArray(r.captures) && r.captures.length <= 16,"Save up to 16 values from each response.");
       validPairs(r.captures,16);
@@ -123,6 +127,8 @@ export function reviewTemplate(request:Template) {
   if (request.checks?.expected) {
     for (const key of request.checks.pointer.split("/")) field(key, request.checks.expected);
   }
+  for (const test of request.tests ?? []) if (needsValue(test.op) && test.op !== "type")
+    for (const key of test.from === "json" ? toPointer(test.path).split("/") : [test.path]) field(key, test.value);
   const query = request.url.split("#")[0].split("?").slice(1).join("?");
   new URLSearchParams(query).forEach((value,key)=>field(key,value));
   for (const [key,value] of [...request.params,...request.headers,...(request.form ?? [])]) field(key,value);
@@ -171,13 +177,18 @@ export function importData(data:string): Pick<Library,"groups"|"requests"> {
   const ids = new Map(groups.map(g => [g.id,crypto.randomUUID()]));
   return {
     groups:groups.map(g => ({name:g.name,id:ids.get(g.id)!,parent:ids.get(g.parent) ?? "",...(g.description ? {description:g.description} : {})})),
-    requests:requests.map(({checks,captures,name,group,url,method,params,headers,format,body,disabledParams,disabledHeaders,form,disabledForm,files}) =>
-      unlinked({checks,...(captures?.length ? {captures} : {}),id:crypto.randomUUID(),name,group:ids.get(group)!,url,method,params,headers,format,body,disabledParams,disabledHeaders,form,disabledForm,...(files ? {files} : {})})),
+    requests:requests.map(({checks,tests,captures,name,group,url,method,params,headers,format,body,disabledParams,disabledHeaders,form,disabledForm,files}) =>
+      unlinked({checks,...(tests?.length ? {tests} : {}),...(captures?.length ? {captures} : {}),id:crypto.randomUUID(),name,group:ids.get(group)!,url,method,params,headers,format,body,disabledParams,disabledHeaders,form,disabledForm,...(files ? {files} : {})})),
   };
 }
 
 export function interpolate(text:string, env?:Environment, auth = false) {
-  return text.replace(/\{\{\s*([\w.-]+)\s*\}\}/g, (_,key:string) => {
+  return text.replace(/\{\{\s*(\$?[\w.-]+)\s*\}\}/g, (_,key:string) => {
+    if (isDynamic(key)) {
+      const made = dynamicValue(key);
+      check(made !== undefined, key + " is not a known dynamic value.");
+      return made;
+    }
     const v = env?.variables.find(v => v.key === key);
     check(v && (!v.secret || v.value), "Set " + key + " in the active environment.");
     check(auth || !v.secret, "Use secret variables only in Auth.");
@@ -185,6 +196,7 @@ export function interpolate(text:string, env?:Environment, auth = false) {
   });
 }
 export function destination(url:string, env?:Environment) {
+  if (dynamicServer(url)) return "";
   try { return originOf(splitAddress(interpolate(url,env)).url); } catch { return ""; }
 }
 export function included(rows:Pair[], disabled:number[] = []) {
@@ -206,6 +218,7 @@ export function templateOf(d:Template):Template {
   const headers = clean(d.headers,d.disabledHeaders);
   const form = d.format === "form" || d.format === "multipart" ? clean(d.form ?? [],d.disabledForm) : undefined;
   return {checks:d.checks && Object.values(d.checks).some(Boolean) ? d.checks : undefined,
+    ...(d.tests?.length ? {tests:d.tests} : {}),
     ...(d.captures?.some(([pointer,key]) => pointer && key) ? {captures:d.captures.filter(([pointer,key]) => pointer && key)} : {}),target:d.target,method:d.method,url:d.url,format:d.format,body:d.format === "none" || form ? "" : d.body,
     form:form?.rows,disabledForm:form?.disabled,...(d.format === "multipart" ? {files:(d.files ?? []).map(({field,name,size,id}) => ({field,name,size,id}))} : {}),
     params:params.rows,headers:headers.rows,disabledParams:params.disabled,disabledHeaders:headers.disabled};
@@ -236,7 +249,8 @@ export function resolveRequest(d:Template & Pick<Draft,"id"|"auth">, env?:Enviro
     check(!lost || !typed,"Choose " + (lost?.name || "the file") + " in Body before sending.");
   }
   // These checks need the redirect itself.
-  const redirects = !String(d.checks?.status ?? "").trim().startsWith("3") && !/^location\b/i.test(d.checks?.header.trim() ?? "");
+  const redirects = !String(d.checks?.status ?? "").trim().startsWith("3") && !/^location\b/i.test(d.checks?.header.trim() ?? "") &&
+    !d.tests?.some(test => test.from === "header" && /^location$/i.test(test.path.trim()) || test.from === "status" && test.op === "equals" && test.value.trim().startsWith("3"));
   return prepare({id:d.id,redirects,...upload,method:d.method,format:d.format === "form" ? "raw" : d.format,url,
     params:pairs(included(d.params,d.disabledParams)),headers,body,
     auth:d.auth && {...d.auth,name:value(d.auth.name),secret:interpolate(d.auth.secret,env,true)}});
@@ -308,13 +322,15 @@ export function variableIssues(d:Template, auth:Auth|null, env?:Environment) {
   const variables = new Map(env?.variables.map(v => [v.key,v]));
   const errors = new Set<string>();
   function inspect(text:string, allowSecret = false) {
-    for (const [,key] of text.matchAll(/\{\{\s*([\w.-]+)\s*\}\}/g)) {
+    for (const [,key] of text.matchAll(/\{\{\s*(\$?[\w.-]+)\s*\}\}/g)) {
+      if (isDynamic(key)) { if (dynamicValue(key) === undefined) errors.add(key + " is not a known dynamic value"); continue; }
       const entry = variables.get(key);
       if (entry?.secret && !allowSecret) errors.add(key + " is for Auth only");
       else if (!entry || (entry.secret && !entry.value)) errors.add("Set " + key + " in the active environment");
     }
   }
   inspect(d.url);
+  if (dynamicServer(d.url)) errors.add("Dynamic values cannot be part of the server name");
   const rows = included(d.params,d.disabledParams);
   for (const [key,value] of included(d.headers,d.disabledHeaders)) { inspect(key); inspect(value,secretHeader.test(key.trim())); }
   if (d.format === "form" || d.format === "multipart") rows.push(...included(d.form ?? [],d.disabledForm),...(d.files ?? []).map((file):Pair => [file.field,""]));

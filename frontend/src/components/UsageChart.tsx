@@ -1,5 +1,6 @@
 import { useId, useState } from "react";
 import { axisMax, gapMs, runs, type Measure, type Usage } from "../domain/monitoring";
+import "./UsageChart.css";
 
 type Line = { measure: Measure; name: string; tone: "mint" | "blue" };
 const width = 600, height = 120;

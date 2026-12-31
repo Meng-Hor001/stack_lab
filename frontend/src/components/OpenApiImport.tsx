@@ -51,7 +51,7 @@ export function OpenApiImport({ address, source, reply, busy, fetchSchema, impor
   }
   return <>
     <div className="page-head"><h1>Import OpenAPI</h1><small>{source}</small><div className="spacer"/>
-      <button className="btn ghost" onClick={close}>{imported ? "Back to API client" : "Cancel"}</button></div>
+      <button className="btn ghost" onClick={close}>{imported ? "Back to TestLab" : "Cancel"}</button></div>
     <form className="schema-source" onSubmit={e => { e.preventDefault(); void load(); }}>
       <label className="field">Source URL<input className="mono" aria-label="Source URL" value={url} spellCheck={false} autoComplete="off" disabled={pending}
         placeholder="http://127.0.0.1:8080/openapi.json" onChange={e => { edit(e.target.value); fail(""); }}/></label>

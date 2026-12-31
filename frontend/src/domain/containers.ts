@@ -50,6 +50,8 @@ export type EngineReport = {
   active: boolean | null;
   error: string | null;
   checks: { name: string; ok: boolean; problem: string | null }[];
+  /** Whether a plain `docker` command in a terminal uses this engine. */
+  terminal?: boolean;
 };
 
 /** Memory in MB. `shared` limits also apply to every other WSL environment. */
@@ -132,6 +134,8 @@ export function healthPort(port: Port) {
     && validPort(port.target.slice(0, -4));
 }
 
+export type BatchAction = "start" | "stop" | "remove";
+
 export function removable(row: Container) {
   return ["created", "exited", "dead"].includes(row.state);
 }
@@ -160,8 +164,20 @@ export function advancedOptions(env: string, mounts: string) {
   return {environment, volumes};
 }
 
-export function batchTargets(rows: Container[], action: "stop" | "remove") {
-  return rows.filter(row => action === "stop" ? row.state === "running" : removable(row));
+export function batchTargets(rows: Container[], action: BatchAction) {
+  return rows.filter(row => action === "stop" ? row.state === "running" : action === "start" ? ["created", "exited"].includes(row.state) : removable(row));
+}
+
+export const plural = (count: number) => count + (count === 1 ? " container" : " containers");
+
+/** One list for each engine, at most as long as the desktop accepts at once. */
+export function engineBatches(rows: Container[], limit = 50) {
+  const engines = new Map<string, Container[]>();
+  for (const row of rows) {
+    const key = JSON.stringify([row.runtime?.engine, row.runtime?.server]);
+    engines.set(key, [...engines.get(key) ?? [], row]);
+  }
+  return [...engines.values()].flatMap(items => Array.from({ length: Math.ceil(items.length / limit) }, (_, i) => items.slice(i * limit, (i + 1) * limit)));
 }
 
 export function duplicateName(name:string,rows:Container[]) {

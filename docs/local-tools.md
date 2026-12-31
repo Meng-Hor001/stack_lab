@@ -54,7 +54,7 @@ Open **Engine Center → Remote Docker** on Linux or macOS. StackLab runs `/usr/
 
 Saved hosts contain the address, socket path and key name. They stay on this device. StackLab reopens the last host when the app starts or you choose **Reconnect**. It does not retry in the background. **Disconnect** stops this until you connect again or restart the app.
 
-Published ports open on the remote host. The API client, health checks, workflows and local HTTPS do not use them, and a port in use on this computer does not block one on the remote host. CPU, memory and disk on Overview describe this computer. Compose projects, host directories, and container and project backups need a local engine. Named volumes using the local driver can be backed up and restored over SSH through Backup Center. The server must allow stream-local forwarding. Remote Podman is unsupported because its Docker-compatible API does not keep a stable server identity.
+Published ports open on the remote host. TestLab, health checks, workflows and local HTTPS do not use them, and a port in use on this computer does not block one on the remote host. The CPU and memory totals in the sidebar describe this computer. Compose projects, host directories, and container and project backups need a local engine. Named volumes using the local driver can be backed up and restored over SSH through Backup Center. The server must allow stream-local forwarding. Remote Podman is unsupported because its Docker-compatible API does not keep a stable server identity.
 
 ## Compose
 
@@ -87,7 +87,7 @@ Caddy stores its CA under `local-https/data/pki/authorities/local` inside StackL
 
 ## Bruno exchange (locked in the Docker build)
 
-When the standalone API client is enabled, use **API client → Collections → Import collection** and select a [Bruno v1 collection JSON](https://github.com/usebruno/bruno/blob/main/packages/bruno-schema/src/collections/index.js) file. Choose **Export Bruno** from the collection menu for the reverse operation. Supported fields include HTTP methods, ordered headers and query parameters, disabled rows, text, JSON and URL-encoded forms. Nested folder paths flatten to one level. Convert Bruno path parameters to templates first. Move URL queries into Params before exporting requests that also have parameter rows.
+When TestLab is enabled, use **TestLab → Collections → Import collection** and select a [Bruno v1 collection JSON](https://github.com/usebruno/bruno/blob/main/packages/bruno-schema/src/collections/index.js) file. Choose **Export Bruno** from the collection menu for the reverse operation. Supported fields include HTTP methods, ordered headers and query parameters, disabled rows, text, JSON and URL-encoded forms. Nested folder paths flatten to one level. Convert Bruno path parameters to templates first. Move URL queries into Params before exporting requests that also have parameter rows.
 
 Scripts, non-HTTP requests, authentication, environments, assertions and examples are excluded. Review the import notice for omissions. Raw text and custom fields can contain secrets. Inspect the file before sharing. This is collection JSON exchange, not a directory of individual `.bru` files.
 

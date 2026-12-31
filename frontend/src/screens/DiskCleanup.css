@@ -34,7 +34,8 @@
 .cleanup-open kbd { font-size: 12px; line-height: 16px; color: var(--color-soft); }
 .cleanup-open > svg { color: var(--color-muted); transition: transform .12s; }
 .cleanup-open[aria-expanded=true] > svg { transform: rotate(90deg); }
-.cleanup-item { grid-template-columns: 16px minmax(0, 1fr) minmax(0, 1fr) 112px; min-height: 40px; padding-left: 62px; border-top: 1px solid var(--color-line); cursor: pointer; }
+.cleanup-item { grid-template-columns: 16px minmax(0, 1.7fr) minmax(0, 1fr) 80px; min-height: 40px; padding-left: 62px; border-top: 1px solid var(--color-line); cursor: pointer; }
+.cleanup-list[data-several=true] .cleanup-item { grid-template-columns: 16px minmax(0, 1fr) minmax(0, 1.7fr) 80px; }
 .cleanup-item > code:nth-child(2) { text-align: left; color: var(--color-ink); overflow: hidden; text-overflow: ellipsis; }
 .cleanup-item small { font-size: 13px; line-height: 18px; color: var(--color-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cleanup-review { position: sticky; top: 20px; padding: 16px; border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-surface); }

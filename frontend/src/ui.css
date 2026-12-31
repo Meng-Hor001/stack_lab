@@ -4,7 +4,7 @@
 .app-main > .screen { flex: 1 1 0; min-height: 0; min-width: 0; }
 .screen { display: flex; flex-direction: column; overflow: hidden; }
 
-.page-head { display: flex; align-items: center; gap: 8px; height: 64px; flex: none; padding: 0 24px; border-bottom: 1px solid var(--color-line); }
+.page-head { display: flex; align-items: center; gap: 8px; height: 64px; flex: none; padding: 0 20px; border-bottom: 1px solid var(--color-line); }
 .page-head h1 { font: 500 20px/28px var(--font-sans); white-space: nowrap; }
 .page-head h1 + small, .page-head .subtitle { font-size: 14px; color: var(--color-muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .page-head .spacer { flex: 1; }
@@ -46,6 +46,8 @@
 
 .glyph { display: inline-flex; align-items: center; justify-content: center; gap: 0; flex: none; width: 32px; height: 32px; border-radius: 8px; color: var(--color-soft); background: var(--color-raised); }
 .glyph[data-running=true] { color: var(--color-mint); background: var(--color-mint-dim); }
+.glyph[data-logo] { color: var(--logo-dark); background: color-mix(in srgb, currentColor 18%, transparent); }
+[data-theme=light] .glyph[data-logo] { color: var(--logo-light); }
 .glyph.ringed { border: 1px solid var(--color-edge); }
 .glyph.ringed[data-running=true] { border-color: var(--color-mint-line); }
 
@@ -158,4 +160,27 @@ dialog.sheet[data-wide=true] { width: 520px; }
 .diagnosis > div { display: grid; gap: 4px; overflow-wrap: anywhere; }
 .diagnosis .link { justify-self: start; margin-top: 4px; padding: 0; color: var(--color-danger); }
 
-.resources .inventory-tabs { padding-inline: 20px; }
+/* The buttons at the end of each row. */
+.row-actions { display: flex; gap: 6px; justify-content: flex-end; }
+.row-actions .icon-btn { flex: 1; gap: 6px; border: 1px solid var(--color-edge); background: var(--color-surface); font-size: 13px; }
+.row-actions [data-action=more] { flex: none; }
+.row-actions .icon-btn:enabled:hover { border-color: currentColor; background: var(--color-raised); }
+.row-actions :is([data-action=start], [data-action=resume], [data-action=run]) { color: var(--color-mint); }
+.row-actions :is([data-action=stop], [data-action=remove]) { color: var(--color-danger); }
+.row-actions .icon-btn:disabled { border-color: var(--color-line); color: var(--color-edge); }
+
+/* A small menu under its button. */
+.popup kbd { flex: none; align-self: center; color: var(--color-muted); font: 12px/16px var(--font-mono); }
+.popup { position: fixed; margin: 0; width: 320px; max-height: calc(100vh - 16px); overflow: auto; padding: 6px; border: 1px solid var(--color-edge); border-radius: 12px; background: var(--color-raised); color: var(--color-ink); box-shadow: 0 12px 36px rgb(var(--shade) / calc(0.4 * var(--shade-strength))); }
+.popup::backdrop { background: transparent; backdrop-filter: none; }
+.popup h3 { padding: 6px 10px; color: var(--color-muted); font: 12px/16px var(--font-sans); }
+.popup button { display: flex; align-items: center; justify-content: flex-start; gap: 12px; width: 100%; min-height: 38px; height: auto; padding: 8px 10px; border: 0; border-radius: 8px; background: transparent; text-align: left; white-space: normal; }
+.popup button:is(:hover, :focus-visible) { background: var(--color-active); }
+.popup button[aria-current=true] { background: var(--color-mint-dim); }
+.popup button[aria-current=true] svg { color: var(--color-mint); }
+.popup button svg { flex: none; color: var(--color-soft); }
+.popup button span { display: block; flex: 1; min-width: 0; }
+.popup b { display: block; font: 500 14px/20px var(--font-sans); overflow-wrap: anywhere; }
+.popup small { display: block; font: 13px/18px var(--font-sans); color: var(--color-muted); }
+.popup hr { margin: 4px 0; border: 0; border-top: 1px solid var(--color-edge); }
+.popup p { margin: 8px 10px; font-size: 13px; line-height: 18px; color: var(--color-muted); }

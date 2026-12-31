@@ -111,6 +111,7 @@ export function demoInventory() {
   let demoImages = structuredClone(firstImages), networks = structuredClone(firstNetworks), volumes = structuredClone(firstVolumes);
   const imageNames = [...images];
 
+  let cache = 740e6;
   async function resourceInventory(): Promise<Resources> {
     return {
       server: "Local Docker", images: demoImages, networks, volumes,
@@ -143,13 +144,17 @@ export function demoInventory() {
     } else if (action.kind === "tag_image") {
       images.push(action.reference);
       demoImages = demoImages.map(image => image.id === action.id ? { ...image, tags: [...image.tags ?? [], action.reference] } : image);
+    } else if (action.kind === "untag_image") {
+      images.splice(images.indexOf(action.reference), 1);
+      demoImages = demoImages.map(image => image.id === action.id ? { ...image, tags: (image.tags ?? []).filter(tag => tag !== action.reference) } : image);
+    } else if (action.kind === "clear_build_cache") { cache = 0;
     } else if (action.kind === "run_image") {
       const image = demoImages.find(item => item.id === action.id)?.tags?.[0] ?? "";
       const created = await create({ name: action.name, image, host: 0, target: 0 } as Draft);
       rows = rows.map(r => r.id === created ? { ...r, state: "running", started: new Date().toISOString() } : r);
     } else if (action.kind === "create_network") {
       if (networks.some(n => n.name === action.name)) throw Error("That name is already in use.");
-      networks = [...networks, { id: action.name, name: action.name, driver: "bridge", scope: "local", internal: false, builtin: false,
+      networks = [...networks, { id: action.name, name: action.name, driver: "bridge", scope: "local", internal: !!action.internal, builtin: false,
         pools: [{ subnet: "172." + (20 + networks.length) + ".0.0/16", gateway: "172." + (20 + networks.length) + ".0.1", range: null }] }];
     } else if (action.kind === "create_volume") {
       if (volumes.some(v => v.name === action.name)) throw Error("That name is already in use.");
@@ -170,7 +175,7 @@ export function demoInventory() {
       images: Object.fromEntries(demoImages.map(image => [image.id, image.size])),
       containers: Object.fromEntries(rows.map(row => [row.id, (sizes[demoIds.indexOf(row.id)] ?? 0) * 1e6])),
       volumes: Object.fromEntries(volumes.map(volume => [volume.name, volume.usage_bytes])),
-      cache: { total: 740e6, reclaimable: 740e6 } };
+      cache: { total: cache, reclaimable: cache } };
   }
   const demoIds = rows.map(r => r.id);
 

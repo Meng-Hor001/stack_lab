@@ -18,9 +18,9 @@ export function ResourceLinks({row,groups,inspect}:{
       .map(resource=>({page,resource})));
   },[groups,row]);
   return <details className="resource-links">
-    <summary>Resource connections{links && " ("+links.length+")"}</summary>
+    <summary>Image, volumes and networks{links && " ("+links.length+")"}</summary>
     {!links ? <p>{groups ? "References unavailable. Refresh the inventory." : "Loading resources…"}</p> :
-      !links.length ? <p>No linked resources found.</p> :
+      !links.length ? <p>This container uses none.</p> :
       <ul>{links.map(({page,resource:r})=>{
         const others=r.services.filter(s=>s.id!==row.id);
         return <li key={page+r.key}>

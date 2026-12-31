@@ -61,3 +61,17 @@ test("renewal skips valid grants and discards cancelled or failed responses",asy
   assert.equal(next.secret,"new");
   assert.ok(next.until>Date.now());
 });
+
+import {signJwt} from "../src/domain/jwt.ts";
+import {createHmac} from "node:crypto";
+test("JWTs carry the claims, an expiry and a valid signature",async()=>{
+  for(const [name,hash] of [["HS256","sha256"],["HS384","sha384"],["HS512","sha512"]]) {
+    const [head,body,signature]=(await signJwt(name,"synthetic",'{"sub":"é"}',60,1000000)).split(".");
+    const read=part=>JSON.parse(Buffer.from(part,"base64url"));
+    assert.deepEqual(read(head),{alg:name,typ:"JWT"});
+    assert.deepEqual(read(body),{iat:1000,exp:4600,sub:"é"});
+    assert.equal(signature,createHmac(hash,"synthetic").update(head+"."+body).digest("base64url"));
+  }
+  assert.equal(JSON.parse(atob((await signJwt("HS256","s",'{"exp":5}')).split(".")[1])).exp,5);
+  for(const [secret,payload] of [["","{}"],["s","{"],["s","[]"],["s","null"]]) await assert.rejects(signJwt("HS256",secret,payload));
+});

@@ -63,7 +63,7 @@ export function useInventory(page: Page) {
     window.sessionStorage.removeItem("stacklab.setup");
   }, []);
   useEffect(() => {
-    if (["Containers", "Overview", "Logs", "Disk cleanup"].includes(page) || !time && page !== "Engine Center") void refresh();
+    if (["Containers", "Disk cleanup"].includes(page) || !time && page !== "Engine Center") void refresh();
   }, [page]);
   const live=useRef({busy,modal,menu,sources,connected,refresh,id});
   live.current={busy,modal,menu,sources,connected,refresh,id};

@@ -45,7 +45,7 @@ export function cleanupSections(groups: ResourceGroup[], rows: Container[], sour
   const sized = withVolumeSizes(groups, usage);
   const measured = (server: string) => usage.find(entry => entry.server === server);
   const several = sources.length > 1;
-  const place = (note: string, source: Runtime) => several ? [note, source.label].filter(Boolean).join(", ") : note;
+  const place = (note: string, source: Runtime) => several ? [source.label, note].filter(Boolean).join(" · ") : note;
   const [images, volumes, networks] = pages.map(([kind, page]): CleanupSection => {
     const all = resourceRows(sized, page);
     const items = all.flatMap((row): CleanupItem[] => {

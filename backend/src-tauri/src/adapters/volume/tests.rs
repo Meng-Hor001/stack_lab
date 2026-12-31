@@ -14,7 +14,7 @@ fn cancel_during_transfer(
     })
 }
 
-fn runtime() -> Docker {
+pub(in crate::adapters) fn runtime() -> Docker {
     use super::super::Engine;
     Docker::connect(match std::env::var("STACKLAB_TEST_ENGINE").as_deref() {
         Ok("native") => Engine::Native,
@@ -73,6 +73,9 @@ pub(in crate::adapters) fn exercise_recovery(d: Docker) {
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
         let empty = dir.path().join("empty.slvolume");
         d.save_volume(&src, &created, &empty, &job)?;
+        let found = crate::adapters::opened::peek(&empty)?;
+        assert_eq!(found.source.as_deref(), Some(&src[..]));
+        assert!(!found.locked && found.saved.is_some());
         assert_eq!(
             d.load_volume(&dst, &empty, &job, |_| false).unwrap_err(),
             CANCELLED
@@ -293,4 +296,48 @@ fn rejects_external_or_changed_volumes() {
     assert!(eligible(&v, "data", Some("yesterday")).is_err());
     v["Options"] = serde_json::json!({"type":"nfs"});
     assert!(eligible(&v, "data", None).is_err());
+}
+
+#[test]
+fn a_password_locks_the_whole_file() {
+    let secret = |text: &str| Some(SecretString::from(text.to_owned()));
+    let file = |bytes: &[u8]| {
+        let mut file = tempfile::tempfile().unwrap();
+        file.write_all(bytes).unwrap();
+        file.rewind().unwrap();
+        file
+    };
+    let read = |bytes: &[u8], password| {
+        let mut out = tempfile::tempfile().unwrap();
+        lock::open(file(bytes), &mut out, password, &Job::default())?;
+        out.rewind().unwrap();
+        let mut found = vec![];
+        out.read_to_end(&mut found).unwrap();
+        Result::Ok(found)
+    };
+    let mut out = tempfile::tempfile().unwrap();
+    let lock = Lock::new(secret("example password").unwrap()).unwrap();
+    lock.seal(&mut file(b"customer records"), &mut out, &Job::default())
+        .unwrap();
+    // What a schedule keeps contains neither the password nor the open private key.
+    let kept = serde_json::to_string(&lock).unwrap();
+    assert!(!kept.contains("example") && !kept.to_uppercase().contains("AGE-SECRET-KEY"));
+    assert!(!lock.key().windows(14).any(|b| b == b"AGE-SECRET-KEY"));
+    out.rewind().unwrap();
+    let mut sealed = vec![];
+    out.read_to_end(&mut sealed).unwrap();
+    assert!(!sealed.windows(8).any(|bytes| bytes == b"customer"));
+    assert_eq!(
+        read(&sealed, secret("example password")).unwrap(),
+        b"customer records"
+    );
+    assert!(read(&sealed, None).unwrap_err().contains("has a password"));
+    assert_eq!(read(&sealed, secret("other")).unwrap_err(), lock::WRONG);
+    sealed.pop();
+    assert_eq!(
+        read(&sealed, secret("example password")).unwrap_err(),
+        lock::WRONG
+    );
+    // Files without a password still open.
+    assert_eq!(read(b"plain", None).unwrap(), b"plain");
 }

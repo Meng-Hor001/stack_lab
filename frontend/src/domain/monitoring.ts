@@ -91,45 +91,12 @@ export function alerts(series: Iterable<Series>, rules: Rules): Alert[] {
 
 export const alertKey = (alert: Alert) => alert.key + alert.measure;
 
-export function totals(series: Iterable<Series>) {
-  const sum: Record<Measure, number | null> = { cpu: null, memory: null, rx: null, tx: null, disk_read: null, disk_write: null };
-  for (const { live, points } of series) {
-    const last = points.at(-1);
-    if (!live || !last) continue;
-    for (const key of Object.keys(sum) as Measure[]) if (last[key] !== null) sum[key] = (sum[key] ?? 0) + last[key];
-  }
-  return sum;
-}
-
 /** The latest reading of a running container. Old readings are left out instead of looking current. */
 export function currentUsage(series: Map<string, Series>, row: Pick<Container, "id" | "runtime" | "state">, now: number) {
   if (row.state !== "running") return;
   const found = row.runtime ? series.get(rowKey(row)) : [...series.values()].find(({ id }) => id === row.id);
   const last = found?.live ? found.points.at(-1) : undefined;
   return last && now - last.time <= gapMs ? last : undefined;
-}
-
-/** Adds known values. The sum stays unknown when nothing could be read. */
-export function sumUsage(points: (Usage | undefined)[]) {
-  const sum = (measure: "cpu" | "memory") => points.reduce<number | null>((total, point) =>
-    point?.[measure] == null ? total : (total ?? 0) + point[measure], null);
-  return { cpu: sum("cpu"), memory: sum("memory") };
-}
-
-export type Sort = "name" | "cpu" | "memory" | "network" | "disk";
-export function sorted(series: Iterable<Series>, sort: Sort) {
-  const add = (a?: number | null, b?: number | null) => a == null && b == null ? null : (a ?? 0) + (b ?? 0);
-  const value = ({ points, live }: Series) => {
-    const last = live ? points.at(-1) : undefined;
-    return sort === "cpu" ? last?.cpu ?? null : sort === "memory" ? last?.memory ?? null :
-      sort === "network" ? add(last?.rx, last?.tx) : add(last?.disk_read, last?.disk_write);
-  };
-  return [...series].sort((a, b) => {
-    const order = a.name.localeCompare(b.name) || a.key.localeCompare(b.key);
-    if (sort === "name") return order;
-    const x = value(a), y = value(b);
-    return x === null ? y === null ? order : 1 : y === null ? -1 : y - x || order;
-  });
 }
 
 export function bytes(value: number | null | undefined): [string, string] {
@@ -160,17 +127,6 @@ export function runs(points: Usage[], measure: Measure) {
     before = point.time;
   }
   return found;
-}
-
-export function csv(series: Iterable<Series>, since: number) {
-  const cell = (value: string | number | null) => value === null ? "" : typeof value === "number" ? String(Number(value.toFixed(2))) :
-    // A leading formula character could run when a spreadsheet opens the file.
-    '"' + (/^[=+\-@\t\r]/.test(value) ? "'" : "") + value.replaceAll('"', '""') + '"';
-  const rows = [...series].flatMap(({ name, id, source, points }) => points.filter(point => point.time >= since).map(point => ({ point, cells: [
-    new Date(point.time).toISOString(), name, id.slice(0, 12), source.label, point.cpu, point.memory, point.limit, point.rx, point.tx, point.disk_read, point.disk_write] })));
-  rows.sort((a, b) => a.point.time - b.point.time);
-  return ["time,container,id,runtime,cpu_percent,memory_bytes,memory_limit_bytes,received_bytes_per_second,sent_bytes_per_second,disk_read_bytes_per_second,disk_written_bytes_per_second",
-    ...rows.map(row => row.cells.map(cell).join(","))].join("\r\n") + "\r\n";
 }
 
 export function readRules(saved: string | null | undefined): Rules & { background: boolean } {

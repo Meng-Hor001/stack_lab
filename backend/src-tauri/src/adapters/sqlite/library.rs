@@ -15,7 +15,7 @@ impl Sqlite {
     ) -> Result<(u32, Option<String>)> {
         let db = &self.0;
         if db.run("SELECT workspace_id FROM selection WHERE slot=1", &[])? != [[workspace]] {
-            return Err("The active workspace changed. Reopen the API client.".into());
+            return Err("The active workspace changed. Reopen TestLab.".into());
         }
         db.run(TABLE, &[])?;
         let found = db.run(
@@ -31,7 +31,7 @@ impl Sqlite {
         let result = if let Some(document) = data {
             crate::domain::library::validate_storage(&document)?;
             if version != revision {
-                return Err("The API library changed. Reopen the API client before saving.".into());
+                return Err("The API library changed. Reopen TestLab before saving.".into());
             }
             let next = version
                 .checked_add(1)

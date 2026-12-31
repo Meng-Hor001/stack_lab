@@ -1,26 +1,28 @@
 import { capture } from "../domain/captures";
 import { readGraphql, writeGraphql, type GraphqlBody } from "../domain/graphql";
-import { CopyCode } from "./RequestCode";
 import { checkCount, outcomes, RequestChecks } from "./RequestChecks";
 import { useVariableSuggestions } from "./VariableSuggestions";
 import {renewSession,type Session as OAuthSession} from "../domain/oauthClient";
 import { emptyChecks } from "../domain/responseChecks";
+import { runTest, testLimit, type ResponseTest } from "../domain/responseTests";
+import { sameTest } from "../domain/responseData";
 import { useEffect, useRef, useState } from "react";
 import { simulateHttp, fixtureService } from "../demo/requests";
 import { variableIssues, destination, included, interpolate, resolveRequest, templateOf, type Saved, type Template } from "../domain/apiLibrary";
 import type { OperationDraft } from "../domain/openapi";
 import { activity, type Activity } from "../domain/overview";
-import { fillPath, methods, originOf, pathNames, pathShape, pathValue, splitAddress, statusText, webAddress, type Auth, type Draft, type HistoryEntry, type Method, type Pair, type Reply, type FileField } from "../domain/requests";
+import { fillPath, methods, originOf, pathNames, pathShape, pathValue, splitAddress, splitQuery, statusText, webAddress, type Auth, type HistoryEntry, type Method, type Pair, type Reply, type FileField } from "../domain/requests";
 import { publishedServices, reviewedService, targetKey, type Target } from "../domain/serviceLink";
-import { cancelRequest, demo, desktop, sendRequest, type Container } from "../inventory";
-import { followsRedirects, useFollowsRedirects } from "../state/preferences";
+import { cancelRequest, demo, desktop, exportCollection, sendRequest, type Container } from "../inventory";
+import { followsRedirects } from "../state/preferences";
 import { commandError } from "../ipc/errors";
 import { sessionOnly } from "../state/credentialMode";
 import type { Session } from "../state/session";
 import type { ApiStore } from "../state/useApiLibrary";
 import { useWorkspaces } from "../state/Workspaces";
 import { ApiPanes } from "./ApiPanes";
-import { AuthPanel } from "./AuthPanel";
+import { AuthPanel, type SignInKind } from "./AuthPanel";
+import { emptySignIn, JwtForm, OAuthForm } from "./SignIn";
 import { PageBanner } from "./Banner";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { HttpResponse } from "./HttpResponse";
@@ -37,7 +39,7 @@ const tabs = ["Params", "Headers", "Auth", "Body", "Checks", "Query", "Variables
 type Tab = typeof tabs[number];
 const httpTabs: Tab[] = ["Params", "Headers", "Auth", "Body", "Checks"], graphqlTabs: Tab[] = ["Query", "Variables", "Headers", "Auth", "Checks"];
 /** Starting point for a tab that is not a saved request. `oauth` names an applied credential. */
-export type Seed = OperationDraft & {target?:Target; generation?:string; name?:string; oauth?:string; token?:OAuthSession; template?:Template; auth?:Auth|null};
+export type Seed = OperationDraft & {target?:Target; generation?:string; name?:string; oauth?:string; template?:Template; auth?:Auth|null};
 type Props = {
   refresh: () => Promise<unknown>;
   onResult?: (entry: Activity | null) => void;
@@ -47,16 +49,22 @@ type Props = {
   initialPort?: string;
 };
 
-export function RequestEditor({ refresh, seed, restored, keep: keepOpen, header, rows, selected, initialPort, onResult, graphql, active, stacked, record, update, store, saved, group, link, importSchema, mock, releaseOAuth }: Props & {
+export function RequestEditor({ refresh, seed, restored, keep: keepOpen, header, rows, selected, initialPort, onResult, graphql, active, stacked, record, update, undo, store, saved, group, link, importSchema, mock, demoSignIn, releaseOAuth, pasteCurl }: Props & {
+  /** Opens a pasted cURL command for review. */
+  pasteCurl?:(command:string)=>void;
   /** Edits the JSON body as a GraphQL query and its variables. */
   graphql?:boolean;
   /** The tab as it was when it was last open. */
   restored?:OpenTab; keep:(tab:OpenTab)=>void;
   seed?:Seed; importSchema:(reply:Reply,service?:string)=>void; releaseOAuth:()=>void;
+  /** Opens the simulated sign-in of the browser demo. */
+  demoSignIn?:()=>void;
   mock?:(method:Method,reply:Reply)=>void;
   store:ApiStore; saved?:Saved; group?:string; link:(id:string)=>void;
   active:boolean; stacked:boolean; record:(entry:HistoryEntry,path:string,tab:OpenTab)=>void;
-  update:(method:Method,host:string,dirty:boolean,pending:boolean) => void;
+  update:(method:Method,host:string,dirty:boolean,pending:boolean,stuck:boolean) => void;
+  /** Puts the saved request back and opens it fresh. Returns why it could not. */
+  undo:(original:Template)=>Promise<string>;
 }) {
   const { current: workspace } = useWorkspaces();
   const services = publishedServices(rows);
@@ -74,8 +82,10 @@ export function RequestEditor({ refresh, seed, restored, keep: keepOpen, header,
   const [disabledParams,disableParams] = useState<number[]>(start?.disabledParams ?? []);
   const [disabledHeaders,disableHeaders] = useState<number[]>(start?.disabledHeaders ?? []);
   const [credential,setCredential] = useState(restored?.credential ?? "");
-  const [auth, setAuth] = useState<Auth | null>(() => seed?.oauth ? {kind:"bearer",name:"",secret:seed.token?.secret ?? "demo",origin:originOf(seed.url)} : restored?.auth ?? seed?.auth ?? null);
-  const token = useRef(seed?.token);
+  const [auth, setAuth] = useState<Auth | null>(() => seed?.oauth ? {kind:"bearer",name:"",secret:"demo",origin:originOf(seed.url)} : restored?.auth ?? seed?.auth ?? null);
+  const token = useRef<OAuthSession>(undefined);
+  const [signKind,pickKind] = useState<SignInKind>();
+  const [signIn,editSignIn] = useState(emptySignIn);
   const [reference,bind] = useState(seed?.oauth ?? "");
   const [cleared,markCleared] = useState(false);
   const [values,setValues] = useState<Record<string,string>>(restored?.values ?? {});
@@ -91,10 +101,10 @@ export function RequestEditor({ refresh, seed, restored, keep: keepOpen, header,
   const [baseline,pin] = useState<Reply>();
   const [prior, remember] = useState<Reply>();
   const [checks,setChecks] = useState(start?.checks ?? emptyChecks);
+  const [tests,setTests] = useState<ResponseTest[]>(start?.tests ?? []);
   const [captures,setCaptures] = useState<Pair[]>(start?.captures ?? []);
   const [kept,tellKept] = useState("");
   const [query,setQuery] = useState(() => readGraphql(start?.body ?? "") ?? {query:"",variables:""});
-  const [coding,showCode] = useState<Draft>();
   const latest = useRef(store);
   latest.current = store;
   const [result, respond] = useState<Reply | undefined>(restored?.reply);
@@ -130,19 +140,52 @@ export function RequestEditor({ refresh, seed, restored, keep: keepOpen, header,
   const names = pathNames(url);
   const missing = names.filter(name => !pathValue(values[name]));
   const address = fillPath(url,values);
-  const fingerprint = JSON.stringify([method,address,params,headers,body,format,disabledParams,disabledHeaders,form,disabledForm,files,store.env?.id]);
-  const template = templateOf({checks,captures,target,method,url,params,headers,format,body,disabledParams,disabledHeaders,form,disabledForm,files});
+  // The same request, whether its query is still in the address or already in Params.
+  const flat = splitQuery(address,params,disabledParams) ?? {url:address,params,disabled:disabledParams};
+  const fingerprint = JSON.stringify([method,flat.url,flat.params,headers,body,format,flat.disabled,disabledHeaders,form,disabledForm,files,store.env?.id]);
+  const template = templateOf({checks,tests,captures,target,method,url,params,headers,format,body,disabledParams,disabledHeaders,form,disabledForm,files});
   // Pasted requests exist nowhere else, so they count as unsaved from the start.
   const initialTemplate = useRef(seed?.template || restored?.dirty ? undefined : template);
   const dirty = JSON.stringify(template) !== JSON.stringify(saved ? templateOf(saved) : initialTemplate.current);
   // An OAuth session belongs to this editor and is not carried over.
-  const open:OpenTab = {template,origin,values,dirty,credential:credential || undefined,auth:reference ? null : auth,reply:result,sent,generation};
+  // Requests in a collection save themselves shortly after a change.
+  const json = JSON.stringify(template);
+  const opened = useRef(json), touched = useRef(!!restored?.dirty), leaving = useRef(false);
+  const [held,hold] = useState(!!saved && !!restored?.dirty && !!restored.cut);
+  const [unsaved,tellUnsaved] = useState("");
+  const original = useRef<Template>(undefined);
+  if (saved) original.current ??= templateOf(saved);
+  const writing = useRef(() => {});
+  writing.current = () => {
+    if (saved && touched.current && !held && !leaving.current) void store.keep(saved.id,template).then(tellUnsaved);
+  };
+  useEffect(() => {
+    if (json !== opened.current) touched.current = true;
+    if (!saved || !touched.current || held) return;
+    const timer = window.setTimeout(() => writing.current(),800);
+    return () => window.clearTimeout(timer);
+  },[json,saved?.id,held]);
+  useEffect(() => () => writing.current(),[]);
+  const changed = !!saved && !!original.current && (dirty || JSON.stringify(templateOf(saved)) !== JSON.stringify(original.current));
+  const [undoing,askUndo] = useState(false);
+  const open:OpenTab = {cut:held,template,origin,values,dirty,credential:credential || undefined,auth:reference ? null : auth,reply:result,sent,generation};
   useEffect(() => keepOpen(open),[JSON.stringify([template,origin,values,dirty,credential,reference,auth,sent,generation]),result]);
   const activeHeaders = included(headers,disabledHeaders);
   const needsReview = reviewHeaders && activeHeaders.length > 0 && !!origin;
+  function addTest(test:ResponseTest) {
+    if (tests.length < testLimit && !tests.some(row => sameTest(row,test))) setTests([...tests,test]);
+    pick("Checks");
+  }
+  function addCapture(row:Pair) {
+    if (captures.length < 16 && !captures.some(([pointer]) => pointer === row[0])) setCaptures([...captures.filter(([pointer,key]) => pointer || key),row]);
+    pick("Checks");
+    if (result) void keep(result,store.env?.id,[row]);
+  }
   function saveRequest(copy = false) {
     if (saved && !copy) {
-      store.edit({kind:"request",item:saved,group:saved.group,template});
+      hold(false);
+      touched.current = true;
+      void store.keep(saved.id,template).then(tellUnsaved);
       return;
     }
     const target = saved?.group ?? (store.lib.groups.some(g => g.id === group) ? group ?? "" : "");
@@ -158,6 +201,17 @@ export function RequestEditor({ refresh, seed, restored, keep: keepOpen, header,
   },[services.map(s => s.key + s.generation).join()]);
   const [rejected,rejectTarget] = useState(false);
   const stale = !!target && (rejected || !service || (desktop && !generation));
+  /** The container that answers at this address now. */
+  const here = services.find(s => s.origin === origin && s.generation);
+  function relink() {
+    unlinked.current = false;
+    rejectTarget(false);
+    setTarget(here?.target);
+    setGeneration(here?.generation);
+    clearAuth();
+    // The address stays, but another container may answer. Ask before it gets the headers.
+    review(true);
+  }
   function associate(key:string) {
     const next = services.find(s => s.key === key);
     unlinked.current = false;
@@ -181,6 +235,15 @@ export function RequestEditor({ refresh, seed, restored, keep: keepOpen, header,
     setUrl(next);
     fail("");
   }
+  const typedFrom = useRef("");
+  /** Shows a typed or pasted query as rows in Params, once the address field is left. */
+  function tidyAddress() {
+    if (graphql || pending || url === typedFrom.current) return;
+    const next = splitQuery(url,params,disabledParams);
+    if (!next) return;
+    setUrl(next.url); setParams(next.params); disableParams(next.disabled);
+    pick("Params");
+  }
   function stop() {
     const id = current.current;
     current.current = "";
@@ -188,12 +251,12 @@ export function RequestEditor({ refresh, seed, restored, keep: keepOpen, header,
   }
   useEffect(() => () => stop(), []);
   /** Keeps the chosen values of a response in the environment the request was sent with. */
-  async function keep(reply:Reply, environment?:string) {
-    if (!template.captures?.length) return;
+  async function keep(reply:Reply, environment?:string, rows = template.captures) {
+    if (!rows?.length) return;
     const {lib,save} = latest.current;
     const env = lib.environments.find(e => e.id === environment);
     if (!env) return tellKept("Nothing saved. Choose an environment first.");
-    const {variables,saved,missing} = capture(env.variables,reply,template.captures);
+    const {variables,saved,missing} = capture(env.variables,reply,rows);
     const done = !saved.length || await save({...lib,environments:lib.environments.map(e => e.id === env.id ? {...e,variables} : e)});
     tellKept(!done ? "The values could not be saved." : [saved.length ? "Saved " + saved.join(", ") + " to " + env.name + "." : "",
       missing.length ? "Not in this response: " + missing.join(", ") + "." : ""].filter(Boolean).join(" "));
@@ -270,22 +333,16 @@ export function RequestEditor({ refresh, seed, restored, keep: keepOpen, header,
     }
   }
   const host = origin ? new URL(origin).host : "";
-  useEffect(() => { update(method, host, dirty, pending); }, [method, host, dirty, pending]);
-  const counts: Partial<Record<Tab,number>> = {Checks:checkCount(checks),Params:included(params,disabledParams).length, Headers:activeHeaders.length};
+  useEffect(() => { update(method, host, dirty, pending, held || !!unsaved); }, [method, host, dirty, pending, held, unsaved]);
+  const counts: Partial<Record<Tab,number>> = {Checks:checkCount(checks) + tests.length,Params:included(params,disabledParams).length, Headers:activeHeaders.length};
   const suggestions = useVariableSuggestions(store.env);
-  const following = useFollowsRedirects();
   const issues = variableIssues(template,auth,store.env);
+  const lost = !!url && !origin && !issues.length;
   const ready = !issues.length && !!url && !stale && !needsReview && !missing.length && !queryProblem;
   const fresh = result && !pending && !error && sent === fingerprint ? result : undefined;
-  const checked = fresh ? outcomes(fresh,checks) : [];
+  const checked = fresh ? [...outcomes(fresh,checks),...tests.map(test => runTest(fresh,test))] : [];
   const passed = checked.filter(item => item.passed).length;
-  function copyCode() {
-    fail("");
-    try { showCode(resolveRequest({id:"code",auth:null,...template,url:address},store.env,true)); }
-    catch (e) { fail(commandError(e).message); }
-  }
   const fixture = demo && rows.some(row => fixtureService(row) && row.state === "running");
-  const several = services.filter(s => s.name === service?.name).length > 1;
   function clearAuth() {
     if (reference && current.current) { stop(); wait(false); }
     setAuth(null); setCredential("");
@@ -308,7 +365,9 @@ export function RequestEditor({ refresh, seed, restored, keep: keepOpen, header,
       e.preventDefault();
       if (!e.repeat && !pending && store.ready && !store.busy) saveRequest(e.shiftKey);
     }
-    if (!e.repeat && !e.nativeEvent.isComposing && (e.ctrlKey || e.metaKey) && e.key === "Enter" && ready && !pending) {
+    if (!e.repeat && !e.nativeEvent.isComposing && e.key === "Enter" && !e.defaultPrevented && ready && !pending &&
+      // Enter alone sends from a one-line field. In a body or a sign-in form it keeps its own meaning.
+      (e.ctrlKey || e.metaKey || !e.shiftKey && !e.altKey && (e.target as Element).matches(":is(.api-url, .api-path, .api-fields, .api-auth) input:not([type=checkbox])"))) {
       e.preventDefault();
       void send();
     }
@@ -320,41 +379,40 @@ export function RequestEditor({ refresh, seed, restored, keep: keepOpen, header,
           onChange={e => { choose(e.target.value as Method); if (e.target.value === "HEAD") setFormat("none"); }}>
           {methods.map(m => <option key={m}>{m}</option>)}
         </Select>
-        <div data-painted={!!url}>
+        <div data-painted={!!url} title={host ? "Sends to " + host : undefined}>
           <input value={url} disabled={pending} placeholder="http://localhost:8080/orders"
-            aria-label="Request URL" autoComplete="off" spellCheck={false} onChange={e => edit(e.target.value)}
-            onKeyDown={e => { if (!e.repeat && !e.nativeEvent.isComposing && e.key === "Enter" && !e.ctrlKey && !e.metaKey && ready) void send(); }} />
+            aria-label="Request URL" autoComplete="off" spellCheck={false} onFocus={() => { typedFrom.current = url; }} onBlur={tidyAddress}
+            onPaste={e => {
+              const command = e.clipboardData.getData("text/plain");
+              if (pasteCurl && /^\s*\$?\s*curl(?:\.exe)?\s/i.test(command)) { e.preventDefault(); pasteCurl(command); }
+            }} onChange={e => edit(e.target.value)} />
           {!!url && <PaintedUrl url={address}/>}
         </div>
       </div>
-      <button className="btn api-code" disabled={!url || !!issues.length || missing.length > 0 || !!queryProblem} onClick={copyCode}>Copy as code</button>
-      <button className="btn" aria-label="Save request" title="Save request (Ctrl / ⌘ + S)"
-        disabled={pending || !store.ready || store.busy || (!!saved && !dirty)} onClick={() => saveRequest()}>Save</button>
-      {saved && dirty && <button className="icon-btn api-copy" aria-label="Save as new request" title="Save as new request (Ctrl / ⌘ + Shift + S)"
-        disabled={pending || !store.ready || store.busy} onClick={() => saveRequest(true)}><Icon name="copy" size={16}/></button>}
-      {pending ? <button className="btn" onClick={() => {
+      {!saved ? <button className="icon-btn api-copy" aria-label="Add to a collection" title="Add to a collection (Ctrl / ⌘ + S)"
+        disabled={pending || !store.ready || store.busy} onClick={() => saveRequest()}><Icon name="folderPlus" size={16}/></button> :
+        changed && <button className="icon-btn api-copy" aria-label="Undo changes" title="Undo the changes made since you opened this tab"
+          disabled={pending || !store.ready || store.busy} onClick={() => askUndo(true)}><Icon name="undo" size={16}/></button>}
+      {pending ? <button className="btn api-send" aria-label="Cancel request" title="Cancel request" onClick={() => {
         stop(); wait(false); fail("Request cancelled. Check the server before repeating a write.");
-      }}>Cancel</button> :
-        <button className="btn primary" title="Send request (Ctrl / ⌘ + Enter)" disabled={!ready} onClick={() => void send()}>Send</button>}
+      }}><Icon name="stop" size={16}/></button> :
+        <button className="btn primary api-send" aria-label="Send request" title="Send request (Enter)" disabled={!ready} onClick={() => void send()}><Icon name="send" size={18}/></button>}
     </div>
+    {held ? <PageBanner title="Changes not saved yet" action={<button className="btn small" disabled={pending} onClick={() => saveRequest()}>Save these changes</button>}>
+      StackLab may have left out passwords or text when it closed. Check the request first.</PageBanner> :
+      saved && dirty && unsaved && <PageBanner title="Changes not saved">{unsaved}</PageBanner>}
     {issues.length > 0 && <div className="banner banner-danger variable-errors" role="status">{issues.join(" · ")}</div>}
-    {stale && <PageBanner title="Linked service changed" action={<button className="btn small" disabled={pending} onClick={() => void refresh()}>Refresh services</button>}>
-      {target.container.slice(0,12)} on port {target.port.host} no longer matches. Select a service again. This clears Auth and headers.</PageBanner>}
+    {stale && <PageBanner title="Container changed" action={<><button className="btn small" disabled={pending} onClick={() => void refresh()}>Check again</button>
+      <button className="btn small" disabled={pending} onClick={relink}>{here ? "Link to " + here.name : "Send without a link"}</button></>}>
+      {here ? "It was recreated or replaced at this address." : "Container " + target.container.slice(0,12) + " is not at this address now."} This clears Auth.</PageBanner>}
     {needsReview && <PageBanner title="Review headers" action={<><button className="btn small" onClick={() => pick("Headers")}>View headers</button>
-      <button className="btn small" onClick={() => review(false)}>Allow headers</button></>}>The active environment now sends them to {origin}.</PageBanner>}
+      <button className="btn small" onClick={() => review(false)}>Allow headers</button></>}>They now go to {origin}.</PageBanner>}
     <ApiPanes stacked={stacked} request={
       <section className="api-request">
         <div className="text-tabs api-tabset">
           {(graphql ? graphqlTabs : httpTabs).map(t => <button key={t} aria-pressed={tab === t} onClick={() => pick(t)}>{t}
             {!!counts[t] && <small>{counts[t]}</small>}
           </button>)}
-          <div className="api-service"><Icon name="server" size={14}/>
-          <Select aria-label="Service association" value={stale ? "stale" : service?.key ?? ""} disabled={pending}
-            onChange={e => associate(e.target.value)}>
-            {stale && <option disabled value="stale">Select a service again</option>}
-            <option value="">{origin && !services.some(s => s.origin === origin) ? host : "No container"}</option>
-            {services.map(s => <option key={s.key} value={s.key}>{s.name + (several && s.name === service?.name ? ", " + s.target.port.host : "")}</option>)}
-          </Select></div>
         </div>
         <fieldset disabled={pending} className="api-content">
           {tab === "Params" && <>
@@ -370,25 +428,26 @@ export function RequestEditor({ refresh, seed, restored, keep: keepOpen, header,
               </div>
               {missing.length > 0 && <p className="api-note" data-tone="amber">{values[missing[0]] ? "Use letters, digits and . _ ~ - for " + missing[0] : "Enter " + missing.join(" and ") + " to enable Send"}</p>}
             </>}
-            {(!names.length || params.some(([name]) => name)) ? <>
-              <h3>Query parameters</h3>
-              {!url ? <><p className="api-note">{fixture ? "Enter a request URL, or start from the demo request. A container is optional." : "Enter a request URL, or choose a running service above. A container is optional."}</p>
+            {!url ? <><h3>Query parameters</h3><p className="api-note">{fixture ? "Enter a request URL, or start from the demo request. A container is optional." : "Enter a request URL, or pick a running container."}</p>
                 {fixture && <button type="button" className="btn" onClick={() => {
                   const next = services.find(s => s.origin === "http://127.0.0.1:18080");
                   if (next) associate(next.key);
                 }}>Use demo request</button>}
                 <span hidden><RequestFields headers={false} rows={params} update={setParams} disabled={disabledParams} setDisabled={disableParams}/></span></> :
-                <RequestFields headers={false} rows={params} update={setParams} disabled={disabledParams} setDisabled={disableParams} />}
-            </> : <button type="button" className="link api-add" onClick={() => setParams([["page",""]])}><Icon name="plus" size={14}/>Add query parameter</button>}
-            {reviewOrigin && !names.length && <button type="button" className="link" onClick={reviewOrigin}>Send to another server</button>}
+                <RequestFields headers={false} rows={params} update={setParams} disabled={disabledParams} setDisabled={disableParams}/>}
           </>}
           {tab === "Headers" && <><RequestFields headers rows={headers} update={setHeaders} disabled={disabledHeaders} setDisabled={disableHeaders} />
             {target && <label className="api-check"><input className="sl-check" type="checkbox" checked={identify} onChange={e=>setIdentify(e.target.checked)}/>
               Send a new X-Request-ID with each request</label>}
             <p className="api-note">Authorization, Cookie and API key headers work here, but their values cannot be saved. Use Auth to store a credential.</p></>}
           {tab === "Auth" && <AuthPanel origin={origin} auth={auth} setAuth={next => { setAuth(next); markCleared(false); }} credential={credential} reference={reference}
-            cleared={cleared} clear={clearAuth} review={reviewOrigin}>
-            {desktop && workspace && !sessionOnly() && <StoredAuth workspace={workspace.id} origin={origin} auth={auth}
+            cleared={cleared} clear={clearAuth} review={reviewOrigin} kind={signKind} pickKind={pickKind} expires={token.current?.until}
+            signIn={signKind === "jwt" ? <JwtForm key={origin} draft={signIn} edit={editSignIn} fill={text => interpolate(text,store.env,true)} made={!!auth}
+              apply={secret => { setAuth({kind:"bearer",name:"",secret,origin}); markCleared(false); }}/> :
+              signKind === "oauth" ? demoSignIn ? <><p className="api-note">The demo shows a simulated sign-in.</p><button type="button" className="btn" onClick={demoSignIn}>Open demo sign-in</button></> :
+              <OAuthForm key={origin} origin={origin} draft={signIn} edit={editSignIn} fill={text => interpolate(text,store.env,true)}
+                apply={next => { token.current = next; bind("OAuth 2.0"); setAuth({kind:"bearer",name:"",secret:next.secret,origin}); markCleared(false); }}/> : undefined}>
+            {desktop && workspace && !sessionOnly() && <StoredAuth workspace={workspace.id} origin={origin}
               link={target && generation ? {...target,generation} : undefined} stale={stale}
               selected={credential} choose={id=>{setAuth(null);setCredential(id);markCleared(false);}}/>}
           </AuthPanel>}
@@ -396,7 +455,7 @@ export function RequestEditor({ refresh, seed, restored, keep: keepOpen, header,
             placeholder={"query Order($id: ID!) {\n  order(id: $id) {\n    status\n  }\n}"} onChange={e => editQuery({...query,query:e.target.value})}/>}
           {tab === "Variables" && <div className="body-panel"><JsonEditor value={query.variables} change={variables => editQuery({...query,variables})}/>
             {queryProblem && <p className="api-note" role="alert" data-tone="amber">{queryProblem}</p>}</div>}
-          {tab === "Checks" && <RequestChecks checks={checks} setChecks={setChecks} captures={captures} setCaptures={setCaptures}
+          {tab === "Checks" && <RequestChecks checks={checks} setChecks={setChecks} tests={tests} setTests={setTests} captures={captures} setCaptures={setCaptures}
             result={fresh} environment={store.env?.name} saved={kept}/>}
           {tab === "Body" && <div className="body-panel">
             <div role="group" aria-label="Body format" className="segmented">
@@ -424,13 +483,18 @@ export function RequestEditor({ refresh, seed, restored, keep: keepOpen, header,
     } response={
       <RequestLogs evidence={result && !pending && !error ? evidence : undefined} tracing={identify} trace={() => setIdentify(true)}><HttpResponse baseline={baseline} pin={pin} prior={prior} result={result} pending={pending} error={error} waiting={host}
         changed={!!result && sent !== fingerprint} hint={reference ? "Send the request to test the applied credential" : undefined}
-        importSchema={reply => importSchema(reply,service?.name)} mock={mock && (reply => mock(method,reply))}/></RequestLogs>
+        importSchema={reply => importSchema(reply,service?.name)} mock={mock && (reply => mock(method,reply))} test={addTest} save={addCapture} write={desktop ? exportCollection : undefined}/></RequestLogs>
     }/>
-    <footer>
-      {checked.length > 0 ? <span data-tone={passed === checked.length ? "mint" : "danger"} role="status"><Icon name={passed === checked.length ? "check" : "close"} size={14}/>{passed} of {checked.length} checks passed</span> :
-        <span>5 s connect, 120 s total{following ? "" : ", no redirects"}</span>}
-      <span>{!url ? "" : !origin ? issues.length ? "" : "Check the URL and the active environment" : (fresh ? "Sent to " : "Sends to ") + host}</span></footer>
-    {coding && <CopyCode draft={{...coding,auth:auth ?? coding.auth}} withheld={!!credential} close={() => showCode(undefined)}/>}
+    {(checked.length > 0 || lost) && <footer>
+      {checked.length > 0 && <span data-tone={passed === checked.length ? "mint" : "danger"} role="status"><Icon name={passed === checked.length ? "check" : "close"} size={14}/>{passed} of {checked.length} checks passed</span>}
+      {lost && <span>Check the URL and the active environment</span>}</footer>}
+    <ConfirmDialog open={undoing} title="Undo changes?" confirm="Undo changes" onClose={() => askUndo(false)}
+      description={"Puts “" + (saved?.name ?? "") + "” back to how it was when you opened this tab."}
+      onConfirm={() => {
+        askUndo(false);
+        leaving.current = true;
+        void undo(original.current!).then(problem => { if (problem) { leaving.current = false; tellUnsaved(problem); } });
+      }}/>
     {moving && <OriginDialog origin={origin} services={services.map(s => s.origin)} close={() => askOrigin(false)} change={changeOrigin}/>}
   </div>;
 }

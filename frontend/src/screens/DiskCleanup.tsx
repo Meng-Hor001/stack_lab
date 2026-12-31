@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { cleanupPlan, cleanupSections, suggested, sum, type CleanupItem, type CleanupKind } from "../domain/cleanup";
 import { size, type Page } from "../domain/resources";
+import { volumeBackupTime } from "../state/backupHistory";
 import { demo, desktop, runtimeClient } from "../inventory";
 import { commandError } from "../ipc/errors";
 import { ConfirmDialog } from "../components/ConfirmDialog";
@@ -53,7 +54,8 @@ export function DiskCleanup({ state, inventory, disk, navigate, notify }: {
     ...(cached ? [{ name: "Build cache", tone: "edge", bytes: cached.total }] : []),
   ];
   const incomplete = inventory?.groups.some(group => group.data.references === null);
-  const failed = [...new Set([...inventory?.failed ?? [], ...disk.failed])];
+  const failed = [...new Set([...inventory?.failed ?? [], ...disk.failed.map(entry => entry.label)])];
+  const reasons = [...new Set(disk.failed.map(entry => entry.reason))].join(" ");
   useEffect(() => { if (!selected.length) ask(false); }, [selected.length]);
 
   function toggle(list: CleanupItem[], on: boolean) {
@@ -65,6 +67,25 @@ export function DiskCleanup({ state, inventory, disk, navigate, notify }: {
     fail("");
     await refresh();
     await disk.reload();
+  }
+  const noBackup = picks("volumes").filter(item => item.target?.kind === "delete_volume" && !volumeBackupTime(item.source.server, item.target)).length;
+  async function clearCache() {
+    if (locked) return;
+    fail("");
+    work("Clearing the build cache…");
+    const before = cached?.reclaimable ?? 0;
+    let cleared = false;
+    try {
+      for (const entry of disk.usage) {
+        const source = sources.find(item => item.server === entry.server);
+        if (!source || !entry.cache?.reclaimable) continue;
+        await runtimeClient(source.engine).resourceAction(source.server, { kind: "clear_build_cache" });
+        cleared = true;
+      }
+    } catch (reason) { const failure = commandError(reason); if (failure.code !== "cancelled") fail(failure.message); }
+    work("");
+    await disk.reload();
+    if (cleared) notify({ title: "Build cache cleared", detail: before ? "Up to " + size(before) + " freed" : undefined });
   }
   async function remove() {
     if (locked || !selected.length) return;
@@ -97,13 +118,13 @@ export function DiskCleanup({ state, inventory, disk, navigate, notify }: {
     else if (done) notify({ title: "Deleted " + done + " of " + selected.length, detail: done === selected.length && freed ? "About " + size(freed) + " freed" : undefined });
   }
 
-  const place = sources.length === 1 ? sources[0].label : sources.length ? sources.length + " runtimes" : "";
-  return <main className="screen cleanup" aria-busy={loading || !!working}>
+  const place = sources.length === 1 ? sources[0].label : sources.length ? sources.length + " engines" : "";
+  return <section className="settings-tool cleanup" aria-label="Disk cleanup" aria-busy={loading || !!working}>
     <ProgressLine active={loading || !!working}/>
-    <div className="page-head"><h1>Disk cleanup</h1><small>{place}</small><div className="spacer"/>
-      {disk.time && <span className="note">Checked at {disk.time}</span>}
+    <div className="page-head"><h2>Disk cleanup</h2><small>{place}</small><div className="spacer"/>
+      {disk.time && <span className="note">Checked {disk.time}</span>}
       <button className="btn" disabled={loading || !!working} onClick={() => void check()}>Check again</button></div>
-    {!sources.length || !inventory ? <PageState icon="trash" busy={false} title={loading ? "Measuring disk use…" : "No connected runtimes"}
+    {!sources.length || !inventory ? <PageState icon="trash" busy={false} title={loading ? "Measuring disk use…" : "No connected engines"}
       actions={!loading && <button className="btn" onClick={() => navigate("Engine Center")}>Open Engine Center</button>}>
       {loading ? "Large volumes can take a minute." : "Connect an engine to see what it stores."}</PageState> :
     <div className="cleanup-body">
@@ -112,11 +133,11 @@ export function DiskCleanup({ state, inventory, disk, navigate, notify }: {
         <div className="cleanup-bar" aria-hidden="true">{parts.map(part => part.bytes > 0 && <i key={part.name} data-tone={part.tone} style={{ flexGrow: part.bytes }}/>)}</div>
         <ul>{parts.map(part => part.bytes > 0 && <li key={part.name} data-tone={part.tone}>{part.name} <b>{size(part.bytes)}</b></li>)}</ul>
       </section>
-      {!!failed.length && <div className="banner banner-danger" role="alert"><Icon name="info" size={16}/><div><strong>Could not measure {failed.join(", ")}</strong>Sizes may be missing. Check again to retry.</div></div>}
+      {!!failed.length && <div className="banner banner-danger" role="alert"><Icon name="info" size={16}/><div><strong>Could not measure {failed.join(", ")}</strong>{reasons || "Check again to retry."} Some sizes may be missing.</div></div>}
       {incomplete && <div className="banner banner-amber" role="alert"><Icon name="info" size={16}/><div><strong>Some items are hidden</strong>StackLab could not confirm which containers use them.</div></div>}
       {error && <div className="banner banner-danger" role="alert"><Icon name="info" size={16}/><div><strong>Cleanup stopped</strong>{error}</div></div>}
       <div className="cleanup-split">
-        <div className="cleanup-list">
+        <div className="cleanup-list" data-several={sources.length > 1}>
           <div className="cleanup-heading"><span>Resource</span><span>Total</span><span>Can be freed</span></div>
           {sections.map(({ kind, items, total, count: all }) => {
             const { title, icon, many } = kinds[kind];
@@ -145,7 +166,8 @@ export function DiskCleanup({ state, inventory, disk, navigate, notify }: {
           })}
           {cached && <section className="cleanup-card" aria-label="Build cache"><div className="cleanup-row">
             <span/><div className="cleanup-open"><span className="glyph"><Icon name="history" size={18}/></span>
-              <span><b>Build cache</b><small>Clear it with <kbd>docker builder prune</kbd></small></span></div>
+              <span><b>Build cache</b><small>Speeds up your next build</small></span>
+              <button className="btn small" disabled={locked || !cached.reclaimable} onClick={() => void clearCache()}>Clear</button></div>
             <code>{size(cached.total)}</code><code>{size(cached.reclaimable)}</code></div></section>}
         </div>
         <aside className="cleanup-review" aria-label="Ready to delete">
@@ -162,10 +184,10 @@ export function DiskCleanup({ state, inventory, disk, navigate, notify }: {
     </div>}
     <ConfirmDialog open={asking} danger title={"Delete " + selected.length + (selected.length === 1 ? " item?" : " items?")} confirm="Delete"
       description="This cannot be undone. Images can be downloaded or built again." onClose={() => ask(false)} onConfirm={() => void remove()}>
-      {!!picks("volumes").length && <div className="banner banner-danger"><Icon name="info" size={16}/><div><strong>{count(picks("volumes").length, "volumes")} will be erased</strong>Back up any data you still need first.</div></div>}
+      {!!picks("volumes").length && <div className="banner banner-danger"><Icon name="info" size={16}/><div><strong>{count(picks("volumes").length, "volumes")} will be erased</strong>{noBackup ? noBackup + (noBackup === 1 ? " has" : " have") + " no backup from the Volumes page. " : ""}Back up any data you still need first.</div></div>}
       {!!picks("containers").length && <div className="banner banner-amber"><Icon name="info" size={16}/><div>Files inside deleted containers are lost. Their volumes stay.</div></div>}
       <ul className="cleanup-names">{selected.map(item => <li key={item.key}><Icon name={kinds[item.kind].icon} size={14}/><code>{item.title}</code>
         <small>{item.kind === "networks" ? "" : amount(item.bytes)}</small></li>)}</ul>
     </ConfirmDialog>
-  </main>;
+  </section>;
 }

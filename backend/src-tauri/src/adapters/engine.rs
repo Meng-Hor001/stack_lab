@@ -131,7 +131,7 @@ const PRIVATE_TOOLS: &[&str] = &[
 pub fn start() -> Result<Docker> {
     for tool in PRIVATE_TOOLS {
         if !Path::new("/usr/bin").join(tool).is_file() {
-            return Err(format!("Missing /usr/bin/{tool}. Install the rootless Docker prerequisites listed in README.md."));
+            return Err(format!("Missing /usr/bin/{tool}. Install the rootless Docker prerequisites listed in docs/guide.md."));
         }
     }
     let runtime = std::env::var("XDG_RUNTIME_DIR").map_err(|_| "Missing Linux user session.")?;
@@ -225,6 +225,8 @@ pub struct Report {
     active: Option<bool>,
     checks: Vec<Check>,
     packages: Vec<String>,
+    /// Whether a plain `docker` command in a terminal uses this engine.
+    terminal: bool,
 }
 
 impl Engine {
@@ -304,7 +306,13 @@ impl Engine {
         } else {
             Vec::new()
         };
+        #[cfg(target_os = "linux")]
+        let terminal =
+            self == Engine::Native && super::cli::Cli::current().is_ok_and(|cli| cli.linked());
+        #[cfg(not(target_os = "linux"))]
+        let terminal = false;
         let mut report = Report {
+            terminal,
             packages,
             socket,
             resolved,

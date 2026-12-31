@@ -19,6 +19,7 @@ const paths = {
   folderPlus:"M3 6a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v10H3zM12 10v6M9 13h6",
   importFile:"M12 16V3m-5 8 5 5 5-5M4 16v5h16v-5",
   sidebar:"M3 4h18v16H3zM9 4v16",
+  undo: "M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3",
   history: "M3 4v6h6M3 10a9 9 0 1 1 2 8M12 7v5l3 2",
   split: "M3 4h18v16H3zM12 4v16",
   copy: "M9 9h12v12H9zM15 6V3H3v12h3",
@@ -30,6 +31,9 @@ const paths = {
   network: "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20M2 12h20",
   api: "m7 7-5 5 5 5m10-10 5 5-5 5M15 3 9 21",
   ssh: "M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm2 5 3 3-3 3m6 0h4",
+  eye: "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z",
+  eyeOff: "M10 5.2A10 10 0 0 1 12 5c6 0 10 7 10 7a17 17 0 0 1-3 3.6M6.5 6.6A17 17 0 0 0 2 12s4 7 10 7a10 10 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2M3 3l18 18",
+  send: "M21 3 10.5 13.5M21 3l-6.5 18-4-7.5L3 9.5z",
   search: "M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0Zm-2 5 6 6",
   info: "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM12 11v6m0-10v.4",
   switch: "m8 9 4-4 4 4M8 15l4 4 4-4",
@@ -52,7 +56,7 @@ const paths = {
 export function Icon({name, size = 18, className}: {name: keyof typeof paths; size?: number; className?: string}) {
   // The design keeps a 1.5px line at every size.
   return <svg width={size} height={size} className={className} aria-hidden="true"
-    viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={36 / size} strokeLinecap="round" strokeLinejoin="round">
+    viewBox="0 0 24 24" fill={name === "stop" ? "currentColor" : "none"} stroke="currentColor" strokeWidth={36 / size} strokeLinecap="round" strokeLinejoin="round">
     <path d={paths[name]}/>
   </svg>;
 }

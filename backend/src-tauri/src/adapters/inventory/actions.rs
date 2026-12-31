@@ -1,4 +1,5 @@
 use super::{run, Docker, Inventory};
+use crate::adapters::docker_cli;
 use crate::adapters::{
     execute,
     registry::{host_of, signed, Accounts},
@@ -56,6 +57,27 @@ impl Inventory {
                     .map_or("Untagged image", String::as_str);
                 Ok(format!("Add local tag {reference} to {source} ({id})? Existing tags will stay in place."))
             }
+            UntagImage { id, reference } => {
+                let image = self.images.iter().find(|i| i.id == *id).ok_or(CHANGED)?;
+                let others: Vec<_> = image
+                    .tags
+                    .iter()
+                    .flatten()
+                    .filter(|t| *t != "<none>:<none>" && *t != reference)
+                    .map(String::as_str)
+                    .collect();
+                if !image.tags.iter().flatten().any(|tag| tag == reference) {
+                    return Err(CHANGED.into());
+                }
+                if others.is_empty() {
+                    return Err("This is the image's only tag. Delete the image instead.".into());
+                }
+                Ok(format!(
+                    "Remove the tag {reference}? The image stays as {}.",
+                    others.join(", ")
+                ))
+            }
+            ClearBuildCache {} => Ok("Clear the build cache? Images, containers and volumes stay. The next build takes longer.".into()),
             ConnectNetwork {
                 id,
                 name,
@@ -130,9 +152,7 @@ impl Inventory {
                     .filter(|t| *t != "<none>:<none>")
                     .collect();
                 if tags.len() > 1 {
-                    return Err(
-                        "This image has multiple tags. Remove extra tags with Docker first.".into(),
-                    );
+                    return Err("This image has more than one tag. Remove this tag instead.".into());
                 }
                 if tags.first().copied() != tag.as_ref() {
                     return Err(CHANGED.into());
@@ -246,13 +266,20 @@ impl Docker {
                     .map_or("untagged", String::as_str);
                 format!("Run {name} using {tag} ({id}) with the image's default command? Only run trusted images.")
             }
-            CreateNetwork { name } if before.networks.iter().any(|n| n.name == *name) => {
+            CreateNetwork { name, .. } if before.networks.iter().any(|n| n.name == *name) => {
                 return Err("Network name already exists.".into())
             }
             CreateVolume { name } if before.volumes.iter().any(|v| v.name == *name) => {
                 return Err("Volume name already exists.".into())
             }
-            CreateNetwork { name } => format!("Create bridge network {name}?"),
+            CreateNetwork { name, internal } => {
+                let note = if *internal {
+                    " Containers on it cannot reach the internet through this network."
+                } else {
+                    ""
+                };
+                format!("Create bridge network {name}?{note}")
+            }
             CreateVolume { name } => format!("Create local volume {name}?"),
             _ => before.preview(action)?,
         };
@@ -274,13 +301,27 @@ impl Docker {
     ) -> Result<()> {
         self.verify()?;
         let args: Vec<&str> = match action {
+            ClearBuildCache {} => {
+                let mut command = docker_cli(&self.socket);
+                command.args(["builder", "prune", "--all", "--force"]);
+                execute(command, false, Duration::from_secs(600))?;
+                return self.verify().map_err(|_| UNVERIFIED.into());
+            }
+            UntagImage { reference, .. } => vec!["image", "rm", "--no-prune", "--", reference],
             TagImage { id, reference } => vec!["image", "tag", "--", id, reference],
             ConnectNetwork { id, container, .. } => vec!["network", "connect", "--", id, container],
             DisconnectNetwork { id, container, .. } => {
                 vec!["network", "disconnect", "--", id, container]
             }
             PullImage { reference } => vec!["image", "pull", "--quiet", "--", reference],
-            CreateNetwork { name } => vec!["network", "create", "--driver", "bridge", "--", name],
+            CreateNetwork { name, internal } => {
+                let mut args = vec!["network", "create", "--driver", "bridge"];
+                if *internal {
+                    args.push("--internal");
+                }
+                args.extend(["--", name]);
+                args
+            }
             CreateVolume { name } => vec!["volume", "create", "--driver", "local", "--", name],
             RunImage { id, name } => {
                 // Use the immutable ID. Never resolve a mutable tag or implicitly pull.
@@ -316,6 +357,7 @@ impl Docker {
             ConnectNetwork { .. }
                 | DisconnectNetwork { .. }
                 | TagImage { .. }
+                | UntagImage { .. }
                 | DeleteImage { .. }
                 | DeleteNetwork { .. }
                 | DeleteVolume { .. }
@@ -369,17 +411,24 @@ impl Docker {
             } => after
                 .member(id, name, container)
                 .is_ok_and(|(_, attached)| attached == matches!(action, ConnectNetwork { .. })),
+            UntagImage { id, reference } => after
+                .images
+                .iter()
+                .any(|i| i.id == *id && !i.tags.iter().flatten().any(|tag| tag == reference)),
             DeleteImage { id, .. } => !after.images.iter().any(|i| i.id == *id),
             DeleteNetwork { id, .. } => !after.networks.iter().any(|n| n.id == *id),
             DeleteVolume { name, .. } => !after.volumes.iter().any(|v| v.name == *name),
-            CreateNetwork { name } => after.networks.iter().any(|n| n.name == *name),
+            CreateNetwork { name, internal } => after
+                .networks
+                .iter()
+                .any(|n| n.name == *name && n.internal == *internal),
             CreateVolume { name } => after.volumes.iter().any(|v| v.name == *name),
             PullImage { reference } => run(
                 &self.socket,
                 &["image", "inspect", "--format", "{{.Id}}", "--", reference],
             )
             .is_ok_and(|id| after.images.iter().any(|i| i.id == id)),
-            RunImage { .. } => unreachable!(),
+            RunImage { .. } | ClearBuildCache {} => unreachable!(),
         };
         if !verified {
             #[cfg(test)]
@@ -501,6 +550,14 @@ mod tests {
             .as_mut()
             .unwrap()
             .push("example:v2".into());
+        let untag = |reference: &str| UntagImage {
+            id: "sha256:aaa".into(),
+            reference: reference.into(),
+        };
+        let question = inventory.preview(&untag("example:v2")).unwrap();
+        assert!(question.contains("stays as example:v1"), "{question}");
+        assert!(inventory.preview(&untag("example:v3")).is_err());
+        assert!(sample().preview(&untag("example:v1")).is_err());
         assert!(inventory
             .deletion(&DeleteNetwork {
                 id: "bbb".into(),
@@ -541,7 +598,10 @@ mod tests {
         eprintln!("Temporary test name {name}");
         for create in [
             CreateVolume { name: name.clone() },
-            CreateNetwork { name: name.clone() },
+            CreateNetwork {
+                name: name.clone(),
+                internal: true,
+            },
         ] {
             docker.resource_action(&create, &accounts, |_| true)?;
             let snapshot = docker.inventory()?;
@@ -707,7 +767,10 @@ fn live_management() -> Result<()> {
         {
             return Err("Metrics did not follow restart.".into());
         }
-        perform(CreateNetwork { name: name.clone() })?;
+        perform(CreateNetwork {
+            name: name.clone(),
+            internal: false,
+        })?;
         network = docker
             .inventory()?
             .networks

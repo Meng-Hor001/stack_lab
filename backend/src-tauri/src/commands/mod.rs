@@ -2,6 +2,8 @@ mod error;
 pub mod projects;
 pub mod prompt;
 pub mod requests;
+pub mod restore;
+pub mod schedules;
 pub mod terminal;
 use crate::adapters::alerts::Quiet;
 use error::{Code, Failure, Reply};
@@ -60,6 +62,24 @@ pub async fn change_container(
         let _quiet = Quiet::new(&id);
         app.state::<Session>()
             .change(engine, &id, &name, action, |question| {
+                prompt::ask(&app, question)
+            })
+    })
+    .await
+}
+
+/// Changes several containers after one confirmation.
+#[tauri::command]
+pub async fn change_containers(
+    app: AppHandle,
+    engine: Engine,
+    items: Vec<(String, String)>,
+    action: Action,
+) -> Reply<Vec<Option<String>>> {
+    work(move || {
+        let _quiet: Vec<_> = items.iter().map(|(id, _)| Quiet::new(id)).collect();
+        app.state::<Session>()
+            .change_many(engine, &items, action, |question| {
                 prompt::ask(&app, question)
             })
     })
@@ -256,7 +276,7 @@ pub async fn install_runtime(app: AppHandle) -> Reply<()> {
         #[cfg(target_os = "macos")]
         let message = "Set up StackLab Engine? StackLab downloads Lima, Docker tools and Ubuntu Linux (about 1 GB) and creates a private virtual machine that starts when you choose. Containers can access folders in your home directory only when you mount them.";
         #[cfg(target_os = "linux")]
-        let message = "Install StackLab's missing runtime requirements and dependencies system-wide using pacman? This requires administrator authentication. StackLab will not change your Docker context.";
+        let message = "Install StackLab's missing runtime requirements and dependencies system-wide using pacman? This requires administrator authentication. If no other Docker is running, the docker command in your terminal will use StackLab Engine.";
         confirm(&app, "Install StackLab prerequisites", message)
     })).await
 }
@@ -648,33 +668,37 @@ pub async fn container_archive(
     engine: Engine,
     server: String,
     generation: String,
-    container: Option<String>,
+    container: String,
     name: String,
 ) -> Reply<String> {
-    work(move||{
-        if !crate::adapters::backup::valid_name(&name) ||
-            container.as_deref().is_some_and(|id| !valid_id(id)) {
+    work(move || {
+        if !crate::adapters::backup::valid_name(&name) || !valid_id(&container) {
             return Err("Invalid container name or ID.".into());
         }
-        let backup=container.is_some();
-        let picker=app.dialog().file().add_filter("StackLab backup",&["slbackup"]);
-        let file=if backup {
-            picker.set_file_name(format!("{name}.slbackup")).blocking_save_file()
-        }else{picker.blocking_pick_file()}.ok_or(CANCELLED)?.into_path().map_err(|_|"Choose a local file.")?;
-        let message=if let Some(id)=&container {
-            format!("Back up {name} ({}) from {} to {}? This unencrypted archive can contain secrets. Mounted data and host settings are excluded.",&id[..12],engine.label(),file.display())
-        }else{
-            format!("Load {} into {} and create {name} with networking disabled? Only restore trusted backups. Loading an image may affect local image tags. The container will stay stopped.",file.display(),engine.label())
-        };
-        if !confirm(&app,"Container backup and restore",message){return Err(CANCELLED.into());}
-        app.state::<Session>().access(engine,|docker|{
-            if docker.server!=server || docker.connection.generation!=generation{return Err(CONTAINER_GONE.into());}
-            if let Some(id)=container{
-                if !docker.inspect(&[&id])?.iter().any(|row|row.name==name){return Err(CONTAINER_GONE.into());}
-                docker.backup(&id,&file)
-            }else{docker.restore(&name,&file)}
+        let file = app
+            .dialog()
+            .file()
+            .add_filter("StackLab backup", &["slbackup"])
+            .set_file_name(format!("{name}.slbackup"))
+            .blocking_save_file()
+            .ok_or(CANCELLED)?
+            .into_path()
+            .map_err(|_| "Choose a local file.")?;
+        let message = format!("Back up {name} ({}) from {} to {}? This unencrypted archive can contain secrets. Mounted data and host settings are excluded.", &container[..12], engine.label(), file.display());
+        if !confirm(&app, "Back up container", message) {
+            return Err(CANCELLED.into());
+        }
+        app.state::<Session>().access(engine, |docker| {
+            if docker.server != server
+                || docker.connection.generation != generation
+                || !docker.inspect(&[&container])?.iter().any(|row| row.name == name)
+            {
+                return Err(CONTAINER_GONE.into());
+            }
+            docker.backup(&container, &file)
         })
-    }).await
+    })
+    .await
 }
 
 use crate::adapters::volume::Job;
@@ -742,64 +766,61 @@ pub async fn copy_container(
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn volume_archive(
     app: AppHandle,
     engine: Engine,
     server: String,
     generation: String,
     name: String,
-    created: Option<String>,
+    created: String,
+    password: Option<String>,
     job: String,
 ) -> Reply<String> {
     work(move || {
-        let task = begin_job(job)?;
-        let result = (|| {
-            let picker = app
+        let password = password.map(age::secrecy::SecretString::from);
+        transfer(job, |task| {
+            let path = app
                 .dialog()
                 .file()
-                .add_filter("StackLab volume", &["slvolume"]);
-            let path = if created.is_some() {
-                picker
-                    .set_file_name(format!(
-                        "{name}-{}.slvolume",
-                        std::time::SystemTime::now()
-                            .duration_since(std::time::UNIX_EPOCH)
-                            .unwrap_or_default()
-                            .as_secs()
-                    ))
-                    .blocking_save_file()
-            } else {
-                picker.blocking_pick_file()
-            }
-            .ok_or(CANCELLED)?
-            .into_path()
-            .map_err(|_| "Choose a local file.")?;
+                .add_filter("StackLab volume", &["slvolume"])
+                .set_file_name(format!(
+                    "{name}-{}.slvolume",
+                    std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .unwrap_or_default()
+                        .as_secs()
+                ))
+                .blocking_save_file()
+                .ok_or(CANCELLED)?
+                .into_path()
+                .map_err(|_| "Choose a local file.")?;
             app.state::<Session>().access(engine, |docker| {
                 if docker.server != server || docker.connection.generation != generation {
                     return Err(CONTAINER_GONE.into());
                 }
-                if let Some(stamp) = created {
-                    if !confirm(
-                        &app,
-                        "Back up volume",
-                        format!(
-                            "Save {name} from {} to {}? This unencrypted file may contain secrets.",
-                            crate::domain::engine::Identity::place(docker),
-                            path.display()
-                        ),
-                    ) {
-                        return Err(CANCELLED.into());
-                    }
-                    docker.save_volume(&name, &stamp, &path, &task)
-                } else {
-                    docker.load_volume(&name, &path, &task, |message| {
-                        confirm(&app, "Restore volume", message)
-                    })
+                if !confirm(
+                    &app,
+                    "Back up volume",
+                    format!(
+                        "Save {name} from {} to {}? {}",
+                        crate::domain::engine::Identity::place(docker),
+                        path.display(),
+                        if password.is_some() {
+                            "Nobody can open it without the password. A lost password cannot be recovered."
+                        } else {
+                            "This file has no password and may contain secrets."
+                        }
+                    ),
+                ) {
+                    return Err(CANCELLED.into());
                 }
+                let lock = password
+                    .map(crate::adapters::volume::Lock::new)
+                    .transpose()?;
+                docker.save_volume_locked(&name, &created, &path, task, lock.as_ref())
             })
-        })();
-        *VOLUME_JOB.lock().map_err(|_| BUSY)? = None;
-        result
+        })
     })
     .await
 }
@@ -978,6 +999,71 @@ pub async fn build_image(
                 },
                 |question| prompt::ask(&app, question),
             )
+        })
+    })
+    .await
+}
+
+/// Lists a folder of a volume, or reads a text file in it.
+#[tauri::command]
+pub async fn volume_files(
+    app: AppHandle,
+    engine: Engine,
+    server: String,
+    name: String,
+    operation: String,
+    path: String,
+) -> Reply<serde_json::Value> {
+    work(move || {
+        let docker = app.state::<Session>().reader(engine)?;
+        if docker.server != server {
+            return Err("Runtime changed. Refresh before continuing.".into());
+        }
+        docker.volume_files(&name, &operation, &path)
+    })
+    .await
+}
+
+/// Saves `image`, an ID and an optional tag, to a file. Loads a file when it is null.
+#[tauri::command]
+pub async fn image_file(
+    app: AppHandle,
+    engine: Engine,
+    server: String,
+    image: Option<(String, Option<String>)>,
+    job: String,
+) -> Reply<String> {
+    work(move || {
+        transfer(job, |task| {
+            let picker = app.dialog().file();
+            let picked = match &image {
+                Some((id, tag)) => {
+                    let name: String = tag
+                        .as_deref()
+                        .map_or(&id[..12], |tag| tag.rsplit('/').next().unwrap_or(tag))
+                        .replace(':', "-");
+                    picker
+                        .add_filter("Image file", &["tar"])
+                        .set_file_name(format!("{name}.tar"))
+                        .blocking_save_file()
+                }
+                None => picker
+                    .add_filter("Image file", &["tar", "gz", "tgz"])
+                    .blocking_pick_file(),
+            }
+            .ok_or(CANCELLED)?
+            .into_path()
+            .map_err(|_| "Choose a file on this computer.")?;
+            let docker = app.state::<Session>().reader(engine)?;
+            if docker.server != server {
+                return Err("Runtime changed. Refresh before continuing.".into());
+            }
+            match &image {
+                Some((id, tag)) => docker.save_image(id, tag.as_deref(), &picked, task),
+                None => docker.load_image(&picked, task, |message| {
+                    confirm(&app, "Load images", message)
+                }),
+            }
         })
     })
     .await

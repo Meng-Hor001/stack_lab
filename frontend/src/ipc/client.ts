@@ -11,6 +11,7 @@ import type { RemoteStatus, RemoteTarget } from "../domain/remote";
 import type { Action as WorkspaceAction, Snapshot as Workspaces } from "../domain/workspaces";
 import { commandError } from "./errors.ts";
 
+export type FolderView = { entries?: { name: string; kind: string }[]; text?: string; truncated?: boolean };
 export type UpdateOffer = {version:string;notes:string|null;installable:boolean};
 export type UpdateProgress = [received:number,total:number|null];
 export type SshIdentity = {id:string; name:string; user:string; key:string; fingerprint:string};
@@ -73,10 +74,17 @@ export function desktopClient(bridge: ReturnType<typeof desktopBridge>, engine: 
     remoteDocker: (action: {kind:"status"} | {kind:"disconnect"} | {kind:"connect"; target:RemoteTarget}) =>
       call<RemoteStatus | null>("remote_docker", { action }),
     hostMetrics: () => call<HostMetrics>("host_metrics"),
-    volumeArchive:(server:string,generation:string,name:string,created:string|null,job:string)=>
-      call<string>("volume_archive",{engine,server,generation,name,created,job}),
+    volumeArchive:(server:string,generation:string,name:string,created:string,password:string|null,job:string)=>
+      call<string>("volume_archive",{engine,server,generation,name,created,password,job}),
+    /** Opens the file picker, or takes the newest copy of a schedule. */
+    openBackup: (schedule: string | null) => call<import("../domain/restore").OpenedBackup>("open_backup", { schedule }),
+    /** Restores the file that was opened last. Read progress and cancel with `volumeControl`. */
+    restoreBackup: (server: string, generation: string, backup: string, name: string, password: string | null, job: string) =>
+      call<string>("restore_backup", { engine, server, generation, backup, name, password, job }),
+    volumeSchedule: (request: import("../domain/schedules").ScheduleRequest) =>
+      call<import("../domain/schedules").VolumeSchedule[]>("volume_schedule", { request }),
     volumeControl:(job:string,cancel:boolean)=>call<[number,number,number]>("volume_control",{job,cancel}),
-    archive:(server:string,generation:string,container:string|null,name:string)=>
+    archive:(server:string,generation:string,container:string,name:string)=>
       call<string>("container_archive",{engine,server,generation,container,name}),
     /** `engine` is the source. Read progress and cancel with `volumeControl`. */
     copyContainers:(items:[id:string,name:string][],server:string,generation:string,job:string)=>
@@ -115,6 +123,11 @@ export function desktopClient(bridge: ReturnType<typeof desktopBridge>, engine: 
     /** The desktop asks where the files are on this computer. */
     containerFiles: (server: string, id: string, action: import("../domain/imageTools").FileAction, job: string) =>
       call<string>("container_files", { engine, server, id, action, job }),
+    /** Saves an image to a file the user picks, or loads a file when `image` is null. Uses `volumeControl` too. */
+    imageFile: (server: string, image: { id: string; tag: string | null } | null, job: string) =>
+      call<string>("image_file", { engine, server, image: image && [image.id.replace(/^sha256:/, ""), image.tag], job }),
+    volumeFiles: (server: string, name: string, operation: "list" | "preview", path: string) =>
+      call<FolderView>("volume_files", { engine, server, name, operation, path }),
     mockServer: (action: import("../domain/mocks").MockAction) => call<import("../domain/mocks").MockStatus>("mock_server", { action }),
     pickFiles: () => call<{ id: string; name: string; size: number }[]>("pick_files"),
     /** Whether closing the window keeps StackLab in the system tray. Returns whether there is a tray. */
@@ -142,6 +155,9 @@ export function desktopClient(bridge: ReturnType<typeof desktopBridge>, engine: 
     create: (draft: Draft) => call<string>("create_container", { engine, draft }),
     change: ({ id, name }: Pick<Container, "id" | "name">, action: Action) =>
       call<string>("change_container", { engine, id, name, action }),
+    /** Asks once for all of them. Returns why each one failed, or null when it was changed. */
+    changeMany: (items: Pick<Container, "id" | "name">[], action: import("../domain/containers").BatchAction) =>
+      call<(string | null)[]>("change_containers", { engine, items: items.map(({ id, name }) => [id, name]), action }),
     sshImport: () => call<string>("ssh_import"),
     sshKeys: () => call<KeyInventory>("ssh_keys"),
     sshIdentities: (workspace:string,action:{kind:"list"}|{kind:"add";identity:SshIdentity}|{kind:"remove";id:string}) =>
@@ -157,7 +173,7 @@ export function desktopClient(bridge: ReturnType<typeof desktopBridge>, engine: 
     terminalControl: (session: string, action: TerminalControl) =>
       call<void>("terminal_control", {session,action}),
     containerTool: (id: string, server: string, operation: "terminal" | "list" | "preview", path = "/") =>
-      call<{ entries?: { name: string; kind: string }[]; text?: string; truncated?: boolean }>("container_tool", { engine, id, server, operation, path }),
+      call<FolderView>("container_tool", { engine, id, server, operation, path }),
     followLogs: (id:string,server:string,generation:string) => call<string>("follow_logs",{engine,id,server,generation}),
     readLogs: (token:string,close=false) => call<{lines:string[];dropped:number;ended:boolean}>("read_logs",{token,close}),
     recentLogs: (id: string) => call<string[]>("recent_logs", { engine, id }),
@@ -166,7 +182,7 @@ export function desktopClient(bridge: ReturnType<typeof desktopBridge>, engine: 
     containerStats: (id: string) => call<Sample>("container_stats", { engine, id }),
     workspace: (action: WorkspaceAction) => call<Workspaces>("workspace", { action }),
     async installRuntime() {
-      if (!bridge) throw Error("Runtime installation requires the desktop app.");
+      if (!bridge) throw Error("Engine installation requires the desktop app.");
       await call<void>("install_runtime");
     },
     async inspectEngine(target: Engine) {

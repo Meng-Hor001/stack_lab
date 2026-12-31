@@ -103,7 +103,7 @@ export function Dock(props: Omit<Props, "row"> & { row: Container | null; place?
     previousShell.current = props.shell;
   }, [props.shell]);
   const stopped = !!row && row.state !== "running";
-  const hint = !desktop ? "Terminal requires the desktop app" : !row ? "Opens a shell on this computer" : offline ? "Reconnect the runtime first" :
+  const hint = !desktop ? "Terminal requires the desktop app" : !row ? "Opens a shell on this computer" : offline ? "Reconnect the engine first" :
     stopped ? "Start the container to open a terminal" : !enabled ? "Refresh to verify the running container" : "Open container terminal";
   return <>
     {!current && !showLogs && !blocked && <TerminalBar hint={summary} title={hint} place={place}
@@ -279,7 +279,7 @@ function Logs({ row, visible, offline, open, close, terminal, metrics }: Props &
     {error && <div role="alert" className="banner banner-danger m-3">{error}</div>}
     <pre ref={output} tabIndex={0} aria-label="Container log lines" data-wrap={wrap} className="log-lines"
       onScroll={e => { const el = e.currentTarget; pin.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24; }}>
-      {!filtered.length && !error && (logs.length ? "No matching lines" : offline ? "Runtime unavailable" : loading ? "Loading logs…" : "No recent logs")}
+      {!filtered.length && !error && (logs.length ? "No matching lines" : offline ? "Engine unavailable" : loading ? "Loading logs…" : "No recent logs")}
       {filtered.map((line,i) => <LogLine key={i} line={line}/>)}
     </pre>
     <div className="dock-foot">

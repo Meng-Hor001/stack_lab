@@ -1,15 +1,10 @@
 import { useEffect, useState } from "react";
 import { demo, desktop, hostMetrics } from "../inventory";
-import { sample, sampleHistory } from "../demo/overview";
+import { sample } from "../demo/overview";
 import type { HostMetrics } from "../domain/overview";
-
-export type HostPoint = { time: number; rx: number; tx: number };
-export const hostSample = { metrics: sample, history: sampleHistory };
 
 export function useOverview() {
   const [metrics, setMetrics] = useState<HostMetrics | undefined>(demo ? sample : undefined);
-  const [history, record] = useState<HostPoint[]>(demo ? sampleHistory : []);
-  const [sampled, stamp] = useState("");
   useEffect(() => {
     if (!desktop) return;
     let active = true;
@@ -20,22 +15,18 @@ export function useOverview() {
           const data = await hostMetrics();
           if (!active) return;
           setMetrics(data);
-          const { rx, tx } = data, time = Date.now();
-          record(old => rx == null || tx == null ? [] : [...old.filter(p => time - p.time <= 40000), { time, rx, tx }]);
-          stamp(new Date().toLocaleTimeString());
         } catch {
-          if (active) { setMetrics(undefined); stamp(""); }
+          if (active) setMetrics(undefined);
         }
       } else if (active) {
         setMetrics(undefined);
-        stamp("");
       }
       if (active) timer = window.setTimeout(poll, 3000);
     }
     void poll();
     return () => { active = false; window.clearTimeout(timer); };
   }, []);
-  return { metrics, sampled, history };
+  return { metrics };
 }
 
 import { resourceInventory, runtimeClient } from "../inventory";
@@ -55,7 +46,7 @@ export function useResourceSummary(sources?: Runtime[]) {
     let active = true;
     void Promise.allSettled(sources.map(async source => {
       const data = await (demo ? resourceInventory() : runtimeClient(source.engine).resourceInventory());
-      if (data.server !== source.server) throw Error("Runtime changed");
+      if (data.server !== source.server) throw Error("Engine changed");
       return {runtime: source.label, data};
     })).then(results => {
       if (!active) return;
