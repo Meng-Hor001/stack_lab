@@ -32,6 +32,18 @@ export function engineSession(win: Window, ipc: boolean) {
   const demo = simulated || !ipc && new URLSearchParams(win.location?.search).get("demo") === "1";
   const engineLabel = demo ? "Local Docker" : engines[engine];
 
+  // StackLab Engine is separate from a Docker that is already there, and cannot use its
+  // networks, volumes or images. New things go to that Docker while it runs,
+  // unless the user picked StackLab Engine in Settings.
+  const pickedKey = key + ".picked";
+  const prefersDocker = (dockerDesktop || unified) && engine === "native" && win.localStorage?.getItem(pickedKey) !== "native";
+
+  /** The choice made in Settings, which also decides where new things go. */
+  function pickEngine(next: Engine) {
+    rememberEngine(next, true);
+    selectEngine(next);
+  }
+
   function selectEngine(next: Engine, setup = false) {
     if (setup && next === "native") win.sessionStorage?.setItem("stacklab.setup", "native");
     (win.localStorage ?? win.sessionStorage).setItem(key, next);
@@ -39,13 +51,20 @@ export function engineSession(win: Window, ipc: boolean) {
     win.location.reload();
   }
 
+  /** Saves the choice without reloading, so closing the window now does not repeat the setup. */
+  function rememberEngine(next: Engine, picked = false) {
+    (win.localStorage ?? win.sessionStorage).setItem(key, next);
+    if (picked) win.localStorage?.setItem(pickedKey, next);
+  }
+
   function disconnect() {
     win.localStorage?.removeItem(key);
+    win.localStorage?.removeItem(pickedKey);
     win.sessionStorage?.removeItem(key);
     win.location.reload();
   }
 
-  return { engine, firstLaunch, desktop, dockerDesktop, platform, profiles, demo, engineLabel, unified, selectEngine, disconnect };
+  return { engine, firstLaunch, desktop, dockerDesktop, platform, profiles, demo, engineLabel, unified, selectEngine, pickEngine, prefersDocker, rememberEngine, disconnect };
 }
 
 export function engineState(report: EngineReport) {

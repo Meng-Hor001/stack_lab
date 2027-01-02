@@ -1,5 +1,17 @@
 # StackLab changes
 
+## 0.3.1
+
+- When Docker is running, StackLab works in it directly. Your containers, images, volumes and networks are there, and new ones are made there too, so nothing has to be created twice. Without Docker, StackLab Engine is used. Change it in **Settings → Engine options → Main engine**.
+- On Windows and macOS, StackLab finds the Docker that the `docker` command uses, including Docker Desktop, and offers it at first launch.
+- **Edit** a container: change its image, name, ports, variables, volumes, startup command or limits. Its volumes and networks stay, and the old container comes back if the new one cannot start.
+- Compose projects may use `container_name` and ports that other computers can reach, like `8080:80`. StackLab shows which ports are open to your network.
+- When StackLab cannot use a Compose option, it names the service and the option.
+- StackLab warns when another folder already uses the same Compose project name, and does not change that project's containers.
+- A container that you stop is shown as **Stopped**, not as failed.
+- In TestLab, the environment menu is at the bottom, under your collections.
+- **Settings → General** no longer has the workspace and demo options. The demo is offered at first launch.
+
 ## 0.3.0
 
 - **Start**, **Stop** and **Restart** run at once, without a question. Only **Delete** asks first. The row shows what is happening.

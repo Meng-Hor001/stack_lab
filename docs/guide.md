@@ -52,7 +52,7 @@ Open **Settings → Disk cleanup** to delete images, stopped containers and volu
 
 Open **Containers** for the full list. Every container has its own row; choose **Compose** in the status menu to show only those.
 Press Ctrl+K to search containers, images, saved requests and settings, or to run a command. Use the refresh icon on the inventory page for a new snapshot.
-Open **Settings** to manage workspaces, appearance, engine resources, local HTTPS, credentials and request history. Choose a page in the menu on the left.
+Open **Settings** to manage appearance, engine resources, local HTTPS, credentials and request history. Choose a page in the menu on the left.
 Use the arrow on the sidebar's edge to collapse it to icons and to expand it again.
 StackLab remembers your choice on this device.
 On desktop, open **Settings → Engine Center** to troubleshoot a connection.
@@ -80,19 +80,27 @@ cannot verify the action and does not retry it on a different runtime.
 ## Containers
 
 - Choose **New** to create a container, paste a `docker run` command, open a Compose project or restore a backup.
+- A Compose project may use `container_name` and ports that other computers can reach, like `8600:8500`. StackLab shows which ports are open to your network. If it cannot use an option, it names the service and the option. Two projects in different folders need different names: add `name: my-project` as the first line of one file.
 - **Create container** supports up to 32 loopback TCP or UDP mappings, CPU
   limits in fractional cores, memory in MiB and a restart policy with optional
   retries for on-failure. Blank resource fields leave the engine defaults.
   Under **Startup command and working directory**, enter one argument per
   line. For example, put `sleep` and `300` on separate lines. If you set an
   entrypoint executable, enter only its arguments. Avoid secrets in arguments.
+- **Container details → … → Edit** changes the image, name, ports, variables,
+  volumes, startup command or limits of a container. StackLab makes a new
+  container with your changes and puts it in the place of the old one. The name,
+  volumes, networks and every other setting stay. A running container restarts.
+  If the new one cannot start, the old one comes back. When files were saved
+  inside the container but outside its volumes, StackLab keeps the old container,
+  stopped, under a name ending in `-old`. Containers from Compose follow their
+  Compose file again the next time you run it.
 - **Container details → … → Resource limits and restart** updates the selected
   container in place after confirmation. Blank CPU or memory fields keep the
   existing limits. The engine may reject updates because of platform, swap or
   workload constraints. Review the refreshed configuration after a failure
   because runtimes can apply changes partially. Compose can overwrite manual
-  changes. To remove a limit or change startup options and ports, create a
-  stopped duplicate and review its settings before starting it.
+  changes. To remove a limit or change startup options and ports, use **Edit**.
 
 - **Container details → … → Duplicate container** creates a stopped container
   from the original image ID on the same runtime. Review the suggested name.
@@ -128,7 +136,7 @@ cannot verify the action and does not retry it on a different runtime.
 
 Open **Engine Center** to select and verify a connection, then return to
 **Containers**. Confirm the engine and container name before changing state.
-Choose **Explore demo** at first launch or in **Settings** to
+Choose **Explore demo** at first launch to
 explore the app without Docker. Demo changes are held in memory. Choose
 **Disconnect** in **Settings** to leave the demo and reload the desktop app.
 Switching modes reloads the window and closes open terminals.
@@ -436,7 +444,7 @@ boundaries, test scope and remaining work.
 
 StackLab Engine, Local Docker, Rootless Docker, Rootless Podman and Private Docker are
 supported on Linux. On Linux, StackLab connects to StackLab Engine and also lists the
-containers of the other runtimes that are running. Runtimes that are not running are skipped. There is nothing to switch or filter. New containers, images, volumes and networks go to StackLab Engine, or to another running engine when it is stopped. **Engine Center** also says whether Docker was found and how to start it. Redirects into unsupported runtime sockets are rejected.
+containers of the other runtimes that are running. Runtimes that are not running are skipped. There is nothing to switch or filter. When Docker is running, StackLab works in it directly: your images, volumes and networks are there, and new things are made there too. Without Docker, new things go to StackLab Engine. To change that, open **Settings → Engine options → Main engine**. **Engine Center** also says whether Docker was found and how to start it. Redirects into unsupported runtime sockets are rejected.
 Removing a runtime profile from the app does not uninstall system services.
 
 ### Engine Center
@@ -464,11 +472,11 @@ Docker socket gives full control of that host. See
 
 ### Windows and macOS (experimental)
 
-Choose **Set up StackLab** on first launch to use the built-in StackLab Engine without Docker Desktop. See [what it installs](local-tools.md#stacklab-engine-on-windows-and-macos).
+If Docker is already running on this computer, StackLab finds it on first launch and uses it. Choose **Open my containers**. Its containers, images, volumes and networks are shown, and new ones are made there too. Without Docker, choose **Set up StackLab** to use the built-in StackLab Engine. See [what it installs](local-tools.md#stacklab-engine-on-windows-and-macos).
 
-Containers in Docker Desktop appear in the same list while it is running with Linux containers. To use only Docker Desktop, choose **Connect your engine → Local Docker**. StackLab does not install or start Docker Desktop, and actions affect your existing Docker containers.
+StackLab Engine is separate from Docker Desktop, so the two cannot share networks, volumes or images. With both running, both are listed and new things go to your Docker. To change that, open **Settings → Engine options → Main engine**. StackLab does not install or start Docker Desktop, and actions affect your existing Docker containers.
 
-Windows uses the local docker_engine named pipe. macOS uses ~/.docker/run/docker.sock or /var/run/docker.sock. Remote contexts are ignored. For development, install Node, pnpm, Rust and the native Tauri build prerequisites, then run `pnpm install` and `pnpm dev`.
+StackLab uses the Docker context that the `docker` command uses, when it is on this computer. Otherwise it looks for Docker Desktop, and on macOS also for OrbStack, Colima and Rancher Desktop. Remote contexts are ignored. For development, install Node, pnpm, Rust and the native Tauri build prerequisites, then run `pnpm install` and `pnpm dev`.
 
 ### Activate the Linux engine
 

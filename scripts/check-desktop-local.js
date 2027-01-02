@@ -126,19 +126,18 @@ window.addEventListener("load", async () => {
     await menu("Resource limits and restart");
     await wait("saved PID limit", () => dialog().querySelector('[name="pids"]').value==="48");
     await submit("Cancel");
-    const editor = (await menu("Edit and recreate")).querySelector(".sheet-body");
+    const editor = (await menu("Edit")).querySelector(".sheet-body");
     await wait("editor starts at top", () => editor.scrollHeight > editor.clientHeight && !editor.scrollTop);
     await click("dialog[open] button", "Check name and ports");
-    await find('dialog[open] [role="alert"]', "Port 18080 is already in use");
+    await find('dialog[open] [role="status"]', "Name and ports are free");
     editor.scrollTop = editor.scrollHeight;
     await wait("editor scroll", () => editor.scrollTop>0);
     await submit("Cancel");
-    await menu("Edit and recreate");
-    await fill("host", "");
-    await fill("target", "");
-    await submit("Create");
-    await find('[aria-label="Start dialog-check-copy"]');
+    await menu("Edit");
+    await fill("host", "18099");
+    await submit("Save changes");
     await find('[aria-label="Stop dialog-check"]');
+    await wait("edited port", () => document.querySelector('.inventory-row[data-selected=true]')?.textContent.includes("18099"));
     await report(true);
   } catch {
     await report(false);

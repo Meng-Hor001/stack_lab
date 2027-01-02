@@ -15,8 +15,8 @@ import { commandError } from "../ipc/errors";
 import { Monitor } from "../components/Monitor";
 import { batchTargets, engineBatches, plural, type BatchAction } from "../domain/containers";
 import { useState, useEffect, useRef, type FormEvent } from "react";
-import {
-  type Action, type Edit, type Settings, type HistoryEntry, readExtras, readLimits, readPorts, configure, advancedOptions, healthPort, type Container, desktop, runtimeClient, confirmed,
+import { homeRuntime,
+  type Action, type Edit, type Settings, type HistoryEntry, readEdit, readExtras, readLimits, readPorts, configure, edit, advancedOptions, healthPort, type Container, desktop, runtimeClient, confirmed,
   create,
   change,
   label,
@@ -245,10 +245,25 @@ export function Containers({ links,page, navigate, state, series, openPort }: Pr
   async function control(target:Container,operation:Edit["operation"],changes:Edit["changes"]={},new_name?:string){
     const source=target.runtime;
     if (desktop && !source?.connection?.generation) throw Error("Refresh the engine before editing.");
-    return (desktop ? runtimeClient(source!.engine).configure : configure)({
-      source:{id:target.id,server:source?.server??"",generation:source?.connection?.generation??""},
-      name:target.name,started:target.started??"",state:target.state,previous:target.limits??{},changes,operation,new_name,
-    });
+    return (desktop ? runtimeClient(source!.engine).configure : configure)({ ...identify(target),changes,operation,new_name });
+  }
+  /** What the engine compares, so an edit never lands on a container that changed meanwhile. */
+  function identify(target:Container):Edit{
+    const source=target.runtime;
+    return {source:{id:target.id,server:source?.server??"",generation:source?.connection?.generation??""},
+      name:target.name,started:target.started??"",state:target.state,previous:target.limits??{},changes:{}};
+  }
+  /** Saves the edit form. The new container takes the place of the old one. */
+  async function saveEdit(target:Container,before:Settings,fields:FormData,name:string){
+    const source=target.runtime;
+    progress("Saving…");
+    mark({ keys: [rowKey(target)], word: "Saving…" });
+    const { id: next, kept } = await (desktop ? runtimeClient(source!.engine).edit : edit)(identify(target),
+      { ...readEdit(fields,before),name,image:target.image,copy_from:identify(target).source,host:null,target:null });
+    close();
+    if (!await refresh(rowKey({ id: next, runtime: source }))) return;
+    tell("Changes saved. " + (kept ? name + " uses the new settings. The old container is kept as " + kept + ", because files were saved inside it"
+      : name + " uses the new settings"));
   }
   async function reviewContainer(target:Container,operation:"settings"|"events"){
     toggle(false);
@@ -427,14 +442,15 @@ export function Containers({ links,page, navigate, state, series, openPort }: Pr
       if (modal === "create") {
         if (copyFrom && desktop && (!source?.connection?.generation || source.server!==copyFrom.runtime?.server ||
             source.engine!==copyFrom.runtime?.engine || source.connection.generation!==copyFrom.runtime.connection?.generation))
-          throw Error("Engine changed. Reopen Duplicate from the original container.");
+          throw Error("Engine changed. Close this window and open it again from the container.");
+        if (settings && copyFrom) { await saveEdit(copyFrom,settings,fields,get("name")); return; }
         const image = copyFrom || !source ? get("image") : await obtain(get("image"), source);
         progress("Creating…");
         next = await (desktop ? client!.create : create)({
           name: get("name"),
           image,
-          copy_from:copyFrom && (desktop||settings) ? {id:copyFrom.id,server:source?.server??"",generation:source?.connection?.generation??""} : undefined,
-          ...readExtras(fields),recreate:!!settings,
+          copy_from:copyFrom && desktop ? {id:copyFrom.id,server:source?.server??"",generation:source?.connection?.generation??""} : undefined,
+          ...readExtras(fields),
           host:null, target:null, ports:readPorts(fields), limits:readLimits(fields),
           command:String(fields.get("command")||"").replace(/\r?\n+$/,"").split(/\r?\n/).filter((s,_i,a)=>s || a.length>1),
           entrypoint:get("entrypoint")||undefined,workdir:get("workdir")||undefined,
@@ -516,7 +532,7 @@ export function Containers({ links,page, navigate, state, series, openPort }: Pr
               navigate={navigate} working={working} error={error}/> :
               <div className="inventory-scroll">
               <ContainerTable changing={busy ? changing : undefined} checked={checked} check={actionable ? check : undefined}
-                visible={visible} row={row} busy={busy} select={select} engines={sources.length > 1} usage={series && (r => currentUsage(series, r, Date.now()))}
+                visible={visible} row={row} busy={busy} select={select} engines={sources.length > 1} main={homeRuntime(sources)?.engine} usage={series && (r => currentUsage(series, r, Date.now()))}
                 more={stale ? undefined : showMenu} menu={menu ? anchor?.key : undefined}
                 action={actionable ? (key, verb) => {
                   const item = rows.find(r => rowKey(r) === key);
@@ -563,9 +579,9 @@ export function Containers({ links,page, navigate, state, series, openPort }: Pr
             <button role="menuitem" onClick={()=>choose(r=>void reviewContainer(r,"events"))}>Event history</button>
           </div>
           <div role="group">
+            <button role="menuitem" onClick={()=>choose(r=>void reviewContainer(r,"settings"))}>Edit</button>
             <button role="menuitem" onClick={()=>choose(()=>show("rename"))}>Rename</button>
             <button role="menuitem" onClick={()=>choose(()=>show("configure"))}>Resource limits and restart</button>
-            <button role="menuitem" onClick={()=>choose(r=>void reviewContainer(r,"settings"))}>Edit and recreate</button>
             <button role="menuitem" onClick={()=>choose(r=>{duplicate(r);show("create");})}>Duplicate container</button>
           </div>
           {still && desktop && !isRemote(target.runtime) && <div role="group">

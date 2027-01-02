@@ -268,7 +268,7 @@ function Bench(props: Props) {
     setRequests(remaining);
     if (id === active) activate(remaining[Math.max(0, requests.findIndex(r => r.id === id) - 1)].id);
   }
-  /** Sits under the collections, or in the header while they are hidden. */
+  /** Sits at the bottom of the side panel, or in the header while they are hidden. */
   const environment = <div className="api-context">
     <div className="api-environment"><Icon name="variable" size={16}/><EnvironmentPicker store={store}/></div>
     <button className="icon-btn" aria-label="Request history" title="Request history" onClick={() => dialog.current?.showModal()}><Icon name="history" size={18}/></button>

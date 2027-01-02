@@ -558,6 +558,25 @@ pub async fn configure_container(
     .await
 }
 
+/// Gives a container new settings. Returns its new ID and the name of the old one if that was kept.
+#[tauri::command]
+pub async fn edit_container(
+    app: AppHandle,
+    engine: Engine,
+    edit: Edit,
+    draft: Draft,
+) -> Reply<serde_json::Value> {
+    work(move || {
+        let quiet = Default::default();
+        app.state::<Session>().access(engine, |client| {
+            client.edit(&edit, &draft, |question| {
+                allowed(&quiet, prompt::ask(&app, question))
+            })
+        })
+    })
+    .await
+}
+
 /// Containers that stop during work the user allowed raise no alert.
 fn allowed(quiet: &std::cell::RefCell<Option<Quiet>>, yes: bool) -> bool {
     if yes {

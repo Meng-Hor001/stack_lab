@@ -4,7 +4,7 @@ export type Service = {
   name:string; image:string; build?:string|null; profiles?:string[]|null; dependencies:string[]; ports:string[];
   networks:string[]; mounts:string[]; instances:Instance[];
 };
-export type Preview = { name:string; services:Service[]; blocked:string|null; conflict:string|null; volumeWarning?:string };
+export type Preview = { name:string; services:Service[]; blocked:string|null; conflict:string|null; notice?:string|null; volumeWarning?:string };
 export type Project = { token:string; file:string; available:string[]; selected:string[]; dotenv:boolean; preview?:Preview; message:string; error?:string };
 export type ComposeResponse = Project | {yaml:string} | {preview:Preview};
 

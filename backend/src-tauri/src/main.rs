@@ -152,6 +152,7 @@ fn main() {
             commands::image_review,
             commands::create_container,
             commands::configure_container,
+            commands::edit_container,
             commands::change_container,
             commands::change_containers,
             commands::recent_logs,

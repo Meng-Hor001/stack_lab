@@ -9,6 +9,7 @@ pub mod compose;
 mod controls;
 pub mod copy;
 mod create;
+mod edit;
 pub mod opened;
 pub mod uploads;
 // Linux uses only the limit types, because every platform has the same commands.
@@ -58,37 +59,11 @@ pub struct Docker {
     pub server: String,
     pub connection: crate::domain::engine::Connection,
 }
+#[cfg(any(test, not(target_os = "linux")))]
+#[cfg_attr(target_os = "linux", allow(dead_code))]
+mod existing;
 #[cfg(any(test, windows))]
 mod http;
-// Desktop launchers may not inherit the interactive shell's PATH.
-#[cfg(any(test, not(target_os = "linux")))]
-fn docker_program(
-    root: Option<std::ffi::OsString>,
-    candidates: &[&str],
-    fallback: &str,
-) -> std::path::PathBuf {
-    root.map(std::path::PathBuf::from)
-        .filter(|dir| dir.is_absolute())
-        .and_then(|dir| {
-            candidates
-                .iter()
-                .map(|file| dir.join(file))
-                .find(|p| p.is_file())
-        })
-        .unwrap_or_else(|| fallback.into())
-}
-
-#[test]
-fn desktop_cli_lookup() {
-    let exe = std::env::current_exe().unwrap();
-    let dir = exe.parent().unwrap().as_os_str().to_owned();
-    let file = exe.file_name().unwrap().to_str().unwrap();
-    assert_eq!(docker_program(Some(dir), &["missing", file], "docker"), exe);
-    assert_eq!(
-        docker_program(None, &[], "docker.exe"),
-        std::path::Path::new("docker.exe")
-    );
-}
 
 #[cfg(not(target_os = "linux"))]
 fn desktop_cli(socket: &str) -> Command {
@@ -98,22 +73,7 @@ fn desktop_cli(socket: &str) -> Command {
     }
     #[cfg(target_os = "macos")]
     let bundled = desktop::lima::docker(socket);
-    #[cfg(windows)]
-    let docker = docker_program(
-        std::env::var_os("ProgramFiles"),
-        &["Docker/Docker/resources/bin/docker.exe"],
-        "docker.exe",
-    );
-    #[cfg(not(windows))]
-    let docker = docker_program(
-        Some("/".into()),
-        &[
-            "Applications/Docker.app/Contents/Resources/bin/docker",
-            "usr/local/bin/docker",
-            "opt/homebrew/bin/docker",
-        ],
-        "docker",
-    );
+    let docker = existing::installed().unwrap_or_else(|| "docker".into());
     #[cfg(target_os = "macos")]
     let mut cmd = bundled.unwrap_or_else(|| Command::new(docker));
     #[cfg(not(target_os = "macos"))]
@@ -237,10 +197,27 @@ fn execute_input(
 }
 
 fn execute_bytes(
+    command: Command,
+    logs: bool,
+    timeout: Duration,
+    input: Option<String>,
+) -> Result<Vec<u8>> {
+    execute_piped(command, logs, timeout, input, false)
+}
+
+/// Sends one request and reads the answer. Docker cancels a request when its sender closes the
+/// connection first, so the input stays open until the command ends by itself.
+#[cfg(any(test, windows))]
+fn exchange(command: Command, timeout: Duration, request: String) -> Result<Vec<u8>> {
+    execute_piped(command, false, timeout, Some(request), true)
+}
+
+fn execute_piped(
     mut command: Command,
     logs: bool,
     timeout: Duration,
     input: Option<String>,
+    hold: bool,
 ) -> Result<Vec<u8>> {
     let mut child = quiet(&mut command)
         .stdin(if input.is_some() {
@@ -257,7 +234,11 @@ fn execute_bytes(
     let writer = input.map(|request| {
         use std::io::Write;
         let mut pipe = child.stdin.take().expect("piped stdin");
-        thread::spawn(move || pipe.write_all(request.as_bytes()))
+        thread::spawn(move || {
+            pipe.write_all(request.as_bytes())?;
+            // The thread's result keeps the pipe open until it is joined below.
+            Ok::<_, std::io::Error>(hold.then_some(pipe))
+        })
     });
     let mut pipe = child.stdout.take().unwrap().take(LIMIT + 1);
     let reader = thread::spawn(move || {
@@ -282,7 +263,7 @@ fn execute_bytes(
             }
         }
     };
-    if writer.is_some_and(|w| !matches!(w.join(), Ok(Ok(())))) {
+    if writer.is_some_and(|w| !matches!(w.join(), Ok(Ok(_)))) {
         return Err("Docker input was interrupted. Refresh before retrying.".into());
     }
     let mut buf = reader
@@ -341,6 +322,39 @@ fn execute_bytes(
     }
     Ok(buf)
 }
+#[cfg(unix)]
+#[test]
+fn a_request_stays_open_until_its_answer() {
+    let command = || {
+        let mut c = Command::new("/bin/sh");
+        c.args(["-c", "exec 3<&0; cat <&3 >/dev/null & p=$!; sleep 0.3; kill -0 $p 2>/dev/null && echo open || echo closed; kill $p 2>/dev/null; exit 0"]);
+        c
+    };
+    let limit = Duration::from_secs(5);
+    assert_eq!(exchange(command(), limit, "x".into()).unwrap(), b"open\n");
+    let closed = execute_bytes(command(), false, limit, Some("x".into()));
+    assert_eq!(closed.unwrap(), b"closed\n");
+}
+
+/// Reads the lists the way Windows does. Only reads.
+#[test]
+#[ignore = "requires a running Docker"]
+fn live_dial_stdio() -> Result<()> {
+    let socket = engine::Engine::Local.socket()?;
+    for path in [
+        "/info",
+        "/containers/json?all=1",
+        "/images/json",
+        "/networks",
+    ] {
+        let mut command = docker_cli(&socket);
+        command.args(["system", "dial-stdio"]);
+        let raw = exchange(command, Duration::from_secs(20), api::request(path))?;
+        http::body(path, &raw).map_err(|error| format!("{path}: {error}"))?;
+    }
+    Ok(())
+}
+
 impl Docker {
     pub fn create(&self, d: &Draft) -> Result<String> {
         self.check_affinity(&d.limits)?;
@@ -406,27 +420,7 @@ impl Docker {
             return Err("That name is already in use.".into());
         }
         for port in d.mappings()? {
-            let h = port.host;
-            if rows.iter().any(|r| {
-                if d.recreate
-                    && d.copy_from.as_ref().is_some_and(|src| src.id == r.id)
-                    && matches!(r.state.as_str(), "created" | "exited")
-                {
-                    return false;
-                }
-                r.ports.iter().any(|p| {
-                    p.host == h.to_string() && p.target.ends_with(&format!("/{}", port.protocol))
-                })
-            }) || if remote {
-                // The port opens on the remote host. Its engine reports conflicts.
-                false
-            } else if port.protocol == "udp" {
-                std::net::UdpSocket::bind(("127.0.0.1", h)).is_err()
-            } else {
-                std::net::TcpListener::bind(("127.0.0.1", h)).is_err()
-            } {
-                return Err(format!("Host port {h} is unavailable."));
-            }
+            self.port_free(port.host, &port.protocol, rows.iter())?;
         }
         self.verify()?;
         let id = create::run_create(&self.socket, &args, &d.environment)?;
@@ -441,32 +435,87 @@ impl Docker {
         }
         Ok(id)
     }
-    pub fn configure(
+    /// Whether a new container can open this port.
+    fn port_free<'a>(
         &self,
-        edit: &Edit,
-        confirm: impl FnOnce(String) -> bool,
-    ) -> Result<serde_json::Value> {
+        host: u16,
+        protocol: &str,
+        mut rows: impl Iterator<Item = &'a Container>,
+    ) -> Result<()> {
+        let taken = rows.any(|r| {
+            r.ports
+                .iter()
+                .any(|p| p.host == host.to_string() && p.target.ends_with(&format!("/{protocol}")))
+        }) || if self.engine == Engine::Remote {
+            // The port opens on the remote host. Its engine reports conflicts.
+            false
+        } else if protocol == "udp" {
+            std::net::UdpSocket::bind(("127.0.0.1", host)).is_err()
+        } else {
+            std::net::TcpListener::bind(("127.0.0.1", host)).is_err()
+        };
+        if taken {
+            return Err(format!("Host port {host} is unavailable."));
+        }
+        Ok(())
+    }
+    /// Checks added folders and writes them the way the engine sees them.
+    #[cfg_attr(target_os = "linux", allow(unused_variables))]
+    fn reach_folders(&self, body: &mut serde_json::Value, binds: &[Mount]) -> Result<()> {
+        if self.engine == Engine::Remote && !binds.is_empty() {
+            return Err(
+                "Host directories are unavailable on Remote Docker. Use a named volume.".into(),
+            );
+        }
+        #[cfg(target_os = "macos")]
+        if self.engine == Engine::Native {
+            desktop::lima::check_mounts(binds.iter().map(|bind| bind.name.as_str()))?;
+        }
+        #[cfg(windows)]
+        if self.engine == Engine::Native {
+            for mount in body["HostConfig"]["Mounts"]
+                .as_array_mut()
+                .into_iter()
+                .flatten()
+            {
+                if let Some(bind) = binds
+                    .iter()
+                    .find(|b| mount["Type"] == "bind" && mount["Target"] == *b.destination)
+                {
+                    mount["Source"] = desktop::wsl::guest_path(&bind.name)?.into();
+                }
+            }
+        }
+        Ok(())
+    }
+    /// Fails when the container is no longer the one the page showed.
+    fn unchanged(&self, edit: &Edit) -> Result<()> {
         let source = &edit.source;
-        let id = source.id.as_str();
-        if !valid_id(id)
+        if !valid_id(&source.id)
             || self.server != source.server
             || self.connection.generation != source.generation
         {
             return Err(CONTAINER_GONE.into());
         }
-        let check = || -> Result<()> {
-            self.verify()?;
-            let row = self.inspect(&[id])?.pop().ok_or(CONTAINER_GONE)?;
-            if row.id != id
-                || row.name != edit.name
-                || row.started != edit.started
-                || row.state != edit.state
-                || row.limits != edit.previous
-            {
-                return Err("Container changed. Refresh and reopen settings.".into());
-            }
-            Ok(())
-        };
+        self.verify()?;
+        let row = self.inspect(&[&source.id])?.pop().ok_or(CONTAINER_GONE)?;
+        if row.id != source.id
+            || row.name != edit.name
+            || row.started != edit.started
+            || row.state != edit.state
+            || row.limits != edit.previous
+        {
+            return Err("Container changed. Refresh and reopen settings.".into());
+        }
+        Ok(())
+    }
+    pub fn configure(
+        &self,
+        edit: &Edit,
+        confirm: impl FnOnce(String) -> bool,
+    ) -> Result<serde_json::Value> {
+        let id = edit.source.id.as_str();
+        let check = || self.unchanged(edit);
         check()?;
         if edit.operation != Operation::Update {
             return self.control(edit, confirm, check);
@@ -926,13 +975,23 @@ fn live_limits() -> Result<()> {
                 return Err("Unexpected CPU affinity".into());
             }
         }
-        let mut replacement = Draft {
-            name: format!("{name}-replacement"),
-            recreate: true,
-            copy_from: Some(edit.source),
-            image: draft.image.clone(),
-            labels: vec!["example.stage=edited".into()],
+        // Changing a port and a variable replaces the container under the same name.
+        edit.previous = docker.inspect(&[&id])?.pop().ok_or(CONTAINER_GONE)?.limits;
+        let shown = docker.inspection(&id)?;
+        let shown = edit::Shown::read(&shown).json(&shown);
+        let lines = |key: &str| -> Vec<String> {
+            serde_json::from_value(shown[key].clone()).unwrap_or_default()
+        };
+        let mut wanted = Draft {
+            name: edit.name.clone(),
             environment: vec!["SL_MODE=edited".into()],
+            labels: vec!["example.stage=edited".into()],
+            command: lines("command"),
+            entrypoint: shown["entrypoint"].as_str().map(String::from),
+            workdir: shown["workdir"].as_str().map(String::from),
+            probe: serde_json::from_value(shown["probe"].clone())
+                .map_err(|_| "Invalid health check.")?,
+            limits: edit.previous.clone(),
             ports: vec![Mapping {
                 host: port,
                 target: 9090,
@@ -940,47 +999,37 @@ fn live_limits() -> Result<()> {
             }],
             ..Default::default()
         };
-        let mut expect_conflict = |request: &Draft, expected: &str| -> Result<()> {
-            match docker.create(request) {
-                Err(message) if message == expected => Ok(()),
-                Err(message) => Err(format!("Expected {expected} but received {message}")),
-                Ok(unexpected_id) => {
-                    owned.push(unexpected_id);
-                    Err("Conflicting replacement was created.".into())
-                }
-            }
-        };
-        expect_conflict(&replacement, &format!("Host port {port} is unavailable."))?;
-        run(&docker.socket, &["stop", "-t", "1", "--", &id])?;
-        std::mem::swap(&mut replacement.name, &mut edit.name);
-        expect_conflict(&replacement, "That name is already in use.")?;
-        std::mem::swap(&mut replacement.name, &mut edit.name);
-        let new_id = docker.create(&replacement)?;
-        owned.push(new_id.clone());
-        let observed = run(
-            &docker.socket,
-            &["inspect", "--format", "{{json .Config}}", "--", &new_id],
-        )?;
-        let config: serde_json::Value =
-            serde_json::from_str(&observed).map_err(|_| "Invalid replacement configuration.")?;
-        let original = docker.inspect(&[&id])?.pop().ok_or(CONTAINER_GONE)?;
-        if id == new_id
-            || original.name != edit.name
-            || original.state != "exited"
-            || !original.ports.iter().any(|p| p.target == "8080/tcp")
+        wanted.environment.extend(
+            lines("environment")
+                .into_iter()
+                .filter(|e| !e.starts_with("SL_MODE=")),
+        );
+        if docker.edit(&edit, &wanted, |_| false) != Err(CANCELLED.into())
+            || docker.inspection(&id)?["State"]["Running"] != true
         {
-            return Err("Recreation changed the original container.".into());
+            return Err("Cancelling an edit changed the container.".into());
         }
-        if config["Labels"]["example.stage"] != "edited"
+        let answer = docker.edit(&edit, &wanted, |_| true)?;
+        let new_id = answer["id"].as_str().ok_or("Missing ID.")?.to_owned();
+        owned.push(new_id.clone());
+        if answer["kept"].is_null() {
+            owned.retain(|old| *old != id);
+        }
+        let now = docker.inspect(&[&new_id])?.pop().ok_or(CONTAINER_GONE)?;
+        let config = docker.inspection(&new_id)?["Config"].clone();
+        if new_id == id
+            || now.name != edit.name
+            || now.state != "running"
+            || now.limits != edit.previous
+            || !now.mounts.contains(&"bind".to_string())
+            || now.ports.len() != 1
+            || now.ports[0].target != "9090/tcp"
+            || config["Labels"]["example.stage"] != "edited"
             || !config["Env"]
                 .as_array()
                 .is_some_and(|vars| vars.iter().any(|v| v == "SL_MODE=edited"))
-            || !docker
-                .inspect(&[&new_id])?
-                .iter()
-                .any(|r| r.state == "created" && r.ports.iter().any(|p| p.target == "9090/tcp"))
         {
-            return Err("Recreation did not apply configuration and port changes.".into());
+            return Err(format!("Editing lost or ignored a setting: {now:?}"));
         }
         Ok(())
     })();

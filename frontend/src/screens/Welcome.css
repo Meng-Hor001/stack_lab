@@ -43,3 +43,7 @@
   .welcome-steps { border: 0; border-top: 1px solid var(--color-line); padding-inline: 48px; }
 }
 @media (prefers-reduced-motion: reduce) { .welcome-progress > div { transition: none; } }
+.welcome-intro > .welcome-status:has(svg) { display: flex; align-items: center; gap: 8px; margin-top: 36px; }
+.welcome-status svg { flex: none; animation: welcome-turn 1.2s linear infinite; }
+@keyframes welcome-turn { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .welcome-status svg { animation: none; } }

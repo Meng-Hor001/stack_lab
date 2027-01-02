@@ -60,8 +60,8 @@ Download the file for your system and `SHA256SUMS` from the [latest release](htt
 
 | System | Install | Remove |
 | --- | --- | --- |
-| Arch Linux | `sudo pacman -U ./stacklab-0.3.0-1-x86_64.pkg.tar.zst` | `sudo pacman -R stacklab` |
-| Ubuntu 22.04, Debian 12 or newer | `sudo apt install ./StackLab_0.3.0_amd64.deb` | `sudo apt remove stack-lab` |
+| Arch Linux | `sudo pacman -U ./stacklab-0.3.1-1-x86_64.pkg.tar.zst` | `sudo pacman -R stacklab` |
+| Ubuntu 22.04, Debian 12 or newer | `sudo apt install ./StackLab_0.3.1_amd64.deb` | `sudo apt remove stack-lab` |
 | Other Linux | Make the AppImage executable and open it | Delete the AppImage |
 | Windows x64 | Run the setup file | Settings → Apps → Installed apps |
 | macOS | Drag StackLab from the DMG to Applications | Move StackLab to Trash |

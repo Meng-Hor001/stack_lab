@@ -29,6 +29,7 @@ pub struct Port {
     pub ip: String,
 }
 #[derive(Serialize, Debug, PartialEq)]
+#[cfg_attr(test, derive(Default))]
 pub struct Container {
     pub id: String,
     pub name: String,
@@ -49,7 +50,7 @@ pub struct Container {
     pub limits: Limits,
     pub restarts: u64,
 }
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct Mount {
     pub name: String,
@@ -68,8 +69,6 @@ pub struct CopySource {
 #[serde(deny_unknown_fields)]
 pub struct Draft {
     pub copy_from: Option<CopySource>,
-    #[serde(default)]
-    pub recreate: bool,
     #[serde(default)]
     pub labels: Vec<String>,
     #[serde(default)]

@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { deletionBlock, type ResourcePage, type ResourceRow, type ResourceAction } from "../domain/resources";
-import { mainRuntime, type Runtime } from "../domain/runtimes";
+import type { Runtime } from "../domain/runtimes";
 import { Destination } from "./Destination";
-import { demo, desktop, engine, runtimeClient } from "../inventory";
+import { demo, desktop, homeRuntime, runtimeClient } from "../inventory";
 import { commandError } from "../ipc/errors";
 import { Icon } from "./Icon";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -159,7 +159,7 @@ export function useResourceActions(page: ResourcePage, sources: Runtime[], busy:
   const footer = (name: string, blocked: boolean) => <div className="sheet-actions">
     <button type="button" className="btn" onClick={() => open(undefined)}>Cancel</button>
     <button className="btn primary" disabled={disabled || blocked}>{name}</button></div>;
-  const target = mainRuntime(sources, engine);
+  const target = homeRuntime(sources);
   const pull = page === "Images" && panel?.type === "create";
   return {
     deleteSelected: (rows: ResourceRow[], clear: () => void) => guard(rows, () => void execute("Deleting selected " + page.toLowerCase(), async () => {

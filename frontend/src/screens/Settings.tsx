@@ -2,14 +2,13 @@ import { showWhatsNew } from "../components/WhatsNew";
 import { EngineResources, type EngineUse } from "../components/EngineResources";
 import { LocalHttps } from "../components/LocalHttps";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { unified, apiCredentials, demo, desktop, disconnect, dockerDesktop, engine, engines, installed, profiles, remote, selectEngine, startWithComputer, switchDemo, type Engine, keepInTray } from "../inventory";
+import { unified, apiCredentials, demo, desktop, disconnect, dockerDesktop, engine, engines, installed, profiles, remote, homeRuntime, pickEngine, startWithComputer, switchDemo, type Engine, keepInTray } from "../inventory";
 import { commandError } from "../ipc/errors";
 import { ThisComputer, version, visit } from "../components/About";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { Icon } from "../components/Icon";
 import { Select } from "../components/Select";
 import { Toast, type Notice } from "../components/Toast";
-import { WorkspacePicker } from "../components/WorkspacePicker";
 import { sessionOnly, setSessionOnly } from "../state/credentialMode";
 import { useRequestHistory } from "../state/useRequestHistory";
 import { useWorkspaces } from "../state/Workspaces";
@@ -33,7 +32,7 @@ const stores: Record<Store, [string, string]> = {
 export type SettingsPage = "general" | "center" | "engine" | "network" | "notifications" | "backups" | "cleanup" | "privacy" | "about";
 /** Each page with the settings that search can find on it. */
 export const settingsPages: [SettingsPage, string, Parameters<typeof Icon>[0]["name"], string[]][] = [
-  ["general", "General", "settings", ["Theme", "Row size", "Start with your computer", "Start StackLab Engine", "Keep running in the tray", "First page", "Active workspace"]],
+  ["general", "General", "settings", ["Theme", "Row size", "Start with your computer", "Start StackLab Engine", "Keep running in the tray", "First page"]],
   ["notifications", "Notifications", "bell", ["Container problems", "Desktop notifications", "CPU alert", "Memory alert", "Background checks"]],
   ["privacy", "Privacy and history", "lock", ["Credentials", "Diagnostics", "Keep request history", "Clear history"]],
   ["center", "Engine Center", "server", ["Start or stop the engine", "Setup checks", "Docker command", ...desktop ? ["Remote Docker"] : []]],
@@ -119,6 +118,7 @@ export function Settings({ section: page = "general", show: go = () => {}, child
     const last = points.at(-1);
     return { memory: sum.memory + (last?.memory ?? 0), cpu: sum.cpu + (last?.cpu ?? 0) / 100 };
   }, { memory: 0, cpu: 0 }) : undefined;
+  const home = homeRuntime(header.sources ?? [])?.engine ?? engine;
   const limited = demo || unified || dockerDesktop && engine === "native";
   async function unlock() {
     setSessionOnly(false);
@@ -173,10 +173,6 @@ export function Settings({ section: page = "general", show: go = () => {}, child
             <Row title="First page" hint="The page you see when StackLab opens."><Select aria-label="First page" value={first} onChange={e => setFirstPage(e.target.value as FirstPage)}>
               {firstPages.map(name => <option key={name}>{name}</option>)}</Select></Row>
           </Group>
-          <Group title="Workspace">
-            <Row title="Active workspace" hint="Collections, environments and history belong to it."><WorkspacePicker/></Row>
-            {installed && !demo && <Row title="Demo" hint="Try StackLab with sample containers."><button className="btn" onClick={() => switchDemo(true)}>Explore demo</button></Row>}
-          </Group>
         </>}
         {page === "engine" && <>
           {limited && <EngineResources changed={engineChanged} use={use}/>}
@@ -186,11 +182,11 @@ export function Settings({ section: page = "general", show: go = () => {}, child
                 {restChoices.map(minutes => <option key={minutes} value={String(minutes)}>{minutes ? "After " + minutes + " minutes" : "Never"}</option>)}</Select></Row>
           </Group>}
           <Group title="Connection">
-            <Row title={unified ? "Engine" : "Main engine"} hint={unified ? "Containers of Docker, Docker Desktop and Podman on this computer are shown too." : "StackLab tells you when this engine is unavailable. Containers of the other running engines are shown too."}>
-              {unified ? <span>{engines.native}</span> : <Select aria-label="Main engine" value={demo ? "local" : engine} disabled={!desktop}
-                onChange={e => { if (e.target.value !== engine) selectEngine(e.target.value as Engine); }}>
-                {profiles.filter(key => key !== "remote" || engine === key || remote.available()).map(key => <option key={key} value={key}>{engines[key]}</option>)}
-              </Select>}</Row>
+            <Row title="Main engine" hint="New containers, images, volumes, networks and Compose projects go here. Containers of the other running engines are shown too.">
+              <Select aria-label="Main engine" value={demo ? "local" : home} disabled={!desktop}
+                onChange={e => { if (e.target.value !== home) pickEngine(e.target.value as Engine); }}>
+                {(unified ? [...new Set<Engine>(["native", "local", home])] : profiles).filter(key => key !== "remote" || home === key || engine === key || remote.available()).map(key => <option key={key} value={key}>{engines[key]}</option>)}
+              </Select></Row>
             <Row title="Disconnect" hint="Containers keep running. You can connect again at any time.">
               {demo && !installed ? <a className="btn danger" href="?">Disconnect</a> :
                 <button className="btn danger" disabled={!installed} onClick={() => demo ? switchDemo(false) : disconnect()}>Disconnect</button>}</Row>

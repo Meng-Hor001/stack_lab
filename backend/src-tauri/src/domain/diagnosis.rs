@@ -23,7 +23,23 @@ pub enum Folder {
     Fine,
 }
 
+/// How a container came to its end.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum End {
+    /// Somebody stopped it, in StackLab, Docker or a terminal.
+    Asked,
+    ByItself,
+    /// The engine no longer remembers.
+    Unknown,
+}
+
+/// A normal stop is not a failure: 0, Ctrl+C (130) and SIGTERM (143).
+pub fn normal(exit_code: i64) -> bool {
+    matches!(exit_code, 0 | 130 | 143)
+}
+
 pub struct Facts<'a> {
+    pub end: End,
     pub state: &'a str,
     pub exit_code: i64,
     pub oom_killed: bool,
@@ -46,8 +62,9 @@ fn found(short: &str, title: &str, detail: String) -> Option<Diagnosis> {
 }
 
 pub fn diagnose(f: &Facts) -> Option<Diagnosis> {
-    // A normal stop is not a failure: 0, Ctrl+C (130) and SIGTERM (143).
-    if f.state != "exited" || (matches!(f.exit_code, 0 | 130 | 143) && !f.oom_killed) {
+    // Many programs answer a stop request with an error code, such as 1.
+    let fine = normal(f.exit_code) || f.end == End::Asked;
+    if f.state != "exited" || (fine && !f.oom_killed) {
         return None;
     }
     if f.oom_killed {
@@ -99,6 +116,10 @@ pub fn diagnose(f: &Facts) -> Option<Diagnosis> {
         return found("Needs root", "It needs a rootful engine",
             "It asks for full system access (privileged), but this engine runs without root, so it stopped right away. Run it on Local Docker instead.".into());
     }
+    // It worked for a while and nobody knows how it ended, so do not call it a failure.
+    if f.end == End::Unknown && !f.quick && !matches!(f.exit_code, 126 | 127 | 139) {
+        return None;
+    }
     let (short, title, detail) = match f.exit_code {
         126 => ("Cannot run", "The start command cannot run", "The command exists in the image but is not executable. Check the command and the file permissions in the image."),
         127 => ("Not found", "The start command was not found", "The image has no such command. Check the command or entrypoint spelling, or whether the image includes the program."),
@@ -134,6 +155,7 @@ mod tests {
 
     fn facts(exit_code: i64) -> Facts<'static> {
         Facts {
+            end: End::ByItself,
             state: "exited",
             exit_code,
             oom_killed: false,
@@ -157,6 +179,31 @@ mod tests {
             }),
             None
         );
+    }
+
+    #[test]
+    fn a_requested_stop_is_not_a_failure() {
+        let after = |end, exit_code| Facts {
+            end,
+            ..facts(exit_code)
+        };
+        // Consul and the Stripe command line end with 1 after a normal stop.
+        for code in [1, 2, 137] {
+            assert_eq!(diagnose(&after(End::Asked, code)), None);
+            assert_eq!(diagnose(&after(End::Unknown, code)), None);
+            assert!(diagnose(&after(End::ByItself, code)).is_some());
+        }
+        assert!(diagnose(&after(End::Unknown, 127)).is_some());
+        let quick = Facts {
+            quick: true,
+            ..after(End::Unknown, 1)
+        };
+        assert_eq!(diagnose(&quick).unwrap().short, "Failed");
+        let memory = Facts {
+            oom_killed: true,
+            ..after(End::Asked, 137)
+        };
+        assert_eq!(diagnose(&memory).unwrap().short, "Out of memory");
     }
 
     #[test]

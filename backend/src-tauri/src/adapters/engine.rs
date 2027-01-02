@@ -27,20 +27,7 @@ impl Engine {
                 #[cfg(not(any(windows, target_os = "macos")))]
                 Err("This engine requires Linux.".into())
             } else if self == Self::Local {
-                #[cfg(windows)]
-                {
-                    Ok("npipe:////./pipe/docker_engine".into())
-                }
-                #[cfg(not(windows))]
-                {
-                    let home = std::env::var("HOME").map_err(|_| "Home directory unavailable.")?;
-                    let path = format!("{home}/.docker/run/docker.sock");
-                    if Path::new(&path).exists() {
-                        Ok(format!("unix://{path}"))
-                    } else {
-                        Ok("unix:///var/run/docker.sock".into())
-                    }
-                }
+                super::existing::local()
             } else {
                 Err("This engine requires Linux.".into())
             };

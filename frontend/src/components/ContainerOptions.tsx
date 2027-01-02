@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import type { Container, Limits, Settings } from "../domain/containers";
+import type { Container, Limits, Mapping, Settings } from "../domain/containers";
 import { Icon } from "./Icon";
 import { Select } from "./Select";
 
@@ -47,9 +47,9 @@ export function LimitFields({limits, editing=false, affinityUnavailable=false}: 
   </fieldset>;
 }
 
-export function PortFields({source,rows,recreate}:{recreate?:boolean;source?:Container;rows:Container[]}) {
+export function PortFields({source,rows,editing}:{editing?:Mapping[];source?:Container;rows:Container[]}) {
   const next=useRef(100);
-  const [items,setItems]=useState(recreate && source?.ports.length ? source.ports.map((p,key)=>({key,host:p.host,target:p.target.split("/")[0],protocol:p.target.split("/")[1]})) : [{key:0,host:"",target:"",protocol:"tcp"}]);
+  const [items,setItems]=useState(editing?.length ? editing.map((p,key)=>({key,host:String(p.host),target:String(p.target),protocol:p.protocol})) : [{key:0,host:"",target:"",protocol:"tcp"}]);
   return <>
     <small className="port-hint">Fill in both ports to open the app from your computer. Leave them empty if you don't need to.</small>
     {items.map(({key,host,target,protocol},i)=><div key={key} className="port-fields">
@@ -62,7 +62,7 @@ export function PortFields({source,rows,recreate}:{recreate?:boolean;source?:Con
     <div className="flex flex-wrap gap-4">
       <button type="button" className="link" disabled={items.length>=32}
         onClick={()=>setItems([...items,{key:next.current++,host:"",target:"",protocol:"tcp"}])}>Add port</button>
-      {source?.ports.map((p,i)=>{
+      {!editing && source?.ports.map((p,i)=>{
         const [target,protocol]=p.target.split("/");
         if(!["tcp","udp"].includes(protocol)) return null;
         return <button key={i} type="button" className="link" disabled={items.length>=32} onClick={e=>{
@@ -78,9 +78,9 @@ export function PortFields({source,rows,recreate}:{recreate?:boolean;source?:Con
 
 export function ExtraFields({settings,remote=false}:{settings?:Settings;remote?:boolean}){
   const h=settings?.probe;
-  return <details className="fold" open={!!settings}><summary>{remote ? "Health check and labels" : "Health check, labels and host directories"}<Icon name="chevron" size={14}/></summary>
+  return <details className="fold"><summary>{remote ? "Health check and labels" : "Health check, labels and host directories"}<Icon name="chevron" size={14}/></summary>
     <label className="field">Health command inside container
-      <input name="probe" defaultValue={h?.command} placeholder="Leave blank for image default"/>
+      <input name="probe" defaultValue={h?.command} placeholder={settings?.kept?.probe ? "Kept as it is" : "Leave blank for image default"}/>
     </label>
     <div className="grid grid-cols-2 gap-3">
       {(["interval","timeout","retries","grace"] as const).map((key,i)=><label key={key} className="field">

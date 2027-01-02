@@ -1,7 +1,7 @@
 import { commandError } from "../ipc/errors";
 import { useEffect, useState } from "react";
 import {
-  demo, desktop, dockerDesktop, platform, engine, engines, engineState, profiles, inspectEngine, installRuntime, manageStacklab,
+  demo, desktop, dockerDesktop, platform, engine, engines, engineState, profiles, inspectEngine, installRuntime, manageStacklab, prefersDocker,
   type Engine, type EngineReport,
 } from "../inventory";
 import type { Page } from "../domain/resources";
@@ -106,7 +106,8 @@ function OtherDocker({ iteration }: { iteration: number }) {
   if (reachable === undefined) return null;
   return reachable ? <div className="engine-section">
     <h3>Containers from {name}</h3>
-    <p>StackLab found {name} on this computer. Its containers are in Containers with the ones of StackLab Engine, labeled {engines.local}, and you manage them the same way.</p>
+    <p>{prefersDocker ? <>StackLab works directly with {name}. It uses the containers, images, volumes and networks you already have, and makes new ones there.</> :
+      <>StackLab found {name} on this computer. Its containers are in Containers with the ones of StackLab Engine, labeled {engines.local}, and you manage them the same way.</>}</p>
   </div> : <div className="engine-section">
     <h3>Add your {name} containers</h3>
     <p>{name} is not running or not installed. {dockerDesktop ? "Open it and wait until it is running" : "Start it"}, then choose Check again. Its containers join the list by themselves.</p>

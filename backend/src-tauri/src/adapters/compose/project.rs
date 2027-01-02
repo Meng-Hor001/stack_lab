@@ -232,6 +232,8 @@ impl Archive {
             let svc = m["services"][key].as_object_mut().ok_or(BAD)?;
             svc.remove("build");
             svc.remove("profiles");
+            // The original container may still use its name.
+            svc.remove("container_name");
             svc.insert("image".into(), json!(self.images[i]));
         }
         validate(&m)?;
@@ -298,12 +300,13 @@ mod tests {
         let mut archive = Archive {
             dir: tempfile::tempdir().unwrap(),
             images: vec![format!("sha256:{}", "a".repeat(64))],
-            model: json!({"name":"demo","networks":{"app":{"name":"shared","external":true}},"volumes":{"data":{"name":"shared","external":true}},"services":{"db":{"profiles":["dev"],"build":{"context":"."},"volumes":[{"type":"volume","source":"data","target":"/data"}]}}}),
+            model: json!({"name":"demo","networks":{"app":{"name":"shared","external":true}},"volumes":{"data":{"name":"shared","external":true}},"services":{"db":{"container_name":"db","profiles":["dev"],"build":{"context":"."},"volumes":[{"type":"volume","source":"data","target":"/data"}]}}}),
         };
         let m = archive.recovered("copy").unwrap();
         assert_eq!(m["volumes"]["data"]["name"], "copy_data");
         assert_eq!(m["networks"]["app"]["name"], "copy_app");
         assert!(m["services"]["db"].get("build").is_none());
+        assert!(m["services"]["db"].get("container_name").is_none());
         archive.model["services"]["db"]["volumes"][0] =
             json!({"type":"bind","source":"/","target":"/host"});
         assert!(validate(&archive.model).is_err());

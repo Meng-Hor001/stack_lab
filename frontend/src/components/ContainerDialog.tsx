@@ -5,10 +5,10 @@ import { Facts } from "./ConfirmDialog";
 import { Icon } from "./Icon";
 import { Select } from "./Select";
 import { nameFor } from "../domain/dockerRun";
-import { isRemote, mainRuntime, type Runtime } from "../domain/runtimes";
+import { isRemote, type Runtime } from "../domain/runtimes";
 import { Destination } from "./Destination";
 import { useState, type FormEvent, type RefObject } from "react";
-import { demo, desktop, engine, readPorts, duplicateName, engineLabel, checkConflicts, label, type Container, type Action } from "../inventory";
+import { demo, desktop, homeRuntime, readPorts, duplicateName, engineLabel, checkConflicts, label, type Container, type Action } from "../inventory";
 
 type Props = {
   settings?:Settings; events?:HistoryEntry[];
@@ -46,7 +46,8 @@ const progress: Record<string,string> = { stop:"Stopping…", start:"Starting…
 
 function CreateFields({ rows, target,copyFrom,namedVolumes,settings }: { settings?:Settings; namedVolumes?:string[]; copyFrom?: Container; rows: Container[]; target: Runtime }) {
   const [volumes,editVolumes]=useState("");
-  const [name,rename]=useState(copyFrom ? duplicateName(copyFrom.name,rows) : "");
+  const [name,rename]=useState(settings ? copyFrom!.name : copyFrom ? duplicateName(copyFrom.name,rows) : "");
+  const kept=settings?.kept;
   // Follows the image until the user types a name.
   const [named,own]=useState(!!copyFrom);
   const [typing,type]=useState(!copyFrom && !target.images.length);
@@ -70,10 +71,10 @@ function CreateFields({ rows, target,copyFrom,namedVolumes,settings }: { setting
         <input className="mono" aria-invalid={!!check.name} value={name} onChange={e=>{ rename(e.target.value); own(!!e.target.value); }} required name="name" pattern="[A-Za-z0-9][A-Za-z0-9_.\-]{1,127}" placeholder="Filled in from the image" />
         {check.name && <small className="invalid" role="alert">{check.name}</small>}
       </label>
-      <PortFields source={copyFrom} rows={rows} recreate={!!settings}/>
+      <PortFields source={copyFrom} rows={rows} editing={settings && (settings.ports ?? [])}/>
       {check.port && <small className="invalid" role="alert">{check.port}</small>}
       <div className="create-check">
-        <span>{check.clear ? <b role="status">Name and ports are free</b> : isRemote(target) ? "Binds to 127.0.0.1 on the remote host" : "Only this computer can open it"}</span>
+        <span>{check.clear ? <b role="status">Name and ports are free</b> : settings ? isRemote(target) ? "New ports bind to 127.0.0.1 on the remote host" : "New ports open on this computer only" : isRemote(target) ? "Binds to 127.0.0.1 on the remote host" : "Only this computer can open it"}</span>
         <button type="button" className="link" onClick={e => {
           const form = e.currentTarget.form!;
           if (!form.reportValidity()) return;
@@ -82,38 +83,44 @@ function CreateFields({ rows, target,copyFrom,namedVolumes,settings }: { setting
             const ports=readPorts(values);
             const name = String(values.get("name"));
             const destination = desktop ? target : undefined;
-            const taken = checkConflicts(rows, name, "", destination) && "The name is already in use on " + target.label;
+            const taken = checkConflicts(rows, name, "", destination, "tcp", settings ? copyFrom : undefined) && "The name is already in use on " + target.label;
             const port = ports.map(p => checkConflicts(rows, "", String(p.host), destination,
               p.protocol, settings ? copyFrom : undefined)).find(Boolean)?.replace(/\.$/, "");
             setCheck({ name: taken || undefined, port, clear: !taken && !port });
           } catch(error) {setCheck({ port: (error as Error).message })}
         }}>Check name and ports</button>
       </div>
-      <details open={!!settings} className="fold"><summary>Environment variables and named volumes<Icon name="chevron" size={14}/></summary>
+      {kept && !!(kept.mounts.length || kept.networks.length || kept.hidden.length) && <section className="edit-kept" aria-label="Stays the same">
+        <h2>Stays the same</h2>
+        <Facts items={([["Volumes and folders", kept.mounts], ["Networks", kept.networks], ["Long values", kept.hidden]] as [string, string[]][])
+          .filter(([, list]) => list.length).map(([label, list]) => [label, list.map(line => <span key={line} className="block">{line}</span>)])}/>
+      </section>}
+      <details open={!!settings} className="fold"><summary>{settings ? "Environment variables and more volumes" : "Environment variables and named volumes"}<Icon name="chevron" size={14}/></summary>
         <label className="field">Environment variables
           <textarea rows={3} name="environment" defaultValue={settings?.environment?.join("\n")} autoComplete="off" spellCheck={false} placeholder="APP_MODE=production" />
         </label>
         <p>One NAME=value per line. Values are visible in container configuration. Avoid secrets.</p>
-        <label className="field">Named volumes
+        <label className="field">{settings ? "Add or swap a named volume" : "Named volumes"}
           <textarea value={volumes} onChange={e=>editVolumes(e.target.value)} rows={3} name="volumes" spellCheck={false} placeholder={"app-data:/data\napp-config:/config:ro"} />
         </label>
-        {copyFrom && !!namedVolumes?.length && <>
+        {copyFrom && !settings && !!namedVolumes?.length && <>
           <p>Share an existing volume read-only. The copy will see its data.</p>
           {namedVolumes.map(v=><button className="plain text-mint" type="button" key={v}
             disabled={volumes.split("\n").includes(v)} onClick={()=>editVolumes([volumes.trim(),v].filter(Boolean).join("\n"))}>+ {v}</button>)}
         </>}
-        <p>One name:/path per line. Missing volumes are created. Append :ro for read-only access.</p>
+        <p>One name:/path per line. Missing volumes are created. Append :ro for read-only access.{settings && " Use the path of a volume above to put another one in its place."}</p>
       </details>
-      <details className="fold" open={!!copyFrom}><summary>Resource limits and restart<Icon name="chevron" size={14}/></summary>
+      <details className="fold" open={!!copyFrom && !settings}><summary>Resource limits and restart<Icon name="chevron" size={14}/></summary>
         <LimitFields limits={copyFrom?.limits} affinityUnavailable={target.connection?.affinity_unavailable}/>
       </details>
       <ExtraFields settings={settings} remote={isRemote(target)}/>
-      <details open={!!settings} className="fold"><summary>Startup command and working directory<Icon name="chevron" size={14}/></summary>
+      <details className="fold"><summary>Startup command and working directory<Icon name="chevron" size={14}/></summary>
+        {kept?.command ? <p>The startup command has several lines, so it cannot be changed here. It stays as it is.</p> : <>
         <label className="field">Entrypoint executable<input name="entrypoint" defaultValue={settings?.entrypoint??""} placeholder="/bin/sh"/></label>
         <label className="field">Command and arguments
           <textarea name="command" defaultValue={settings?.command?.join("\n")} rows={3} spellCheck={false} placeholder={"sleep\n300"}/>
         </label>
-        <p>One argument per line. No shell expansion. Overrides are visible in process listings, so avoid secrets.</p>
+        <p>One argument per line. No shell expansion. Overrides are visible in process listings, so avoid secrets.</p></>}
         <label className="field">Working directory<input name="workdir" defaultValue={settings?.workdir??""} pattern="/.*" placeholder="/app"/></label>
       </details>
     </fieldset>
@@ -123,14 +130,14 @@ function CreateFields({ rows, target,copyFrom,namedVolumes,settings }: { setting
 export function ContainerDialog({ settings,events,namedVolumes,copyFrom,dialog, modal, step, busy, close, submit, sources, rows, row, server, error }: Props) {
   const [start, startNow] = useState(true);
   const verb = verbs[modal ?? ""] ?? label(modal ?? "");
-  const target = copyFrom ? copyFrom.runtime ?? sources[0] : mainRuntime(sources, engine);
+  const target = copyFrom ? copyFrom.runtime ?? sources[0] : homeRuntime(sources);
   return (
     <dialog ref={dialog} aria-labelledby="action-title" className="sheet" data-wide={modal === "create" || modal === "configure"}
       onCancel={e => { e.preventDefault(); if (!busy) close(); }}>
       {modal && <form key={modal} onSubmit={submit}>
         <div className="sheet-body">
-          <h1 id="action-title">{settings ? "Edit and recreate "+copyFrom?.name : copyFrom ? "Duplicate "+copyFrom.name : modal==="events" ? "Event history" : verb + " container"}</h1>
-          <p>{settings ? "Review sensitive values before creating a stopped replacement under a new name. The original stays intact. Ports use loopback. Re-add mounts manually. Custom networks, privileges, writable data and non-shell probes are excluded." : copyFrom ? "Creates a stopped copy with the original image and suggested limits. Startup, environment, data, networks and ports are excluded unless configured below." : descriptions[modal]}</p>
+          <h1 id="action-title">{settings ? "Edit "+copyFrom?.name : copyFrom ? "Duplicate "+copyFrom.name : modal==="events" ? "Event history" : verb + " container"}</h1>
+          <p>{settings ? (["running","restarting"].includes(copyFrom?.state ?? "") ? "Change what you need. The container restarts with the new settings and keeps its volumes, networks and everything else. If it cannot start, the old settings come back." : "Change what you need. The container keeps its volumes, networks and everything else, and stays stopped.") : copyFrom ? "Creates a stopped copy with the original image and suggested limits. Startup, environment, data, networks and ports are excluded unless configured below." : descriptions[modal]}</p>
           {modal === "create" ? <div className="create-form">
             <input type="hidden" name="runtime" value={target?.engine ?? ""}/>
             {!copyFrom && <Destination target={target}/>}
@@ -154,7 +161,7 @@ export function ContainerDialog({ settings,events,namedVolumes,copyFrom,dialog, 
           <button type="button" className="btn" disabled={busy} onClick={close}>{modal==="events"?"Close":"Cancel"}</button>
           <button hidden={modal==="events"} disabled={busy || (modal === "create" && (!target || (!copyFrom && !!target.images_unavailable)))}
             className={"btn " + (modal === "remove" || modal === "stop" ? "danger" : "primary")}>
-            {busy ? step || (progress[modal] ?? "Working…") : modal==="configure" ? "Apply" : modal==="create" && !copyFrom && start ? "Create and start" : verb}
+            {busy ? step || (progress[modal] ?? "Working…") : settings ? "Save changes" : modal==="configure" ? "Apply" : modal==="create" && !copyFrom && start ? "Create and start" : verb}
           </button>
         </div>
       </form>}

@@ -65,13 +65,9 @@ impl Docker {
         }
         check()?;
         if e.operation == Operation::Settings {
-            let raw = api::get(&self.socket, &format!("/containers/{id}/json"))?;
-            let v: Value = serde_json::from_str(&raw).map_err(|_| "Invalid inspection.")?;
-            if v["Id"] != id {
-                return Err(CONTAINER_GONE.into());
-            }
+            let data = self.inspection(id)?;
             self.verify()?;
-            return settings(&v["Config"]);
+            return Ok(super::edit::Shown::read(&data).json(&data));
         }
         run(&self.socket, &args)?;
         self.verify()?;
@@ -122,43 +118,6 @@ fn history(raw: &str, id: &str) -> Vec<Value> {
         .take(100)
         .collect()
 }
-fn settings(c: &Value) -> Result<Value> {
-    let labels = c["Labels"]
-        .as_object()
-        .into_iter()
-        .flatten()
-        .filter(|(k, _)| !k.starts_with("com.docker.") && !k.starts_with("io.podman."))
-        .filter_map(|(k, v)| Some(format!("{k}={}", v.as_str()?)))
-        .collect::<Vec<_>>();
-    let entry = c["Entrypoint"].as_array().cloned().unwrap_or_default();
-    let command = entry
-        .iter()
-        .skip(1)
-        .chain(c["Cmd"].as_array().into_iter().flatten())
-        .collect::<Vec<_>>();
-    let h = &c["Healthcheck"];
-    let seconds = |key: &str, default: u64| {
-        h[key]
-            .as_u64()
-            .filter(|n| *n > 0)
-            .map_or(default, |n| n.div_ceil(1000000000))
-    };
-    let probe=(h["Test"][0]=="CMD-SHELL").then(||json!({"command":h["Test"][1],"interval":seconds("Interval",30),"timeout":seconds("Timeout",30),"grace":seconds("StartPeriod",0),"retries":h["Retries"].as_u64().filter(|n|*n>0).unwrap_or(3)}));
-    let result = json!({"labels":labels,"environment":c["Env"],"entrypoint":entry.first(),"command":command,"workdir":c["WorkingDir"],"probe":probe});
-    if result.to_string().len() > 24576
-        || ["environment", "command", "labels"].iter().any(|k| {
-            result[k]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .any(|s| s.as_str().is_none_or(|s| s.chars().any(char::is_control)))
-        })
-    {
-        return Err("Configuration is too large or contains multiline values. Use Duplicate for manual configuration.".into());
-    }
-    Ok(result)
-}
-
 fn missing_cpuset(controllers: &str) -> bool {
     !controllers.split_whitespace().any(|name| name == "cpuset")
 }
@@ -211,15 +170,4 @@ fn events_exclude_other_containers_and_command_arguments() {
             json!({"action":"rename","time":3})
         ]
     );
-}
-
-#[test]
-fn recreation_omits_reserved_labels_and_rejects_multiline_values() {
-    let mut c = json!({"Labels":{"com.docker.compose.project":"test","stage":"qa"},"Entrypoint":["/bin/sh","-c"],"Cmd":["echo hello"],"Env":["MODE=test"],"Healthcheck":{"Test":["CMD-SHELL","true"],"Interval":1000000000}});
-    let result = settings(&c).unwrap();
-    assert_eq!(result["labels"], json!(["stage=qa"]));
-    assert_eq!(result["command"], json!(["-c", "echo hello"]));
-    assert_eq!(result["probe"]["interval"], 1);
-    c["Env"] = json!(["MODE=test\nOTHER=bad"]);
-    assert!(settings(&c).is_err());
 }

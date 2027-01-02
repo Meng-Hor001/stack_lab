@@ -81,7 +81,7 @@ test("the app shell, dialogs and details render", async t => {
   assert.match(archive,/Its volumes, mounted folders/);
   const {NextSteps}=await vite.ssrLoadModule("/src/components/RestoreBackup.tsx");
   const steps=props=>renderToStaticMarkup(h(NextSteps,{kind:"volume",name:"orders-restored",original:"orders",...props}));
-  assert.match(steps({user:{container:"db",path:"/var/lib/data"}}),/menu of db.*orders-restored:\/var\/lib\/data.*Stop db/s);
+  assert.match(steps({user:{container:"db",path:"/var/lib/data"}}),/menu of db.*orders-restored:\/var\/lib\/data.*Save changes/s);
   assert.match(steps({}),/No container uses it yet.*orders-restored:\/data/s);
   assert.match(steps({name:"orders"}),/same name as before/);
   assert.match(steps({kind:"container"}),/It is stopped/);
@@ -159,10 +159,10 @@ test("the app shell, dialogs and details render", async t => {
     assert.match(renderCompose(""),/disabled=""/);
   }
   const preview=renderToStaticMarkup(h(ServicePreview,{disabled:false,logs:()=>{},preview:{
-    name:"shop",conflict:"Port 8080 is busy",services:[{name:"api",image:"orders:1",ports:["127.0.0.1:8080 → 80/tcp"],
+    name:"shop",conflict:"Port 8080 is busy",notice:"Port 8600 can be opened from other computers",services:[{name:"api",image:"orders:1",ports:["127.0.0.1:8080 → 80/tcp"],
       mounts:["orders_data [restored] → /srv (rw)"],dependencies:["db"],networks:["backend"],
       instances:[{id:"id",name:"shop-api-1",state:"running"}]}]}}));
-  for(const text of ["Port 8080 is busy","orders:1","Depends on","db","backend","orders_data [restored]","shop-api-1","Logs"])
+  for(const text of ["Port 8080 is busy","Port 8600 can be opened","orders:1","Depends on","db","backend","orders_data [restored]","shop-api-1","Logs"])
     assert.ok(preview.includes(text),text);
   const { ContainerTable } = await vite.ssrLoadModule("/src/components/ContainerTable.tsx");
   const flat = renderToStaticMarkup(h(ContainerTable, {
@@ -197,13 +197,16 @@ test("the app shell, dialogs and details render", async t => {
   const recreate = renderToStaticMarkup(h(ContainerDialog,{
     modal:"create",rows,sources:[{engine:"local",label:"Docker"}],
     copyFrom:{...rows[0],limits:{restart:"on-failure:7"}},
-    settings:{probe:{command:"true",retries:2},environment:["MODE=test"]},
+    settings:{probe:{command:"true",retries:2},environment:["MODE=test"],ports:[{host:18080,target:8000,protocol:"tcp"}],
+      kept:{mounts:["shop-data → /data"],networks:["shop"],hidden:[],command:true,probe:false}},
   }));
   assert.match(recreate,/name="retries"[^>]*value="7"/);
   assert.match(recreate,/name="healthRetries"[^>]*value="2"/);
   assert.match(recreate,/name="host"[^>]*value="18080"/);
   assert.match(recreate,/MODE=test/);
-  assert.match(recreate,/stacklab-qa-api-copy/);
+  assert.match(recreate,/value="stacklab-qa-api"/);
+  assert.match(recreate,/Edit stacklab-qa-api.*Stays the same.*shop-data → \/data.*several lines.*Save changes/s);
+  assert.doesNotMatch(recreate,/name="entrypoint"/);
   const native={engine:"native",label:"StackLab Engine",connection:{affinity_unavailable:true}};
   const pinned={...rows[0],runtime:native,limits:{cpu:500,affinity:"2-3"}};
   const dialogFor = modal => renderToStaticMarkup(h(ContainerDialog,{
@@ -269,6 +272,14 @@ test("the app shell, dialogs and details render", async t => {
   assert.match(installing, /aria-valuenow="50".*Installing required components.*Done.*In progress.*Waiting/s);
   assert.doesNotMatch(installing, /Explore demo/);
   assert.match(renderToStaticMarkup(h(WelcomePage,{reached:["check","start"]})), /Done.*Skipped.*In progress/s);
+  const found=docker=>renderToStaticMarkup(h(WelcomePage,{docker}));
+  assert.match(found({ready:true}), /Docker found.*Open my containers.*Set up StackLab Engine.*Your Docker stays as it is/s);
+  assert.match(found({ready:false,reason:"Docker is not running."}), /You already have Docker.*Docker is not running.*Set up StackLab/s);
+  const first=props=>renderToStaticMarkup(h(WelcomePage,{reached:["check","start"],...props}));
+  assert.match(first({first:{}}),/StackLab is ready.*Start my first container.*Skip.*Run your first container.*Your choice/s);
+  assert.match(first({first:{busy:"Downloading a small website…"}}),/role="status".*Downloading a small website.*In progress/s);
+  assert.match(first({first:{},error:"No internet"}),/did not start.*No internet.*Try again.*Skip/s);
+  assert.match(first({first:{made:{name:"my-website",port:8081}}}),/is running.*my-website.*Open the website.*Go to StackLab.*localhost:8081/s);
   assert.match(renderToStaticMarkup(h(WelcomePage,{error:"Password rejected"})), /Setup did not finish.*Password rejected.*Set up StackLab/s);
   assert.doesNotMatch(app, /Preview only/);
 

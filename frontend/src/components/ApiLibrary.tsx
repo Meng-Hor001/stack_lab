@@ -18,7 +18,7 @@ import type { ApiStore, LibraryAction } from "../state/useApiLibrary";
 
 type Service = ReturnType<typeof publishedServices>[number];
 type Props = {
-  /** The active environment and the history, shown under the collections. */
+  /** The active environment and the history, at the bottom of the panel. */
   environment?:ReactNode;
   services?:Service[]; found?:Map<string,number|null>; explore?:(service:Service)=>void; rows:Container[]; store:ApiStore; open:(request?:Saved)=>void; selected?:string; methods:Map<string,Template["method"]>;
   added?:string};
@@ -227,7 +227,6 @@ export function ApiLibrary({rows,store,open,selected,methods,added,services=[],f
       {!roots.length && <button className="link library-create" disabled={!ready} onClick={() => edit({kind:"collection"})}><Icon name="plus" size={14}/>Create collection</button>}
       {roots.length > 0 && !roots.some(Boolean) && <small className="library-none">No matches</small>}
     </div>
-    {environment}
     {services.length > 0 && <><div className="library-heading"><h2>Found in containers</h2></div>
       <div className="library-found">{services.map(service => {
         const routes = found?.get(service.key);
@@ -235,6 +234,7 @@ export function ApiLibrary({rows,store,open,selected,methods,added,services=[],f
         return <div key={service.key}><Icon name="cube" size={16}/><span><b title={service.name}>{service.name}</b><small>{note}</small></span>
           <button className="icon-btn" aria-label={"Add requests from " + service.name} title={routes === null ? "New request to this container" : "Look for API routes"} disabled={!ready} onClick={() => explore?.(service)}><Icon name="plus" size={16}/></button></div>;
       })}</div></>}
+    {environment}
   </aside>;
 }
 

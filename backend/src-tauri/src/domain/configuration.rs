@@ -341,7 +341,7 @@ pub enum Operation {
     Settings,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Probe {
     pub command: String,

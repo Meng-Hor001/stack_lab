@@ -34,6 +34,41 @@ test("new resources go to StackLab Engine, or to the first running engine when i
   assert.equal(mainRuntime([],"native"), undefined);
 });
 
+test("new things go to the Docker that is already there", async () => {
+  const open = async (agent, saved) => {
+    const store = new Map(Object.entries(saved));
+    globalThis.window = { location:{search:"",reload(){}}, navigator:{userAgent:agent}, __TAURI__:{core:{}},
+      localStorage:{getItem:k=>store.get(k)??null, setItem:(k,v)=>store.set(k,v), removeItem:k=>store.delete(k)} };
+    return { api: await import("../src/inventory.ts?home=" + Math.random()), store };
+  };
+  const native = {engine:"native"}, local = {engine:"local"};
+  for (const agent of ["Windows NT","Macintosh","Linux"]) {
+    const { api, store } = await open(agent, {"stacklab.engine":"native"});
+    assert.equal(api.homeRuntime([native,local]), local);
+    assert.equal(api.homeRuntime([native]), native);
+    // A choice in Settings wins, and Disconnect forgets it.
+    api.pickEngine("native");
+    const picked = await open(agent, Object.fromEntries(store));
+    assert.equal(picked.api.homeRuntime([native,local]), native);
+    picked.api.disconnect();
+    assert.equal(picked.store.size, 0);
+  }
+  // Docker Desktop on Linux has its own socket. Podman is not a Docker.
+  const { api } = await open("Linux", {"stacklab.engine":"native"});
+  const desktop = {engine:"desktop"};
+  assert.equal(api.homeRuntime([native,desktop]), desktop);
+  assert.equal(api.homeRuntime([native,{engine:"podman"}]), native);
+});
+
+test("an engine nobody chose keeps its reason instead of disappearing", async () => {
+  const fleet = await collect(["native","local"], engines, ["local"], async engine => {
+    if (engine === "local") throw Error("Docker is not running.");
+    return snapshot("/run/native");
+  });
+  assert.deepEqual(fleet.failures, []);
+  assert.deepEqual(fleet.hidden, [{engine:"local", reason:"Docker is not running."}]);
+});
+
 test("same ID on two runtimes routes commands to the owning profile with an unmodified ID", async () => {
   const calls = [];
   globalThis.window = { location:{search:""}, navigator:{userAgent:"Linux"}, localStorage:{getItem:k=>k==="stacklab.multiRuntime"?"enabled":null}, __TAURI__:{core:{

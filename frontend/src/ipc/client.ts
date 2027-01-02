@@ -152,6 +152,9 @@ export function desktopClient(bridge: ReturnType<typeof desktopBridge>, engine: 
     resourceAction: (server: string, action: ResourceAction) =>
       call<void>("resource_action", { engine, server, action }),
     configure: (edit: import("../domain/containers").Edit) => call<import("../domain/containers").Settings | import("../domain/containers").HistoryEntry[] | null>("configure_container", { engine, edit }),
+    /** Changes a container that exists. Returns its new ID, and the name of the old one if it was kept. */
+    edit: (edit: import("../domain/containers").Edit, draft: Draft) =>
+      call<{ id: string; kept: string | null }>("edit_container", { engine, edit, draft }),
     create: (draft: Draft) => call<string>("create_container", { engine, draft }),
     change: ({ id, name }: Pick<Container, "id" | "name">, action: Action) =>
       call<string>("change_container", { engine, id, name, action }),

@@ -26,6 +26,10 @@ use std::os::unix::fs::FileTypeExt;
 pub(super) fn get(socket: &str, path: &str) -> Result<String> {
     get_within(socket, path, 5)
 }
+#[cfg(any(test, windows))]
+pub(super) fn request(path: &str) -> String {
+    format!("GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+}
 #[cfg(windows)]
 pub(super) fn get_within(socket: &str, path: &str, seconds: u32) -> Result<String> {
     use super::desktop::wsl;
@@ -34,8 +38,11 @@ pub(super) fn get_within(socket: &str, path: &str, seconds: u32) -> Result<Strin
     }
     let mut cmd = super::desktop_cli(socket);
     cmd.args(["system", "dial-stdio"]);
-    let request = format!("GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
-    let raw=super::execute_bytes(cmd,false,Duration::from_secs(u64::from(seconds)+3),Some(request)).map_err(|_|"Cannot connect to Docker Desktop. Start Docker Desktop and check that its Docker CLI is installed.")?;
+    let limit = Duration::from_secs(u64::from(seconds) + 3);
+    let raw = super::exchange(cmd, limit, request(path)).map_err(|_| {
+        super::existing::problem(socket)
+            .unwrap_or("Docker did not answer. Restart Docker Desktop, then refresh.")
+    })?;
     super::http::body(path, &raw)
 }
 #[cfg(unix)]
@@ -70,6 +77,70 @@ fn read(mut command: Command, file: &str, path: &str, seconds: u32) -> Result<St
     let response = execute(command, false, Duration::from_secs(u64::from(seconds) + 1))
         .map_err(|_| format!("GET {path} failed on {file} before a complete response arrived. Check the engine in Engine Center."))?;
     api_response(path, &response)
+}
+
+/// Sends JSON. The body goes through a pipe, because it can hold passwords.
+pub(super) fn post(socket: &str, path: &str, body: &Value) -> Result<String> {
+    const SECONDS: u64 = 30;
+    let body = body.to_string();
+    #[cfg(windows)]
+    let (mut command, file) = {
+        use super::desktop::wsl;
+        if socket != wsl::SOCKET {
+            let mut cmd = super::desktop_cli(socket);
+            cmd.args(["system", "dial-stdio"]);
+            let request = format!("POST {path} HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+            let raw = super::exchange(cmd, Duration::from_secs(SECONDS), request)?;
+            return super::http::body(path, &raw);
+        }
+        (wsl::curl(), wsl::ENDPOINT)
+    };
+    #[cfg(unix)]
+    let (mut command, file) = {
+        let mut command = Command::new("/usr/bin/curl");
+        command.env_clear();
+        let file = socket.strip_prefix("unix://");
+        (command, file.ok_or("Local socket required.")?)
+    };
+    command.args([
+        "-q",
+        "--silent",
+        "--write-out",
+        "%{http_code}",
+        "--globoff",
+        "--proto",
+        "=http",
+        "--noproxy",
+        "*",
+        "--unix-socket",
+        file,
+        "--max-time",
+        &SECONDS.to_string(),
+        "--header",
+        "Content-Type: application/json",
+        "--header",
+        "Expect:",
+        "--data-binary",
+        "@-",
+        &format!("http://localhost{path}"),
+    ]);
+    let timeout = Duration::from_secs(SECONDS + 1);
+    let raw = super::execute_input(command, false, timeout, Some(body))
+        .map_err(|_| crate::domain::UNCERTAIN)?;
+    let end = raw
+        .len()
+        .checked_sub(3)
+        .ok_or("Incomplete engine response.")?;
+    let (answer, status) = raw
+        .split_at_checked(end)
+        .ok_or("Incomplete engine response.")?;
+    if matches!(status, "200" | "201" | "204") {
+        return Ok(answer.trim().to_owned());
+    }
+    #[cfg(test)]
+    eprintln!("POST {path}: {raw}");
+    Err(super::port_conflict(answer)
+        .unwrap_or_else(|| format!("The engine did not accept these settings (HTTP {status}).")))
 }
 
 fn api_response(path: &str, raw: &str) -> Result<String> {
@@ -255,6 +326,8 @@ fn tags(raw: &str) -> Result<Vec<String>> {
 pub(super) struct Context<'a> {
     pub rootless: bool,
     pub folder: &'a dyn Fn(&str) -> crate::domain::diagnosis::Folder,
+    /// How the container with this ID ended at this time.
+    pub end: &'a dyn Fn(&str, &str) -> crate::domain::diagnosis::End,
 }
 
 /// A mounted host folder as seen on this computer. Unreadable folders count as fine.
@@ -287,6 +360,7 @@ fn inspect_row(id: &str, raw: &str) -> Result<Container> {
         &Context {
             rootless: false,
             folder: &|_| crate::domain::diagnosis::Folder::Fine,
+            end: &|_, _| crate::domain::diagnosis::End::ByItself,
         },
     )
 }
@@ -350,7 +424,18 @@ fn inspect_with(id: &str, raw: &str, context: &Context) -> Result<Container> {
     };
     let diagnosis = (state == "exited")
         .then(|| {
-            use crate::domain::diagnosis::{diagnose, seconds_between, Facts};
+            use crate::domain::diagnosis::{diagnose, normal, seconds_between, End, Facts};
+            let exit_code = v["State"]["ExitCode"].as_i64().unwrap_or_default();
+            let error = v["State"]["Error"].as_str().unwrap_or_default();
+            let policy = v["HostConfig"]["RestartPolicy"]["Name"].as_str();
+            // Docker starts these again after a crash, so one that rests was stopped by somebody.
+            let end = if normal(exit_code)
+                || error.is_empty() && matches!(policy, Some("always" | "unless-stopped"))
+            {
+                End::Asked
+            } else {
+                (context.end)(id, &text("/State/FinishedAt"))
+            };
             let binds = v["Mounts"]
                 .as_array()
                 .into_iter()
@@ -360,10 +445,11 @@ fn inspect_with(id: &str, raw: &str, context: &Context) -> Result<Container> {
                 .map(|(host, target)| (host, target, (context.folder)(host)))
                 .collect();
             diagnose(&Facts {
+                end,
                 state: &state,
-                exit_code: v["State"]["ExitCode"].as_i64().unwrap_or_default(),
+                exit_code,
                 oom_killed: v["State"]["OOMKilled"] == true,
-                error: v["State"]["Error"].as_str().unwrap_or_default(),
+                error,
                 privileged: v["HostConfig"]["Privileged"] == true,
                 rootless: context.rootless,
                 quick: seconds_between(&text("/State/StartedAt"), &text("/State/FinishedAt"))
@@ -436,6 +522,12 @@ impl Docker {
     #[cfg(unix)]
     pub fn connect(engine: Engine) -> Result<Self> {
         let socket = engine.socket()?;
+        #[cfg(target_os = "macos")]
+        if engine == Engine::Local {
+            if let Some(problem) = super::existing::problem(&socket) {
+                return Err(problem.into());
+            }
+        }
         let file = Path::new(socket.trim_start_matches("unix://"));
         let resolved = file.canonicalize().map_err(|err| match err.kind() {
             ErrorKind::NotFound if matches!(engine, Engine::Local | Engine::Desktop) => format!(
@@ -526,6 +618,7 @@ impl Docker {
                         } else {
                             &local_folder
                         },
+                        end: &|id, finished| super::alerts::end(&self.socket, id, finished),
                     },
                 )
             })
@@ -535,7 +628,21 @@ impl Docker {
     pub fn list(&self) -> Result<Vec<Container>> {
         read_inventory(|| {
             let all = ids(&get(&self.socket, "/containers/json?all=1")?)?;
-            self.inspect(&all.iter().map(String::as_str).collect::<Vec<_>>())
+            // Each read starts a program, which is slow on Windows.
+            let mut rows = Vec::with_capacity(all.len());
+            for group in all.chunks(8) {
+                let found: Vec<_> = std::thread::scope(|scope| {
+                    let reads: Vec<_> = group
+                        .iter()
+                        .map(|id| scope.spawn(move || self.inspect(&[id.as_str()])))
+                        .collect();
+                    reads.into_iter().map(|read| read.join()).collect()
+                });
+                for row in found {
+                    rows.extend(row.map_err(|_| "Reading a container failed.")??);
+                }
+            }
+            Ok(rows)
         })
     }
 

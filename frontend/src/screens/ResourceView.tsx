@@ -10,8 +10,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { ResourceSnapshot } from "../state/useOverview";
 import { useResourceActions } from "../components/ResourceActions";
 import { Icon } from "../components/Icon";
-import { demo, desktop, engine, label } from "../inventory";
-import { mainRuntime } from "../domain/runtimes";
+import { demo, desktop, homeRuntime, label } from "../inventory";
 import { deletionBlock, volumeBackupBlock, compareResources, matchesResource, resourceRows, type Page, type ResourcePage,
   type ResourceRow, type ResourceSort } from "../domain/resources";
 import type { Session } from "../state/session";
@@ -109,7 +108,7 @@ function Browser({ initialKey,page, inventory, header, inspectContainer }: Props
     {actions.dialog}
     {desktop && image && <><Registries sources={header.sources ?? []} open={tool === "registries"} close={() => show(undefined)}/>
       <BuildImage sources={header.sources ?? []} open={tool === "build"} close={() => show(undefined)} built={header.onRefresh}/>
-      <ImageFile source={mainRuntime(header.sources ?? [], engine)} open={tool === "load"} close={() => show(undefined)} loaded={header.onRefresh}/></>}
+      <ImageFile source={homeRuntime(header.sources ?? [])} open={tool === "load"} close={() => show(undefined)} loaded={header.onRefresh}/></>}
     <div className="resource-split" data-detail={!bare && !!active}>
       <section className="res-inventory" data-compact={compact} aria-label={page + " inventory"}>
         <div className="page-head">

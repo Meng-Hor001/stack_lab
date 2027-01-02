@@ -176,44 +176,59 @@ test("isolated edits respect existing memory and swap limits",async()=>{
   assert.deepEqual(readLimits(form,previous),{memory:160,swap:192});
 });
 
-test("recreation releases only the stopped source's port and preserves its name",async()=>{
+test("an edited container can keep its own name and port, but not take another's",async()=>{
   const {checkConflicts}=await import("../src/domain/containers.ts");
   const source={id:"source",name:"original",state:"exited",ports:[{host:"18080",ip:"127.0.0.1",target:"80/tcp"}]};
   const check=(rows,name="copy",protocol="tcp")=>checkConflicts(rows,name,"18080",undefined,protocol,source);
   assert.equal(check([{...source}]),"");
-  assert.match(check([source],"original"),/name/);
-  assert.match(check([{...source,state:"paused"}]),/18080/);
+  assert.equal(check([{...source,state:"running"}],"original"),"");
+  assert.match(check([source,{...source,id:"other",ports:[]}],"original"),/name/);
   assert.match(check([source,{...source,id:"other"}]),/18080/);
   assert.equal(check([{...source,state:"running"}],"copy","udp"),"");
 });
 
-test("demo recreation preserves the source and rejects stale controls and conflicts",async()=>{
+test("demo edits keep the name, volumes and state, and reject stale or conflicting ones",async()=>{
   const {demoInventory}=await import("../src/demo/containers.ts");
   const demo=demoInventory();
-  const original={name:"source",image:"postgres:16",host:19001,target:5432,environment:["MODE=old"]};
+  const original={name:"source",image:"postgres:16",ports:[{host:19001,target:5432,protocol:"tcp"}],environment:["MODE=old"],
+    volumes:[{name:"data",destination:"/data",readonly:false}]};
   const id=await demo.create(original);
   const read=async key=>(await demo.inventory()).rows.find(r=>r.id===key);
-  const edit={source:{id},changes:{}};
-  await assert.rejects(demo.configure({...edit,operation:"pause"}),/changed/);
   await demo.change(await read(id),"start");
-  const replacement={...original,name:"replacement",recreate:true,copy_from:{id},environment:["MODE=new"]};
-  await assert.rejects(demo.create(replacement),/port/);
-  await demo.configure({...edit,operation:"pause",state:"running"});
-  await assert.rejects(demo.configure({...edit,operation:"rename",state:"running",new_name:"stale"}),/changed/);
-  await assert.rejects(demo.create(replacement),/port/);
-  await demo.configure({...edit,operation:"resume",state:"paused"});
-  await demo.change(await read(id),"stop");
-  const before=structuredClone(await read(id));
-  await assert.rejects(demo.create({...replacement,name:"source"}),/name/);
-  const copy=await demo.create(replacement);
-  assert.deepEqual(await read(id),before);
-  assert.equal((await read(copy)).state,"created");
-  const env=async id=>(await demo.configure({source:{id},operation:"settings"})).environment;
-  assert.deepEqual(await env(id),["MODE=old"]);
-  assert.deepEqual(await env(copy),["MODE=new"]);
-  await demo.change(await read(id),"remove");
-  await assert.rejects(demo.create({...replacement,name:"another"}),/no longer exists/);
-  assert.deepEqual(await env(copy),["MODE=new"]);
+  const target=async key=>{const row=await read(key);return {source:{id:key},name:row.name,state:row.state,started:row.started??"",changes:{}}};
+  const stale=await target(id);
+  const shown=await demo.configure({...stale,operation:"settings"});
+  assert.deepEqual(shown.ports,original.ports);
+  assert.deepEqual(shown.kept.mounts,["data → /data"]);
+  const draft={...original,volumes:[],ports:[{host:19002,target:5432,protocol:"tcp"}],environment:["MODE=new"]};
+  await assert.rejects(demo.edit(stale,{...draft,name:"stacklab-qa-api"}),/name/);
+  await assert.rejects(demo.edit(stale,{...draft,ports:[{host:18080,target:80,protocol:"tcp"}]}),/port/);
+  assert.equal((await read(id)).state,"running");
+  const {id:next,kept}=await demo.edit(stale,draft);
+  assert.equal(kept,null);
+  assert.equal(await read(id),undefined);
+  const made=await read(next);
+  assert.deepEqual([made.name,made.state,made.ports[0].host],["source","running","19002"]);
+  const after=await demo.configure({...await target(next),operation:"settings"});
+  assert.deepEqual([after.environment,after.kept.mounts],[["MODE=new"],["data → /data"]]);
+  await assert.rejects(demo.edit(stale,draft),/no longer exists/);
+});
+
+test("an edit sends untouched fields exactly as they were",async()=>{
+  const {readEdit}=await import("../src/domain/containers.ts");
+  const before={environment:["A=1 ","lower-case=x"],labels:["app/name=shop"],command:["-c",""],entrypoint:"/bin/sh",workdir:"/",
+    ports:[{host:80,target:80,protocol:"tcp"}]};
+  const form=new FormData();
+  for(const key of ["environment","labels","command"]) form.set(key,before[key].join("\r\n"));
+  form.set("entrypoint","/bin/sh");form.set("workdir","/");
+  form.set("host","80");form.set("target","80");form.set("protocol","tcp");
+  const same=readEdit(form,before);
+  for(const key of Object.keys(before)) assert.deepEqual(same[key],before[key],key);
+  form.set("environment","A=2");form.set("command","-c\necho hi\n");
+  const changed=readEdit(form,before);
+  assert.deepEqual([changed.environment,changed.command],[["A=2"],["-c","echo hi"]]);
+  form.set("environment","");
+  assert.deepEqual(readEdit(form,before).environment,[]);
 });
 
 test("drive letters do not split Windows mount sources",async()=>{

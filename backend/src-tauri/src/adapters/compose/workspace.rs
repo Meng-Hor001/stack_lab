@@ -116,6 +116,53 @@ fn replace(path: &Path, revision: [u8; 32], yaml: &str) -> Result<()> {
     Ok(())
 }
 
+pub(super) fn shared(project: &str, folder: &str) -> String {
+    format!("Another project in {folder} is also named {project}, so this file would change its containers. Choose Edit YAML and add a different name as the first line, for example \"name: {project}-2\".")
+}
+/// Docker allows each container name once.
+pub(super) fn check_names(model: &Value, rows: &[Container]) -> Result<()> {
+    for (service, spec) in model["services"].as_object().ok_or(INVALID)? {
+        let Some(name) = spec["container_name"].as_str() else {
+            continue;
+        };
+        if rows.iter().any(|row| {
+            row.name == name
+                && !(row.compose_project.as_deref() == model["name"].as_str()
+                    && row.compose_service.as_ref() == Some(service))
+        }) {
+            return Err(format!("A container named {name} already exists. Choose Edit YAML and change container_name of {service}."));
+        }
+    }
+    Ok(())
+}
+/// The ports that other computers on the network can reach.
+fn open_ports(model: &Value) -> Option<String> {
+    let mut ports: Vec<_> = model["services"]
+        .as_object()?
+        .values()
+        .flat_map(|s| s["ports"].as_array().into_iter().flatten())
+        .filter(|p| super::published(p).is_some_and(|(_, open)| open))
+        .filter_map(|p| p["published"].as_str())
+        .collect();
+    ports.sort_unstable();
+    ports.dedup();
+    let many = ports.len() > 1;
+    (!ports.is_empty()).then(|| {
+        format!(
+            "{} {} can be opened from other computers on your network. To allow only this computer, write 127.0.0.1: in front of the port in the YAML.",
+            if many { "Ports" } else { "Port" },
+            ports.join(", ")
+        )
+    })
+}
+/// Only a port in use is a conflict. Docker may open low ports that StackLab itself may not.
+fn busy<T>(attempt: std::io::Result<T>) -> bool {
+    attempt.is_err_and(|e| {
+        e.kind() == std::io::ErrorKind::AddrInUse
+            || cfg!(windows) && e.kind() == std::io::ErrorKind::PermissionDenied
+    })
+}
+
 pub(super) fn check_ports(model: &Value, rows: &[Container]) -> Result<()> {
     let mut seen = HashSet::new();
     for (name, svc) in model["services"].as_object().ok_or(INVALID)? {
@@ -137,13 +184,14 @@ pub(super) fn check_ports(model: &Value, rows: &[Container]) -> Result<()> {
                         .iter()
                         .any(|p| p.host == host && p.target.ends_with(proto))
             });
-            if !owned
-                && match proto {
-                    "tcp" => std::net::TcpListener::bind(("127.0.0.1", n)).is_err(),
-                    "udp" => std::net::UdpSocket::bind(("127.0.0.1", n)).is_err(),
-                    _ => false,
-                }
-            {
+            let local = std::net::IpAddr::from([127, 0, 0, 1]);
+            let host_ip = super::published(port).map_or(local, |(host, _)| host);
+            let taken = [local, host_ip].into_iter().any(|ip| match proto {
+                "tcp" => busy(std::net::TcpListener::bind((ip, n))),
+                "udp" => busy(std::net::UdpSocket::bind((ip, n))),
+                _ => false,
+            });
+            if !owned && taken {
                 return Err(format!(
                     "Host port {n}/{proto} for {name} is unavailable. Free it or edit the mapping."
                 ));
@@ -159,7 +207,7 @@ fn keys(value: &Value) -> Vec<&String> {
         .flat_map(|m| m.keys())
         .collect()
 }
-fn preview(d: &Docker, model: &Value) -> Result<Value> {
+fn preview(d: &Docker, file: &Path, model: &Value) -> Result<Value> {
     let rows = d.list()?;
     // Query only volume names, never label values or mount paths.
     let restored = super::super::run(
@@ -173,6 +221,11 @@ fn preview(d: &Docker, model: &Value) -> Result<Value> {
         ],
     );
     let mut result = describe(model, &rows, restored.as_deref().unwrap_or(""));
+    if let Some(project) = model["name"].as_str() {
+        if let Some(folder) = d.namesake(project, file.parent().ok_or(STALE)?)? {
+            result["blocked"] = shared(project, &folder).into();
+        }
+    }
     if restored.is_err() {
         result["volumeWarning"] = json!("Restored volume labels unavailable on this runtime.");
     }
@@ -254,7 +307,7 @@ fn describe(model: &Value, rows: &[Container], restored: &str) -> Value {
             "dependencies":keys(&s["depends_on"]),"instances":instances
         }));
     }
-    json!({"name":project,"services":services,"blocked":review(model).err(),"conflict":check_ports(model,rows).err()})
+    json!({"name":project,"services":services,"blocked":review(model).err(),"notice":open_ports(model),"conflict":check_names(model,rows).and_then(|()| check_ports(model,rows)).err()})
 }
 
 impl Selection {
@@ -322,7 +375,7 @@ impl Selection {
             }
             let model = resolve(&d.socket, file, draft.clone(), &request.profiles)?;
             if op == "validate" {
-                return Ok(json!({"preview":preview(d,&model)?}));
+                return Ok(json!({"preview":preview(d,file,&model)?}));
             }
             if !confirm(format!(
                 "Replace {} with the validated YAML? This will not recreate containers.",
@@ -360,7 +413,7 @@ impl Selection {
                         d.project_action(file, op, Some(&model), &request.profiles, confirm)?;
                 }
                 self.model = Some(fingerprint);
-                result["preview"] = preview(d, &model)?;
+                result["preview"] = preview(d, file, &model)?;
                 if model["services"] == json!({}) && !profiles.is_empty() {
                     result["preview"]["blocked"] =
                         json!("Select a profile to activate its services.");
@@ -405,6 +458,23 @@ mod tests {
     fn duplicate_ports() {
         let model = json!({"services":{"a":{"ports":[{"published":"30123"}]},"b":{"ports":[{"published":"30123"}]}}});
         assert!(check_ports(&model, &[]).is_err());
+    }
+    #[test]
+    fn names_and_open_ports_are_explained() {
+        let mut model = json!({"name":"two","services":{"server":{"container_name":"consul-server","ports":[{"published":"8600","target":8500},{"host_ip":"127.0.0.1","published":"9000","target":1}]}}});
+        let notice = open_ports(&model).unwrap();
+        assert!(notice.starts_with("Port 8600 can"), "{notice}");
+        let row: Container = Container {
+            name: "consul-server".into(),
+            compose_project: Some("one".into()),
+            compose_service: Some("server".into()),
+            ..Default::default()
+        };
+        assert!(check_names(&model, std::slice::from_ref(&row))
+            .unwrap_err()
+            .contains("consul-server already exists"));
+        model["name"] = json!("one");
+        assert!(check_names(&model, &[row]).is_ok());
     }
     #[test]
     fn request_is_scoped() {

@@ -21,7 +21,7 @@ pub fn body(path: &str, mut data: &[u8]) -> Result<String, String> {
         .parse::<u16>()
         .map_err(|_| INVALID)?;
     match code {
-        200 => {}
+        200 | 201 => {}
         404 if path.starts_with("/containers/") && path.ends_with("/json") => {
             return Err(crate::domain::CONTAINER_GONE.into());
         }

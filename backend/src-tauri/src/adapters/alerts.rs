@@ -1,6 +1,6 @@
 //! Containers that stopped by themselves or became unhealthy, read from engine events.
 use super::{run, Docker};
-use crate::domain::{valid_id, Result};
+use crate::domain::{diagnosis::End, valid_id, Result};
 use serde::Serialize;
 use serde_json::Value;
 use std::{
@@ -77,6 +77,69 @@ impl Drop for Quiet {
     }
 }
 
+/// Whether the last end of a container was requested, from all its events that are left.
+/// None when they no longer say.
+fn requested(body: &str, id: &str) -> Option<bool> {
+    let (mut asked, mut ended) = (false, None);
+    for line in body.lines() {
+        let Ok(event) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        if event["Type"] != "container" || event["Actor"]["ID"] != id {
+            continue;
+        }
+        let signal = event["Actor"]["Attributes"]["signal"].as_str();
+        match event["Action"].as_str() {
+            Some("start") => (asked, ended) = (false, None),
+            Some("stop") => asked = true,
+            Some("kill") => asked |= stops(signal),
+            Some("die" | "died") => ended = Some(event["time"].as_u64().unwrap_or_default()),
+            _ => {}
+        }
+    }
+    if asked {
+        return Some(true);
+    }
+    ended.map(|time| expected(id, time))
+}
+
+/// How a stopped container ended. Engines forget their events, so the answer is kept
+/// for as long as StackLab is open.
+pub(super) fn end(socket: &str, id: &str, finished: &str) -> End {
+    static KNOWN: Mutex<Option<HashMap<(String, String), End>>> = Mutex::new(None);
+    let key = (id.to_owned(), finished.to_owned());
+    if let Ok(known) = KNOWN.lock() {
+        if let Some(end) = known.as_ref().and_then(|known| known.get(&key)) {
+            return *end;
+        }
+    }
+    let path = format!(
+        "/events?since=1&until={}&filters=%7B%22container%22%3A%5B%22{id}%22%5D%7D",
+        seconds()
+    );
+    let Ok(body) = super::api::get(socket, &path) else {
+        return End::Unknown;
+    };
+    let end = match requested(&body, id) {
+        Some(true) => End::Asked,
+        Some(false) => End::ByItself,
+        None => End::Unknown,
+    };
+    if let Ok(mut known) = KNOWN.lock() {
+        let known = known.get_or_insert_default();
+        if known.len() > 2000 {
+            known.clear();
+        }
+        known.insert(key, end);
+    }
+    end
+}
+
+/// Other signals, such as a reload, do not stop a container.
+fn stops(signal: Option<&str>) -> bool {
+    matches!(signal, None | Some("2" | "3" | "9" | "15"))
+}
+
 /// Reads the events from `BEFORE` seconds earlier, but reports only those from `since` until `until`.
 fn problems(body: &str, since: u64, until: u64) -> Vec<Problem> {
     let mut found: Vec<Problem> = Vec::new();
@@ -129,12 +192,8 @@ fn problems(body: &str, since: u64, until: u64) -> Vec<Problem> {
                 add(Kind::Stopped, code);
             }
             ("oom", _) => memory.push(id.to_owned()),
-            // Other signals, such as a reload, do not stop a container.
             ("kill", _) => {
-                if matches!(
-                    details["signal"].as_str(),
-                    None | Some("2" | "3" | "9" | "15")
-                ) {
+                if stops(details["signal"].as_str()) {
                     stopped.push(id.to_owned());
                 }
             }
@@ -315,6 +374,74 @@ mod tests {
         ] {
             assert_eq!(ask(Some(code), state), None);
         }
+    }
+    #[test]
+    fn the_last_end_counts() {
+        let id = "a".repeat(64);
+        let none = || serde_json::json!({});
+        let kill = |signal: &str| event('a', "kill", 10, serde_json::json!({"signal": signal}));
+        let all = |lines: &[String]| requested(&lines.join("\n"), &id);
+        assert_eq!(all(&[]), None);
+        assert_eq!(all(&[kill("15"), die('a', "1", 11)]), Some(true));
+        assert_eq!(
+            all(&[event('a', "stop", 10, none()), die('a', "1", 11)]),
+            Some(true)
+        );
+        assert_eq!(all(&[die('a', "1", 11)]), Some(false));
+        // A reload, an earlier stop and another container do not explain this end.
+        let start = event('a', "start", 12, none());
+        assert_eq!(
+            all(&[
+                kill("15"),
+                die('a', "1", 11),
+                start,
+                kill("1"),
+                event('b', "stop", 13, none()),
+                die('a', "1", 14)
+            ]),
+            Some(false)
+        );
+    }
+    /// Uses only the two containers that it makes.
+    #[test]
+    #[ignore = "requires a running engine, STACKLAB_TEST_ENGINE and a local image with sh"]
+    fn live_requested_stop() -> Result<()> {
+        use crate::domain::engine::Engine;
+        let image = std::env::var("STACKLAB_TEST_IMAGE").unwrap_or_else(|_| "alpine:3.21".into());
+        let docker = Docker::connect(match std::env::var("STACKLAB_TEST_ENGINE").as_deref() {
+            Ok("local") => Engine::Local,
+            Ok("podman") => Engine::Podman,
+            _ => return Err("Set STACKLAB_TEST_ENGINE to local or podman.".into()),
+        })?;
+        let start = |script: &str| {
+            run(
+                &docker.socket,
+                &[
+                    "run",
+                    "-d",
+                    "--pull=never",
+                    "--entrypoint=/bin/sh",
+                    &image,
+                    "-c",
+                    script,
+                ],
+            )
+        };
+        let asked = start("trap 'exit 1' TERM; while :; do sleep 1 & wait $!; done")?;
+        let crashed = start("sleep 6; exit 1")?;
+        std::thread::sleep(std::time::Duration::from_secs(7));
+        let found = {
+            let _quiet = Quiet::new(&asked);
+            run(&docker.socket, &["stop", "-t", "5", &asked])
+        }
+        .and_then(|_| docker.inspect(&[&asked, &crashed]));
+        for id in [&asked, &crashed] {
+            run(&docker.socket, &["rm", "--force", "--volumes", id])?;
+        }
+        let found = found?;
+        assert_eq!(found[0].diagnosis, None);
+        assert_eq!(found[1].diagnosis.as_ref().unwrap().short, "Failed");
+        Ok(())
     }
     #[test]
     fn stops_from_stacklab_are_expected() {

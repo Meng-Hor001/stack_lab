@@ -6,7 +6,26 @@ use std::{path::Path, process::Command, time::Duration};
 
 pub mod workspace;
 
-const UNSUPPORTED: &str = "Check the Compose options. Use local builds, project binds, named volumes, bridge or external networks and loopback ports. Privileged settings are blocked.";
+const UNSUPPORTED: &str =
+    "StackLab cannot read this Compose project. Use docker compose in a terminal for it.";
+/// Names the line that StackLab cannot use yet.
+fn unsupported(place: &str, option: &str) -> String {
+    format!("{place} uses {option}. StackLab does not support this yet, so use docker compose in a terminal for this project.")
+}
+fn unknown(spec: &Value, known: &[&str]) -> Option<String> {
+    spec.as_object()?
+        .keys()
+        .find(|key| !known.contains(&key.as_str()))
+        .cloned()
+}
+/// The address of a published port, and whether other computers can reach it.
+fn published(port: &Value) -> Option<(std::net::IpAddr, bool)> {
+    let host = match port.get("host_ip").and_then(Value::as_str) {
+        None | Some("") => std::net::Ipv4Addr::UNSPECIFIED.into(),
+        Some(text) => text.parse::<std::net::IpAddr>().ok()?,
+    };
+    Some((host, !host.is_loopback()))
+}
 fn safe(s: &str) -> bool {
     (1..=128).contains(&s.len())
         && s.as_bytes()[0].is_ascii_alphanumeric()
@@ -27,90 +46,90 @@ pub(crate) fn review(model: &Value) -> Result<(String, Vec<String>, String)> {
     for kind in ["networks", "volumes"] {
         if let Some(resources) = model.get(kind) {
             for (key, spec) in resources.as_object().ok_or(UNSUPPORTED)? {
+                let place = format!("{} {key}", kind.trim_end_matches('s'));
+                let known: &[&str] = if spec["external"] == true {
+                    &["name", "external", "ipam"]
+                } else if kind == "networks" {
+                    &["name", "ipam", "driver"]
+                } else {
+                    &["name", "ipam"]
+                };
+                if let Some(option) = unknown(spec, known) {
+                    return Err(unsupported(&place, &option));
+                }
+                if spec
+                    .get("ipam")
+                    .is_some_and(|v| v != &serde_json::json!({}))
+                {
+                    return Err(unsupported(&place, "ipam"));
+                }
                 if spec["external"] == true {
                     let name = spec["name"]
                         .as_str()
                         .filter(|n| safe(n))
                         .ok_or(UNSUPPORTED)?;
                     if !safe(key)
-                        || spec
-                            .as_object()
-                            .unwrap()
-                            .keys()
-                            .any(|k| !matches!(k.as_str(), "name" | "external" | "ipam"))
-                        || spec
-                            .get("ipam")
-                            .is_some_and(|v| v != &serde_json::json!({}))
                         || (kind == "networks" && matches!(name, "host" | "none" | "bridge"))
                     {
-                        return Err(UNSUPPORTED.into());
+                        return Err(unsupported(&place, &format!("the shared name {name}")));
                     }
                     summary.push(format!(
                         "External {kind}: {key} → {name} (shared, retained)"
                     ));
                     continue;
                 }
-                if !safe(key)
-                    || (kind == "networks" && spec.get("driver").is_some_and(|d| d != "bridge"))
-                    || spec["name"] != format!("{project}_{key}")
-                    || spec.as_object().is_none_or(|map| {
-                        map.keys().any(|k| {
-                            !matches!(k.as_str(), "name" | "ipam")
-                                && !(kind == "networks" && k == "driver")
-                        })
-                    })
-                    || spec
-                        .get("ipam")
-                        .is_some_and(|v| v != &serde_json::json!({}))
-                {
+                if let Some(driver) = spec.get("driver").filter(|d| *d != "bridge") {
+                    return Err(unsupported(&place, &format!("driver: {driver}")));
+                }
+                if spec["name"] != format!("{project}_{key}") {
+                    return Err(unsupported(&place, "its own name"));
+                }
+                if !safe(key) || !spec.is_object() {
                     return Err(UNSUPPORTED.into());
                 }
                 summary.push(format!("{kind}: {project}_{key}"));
             }
         }
     }
-    if model.as_object().is_none_or(|obj| {
-        obj.keys()
-            .any(|key| !matches!(key.as_str(), "name" | "services" | "networks" | "volumes"))
-    }) {
-        return Err(UNSUPPORTED.into());
+    if let Some(option) = unknown(model, &["name", "services", "networks", "volumes"]) {
+        return Err(unsupported("This project", &option));
     }
     for (name, service) in services {
-        if service.get("network_mode").is_some_and(|mode| {
-            mode != "none" || service.get("networks").is_some() || service.get("ports").is_some()
+        if let Some(mode) = service.get("network_mode").filter(|mode| {
+            *mode != "none" || service.get("networks").is_some() || service.get("ports").is_some()
         }) {
-            return Err(UNSUPPORTED.into());
+            return Err(unsupported(name, &format!("network_mode: {mode}")));
         }
-        if !safe(name)
-            || service.as_object().is_none_or(|obj| {
-                obj.keys().any(|key| {
-                    !matches!(
-                        key.as_str(),
-                        "image"
-                            | "build"
-                            | "profiles"
-                            | "command"
-                            | "entrypoint"
-                            | "working_dir"
-                            | "environment"
-                            | "depends_on"
-                            | "restart"
-                            | "healthcheck"
-                            | "networks"
-                            | "network_mode"
-                            | "ports"
-                            | "volumes"
-                            | "user"
-                            | "read_only"
-                            | "init"
-                            | "stop_grace_period"
-                            | "expose"
-                            | "tty"
-                            | "stdin_open"
-                    )
-                })
-            })
-        {
+        if let Some(option) = unknown(
+            service,
+            &[
+                "image",
+                "container_name",
+                "build",
+                "profiles",
+                "command",
+                "entrypoint",
+                "working_dir",
+                "environment",
+                "depends_on",
+                "restart",
+                "healthcheck",
+                "networks",
+                "network_mode",
+                "ports",
+                "volumes",
+                "user",
+                "read_only",
+                "init",
+                "stop_grace_period",
+                "expose",
+                "tty",
+                "stdin_open",
+            ],
+        ) {
+            return Err(unsupported(name, &option));
+        }
+        if !safe(name) || !service.is_object() {
             return Err(UNSUPPORTED.into());
         }
         let image = service["image"]
@@ -119,6 +138,15 @@ pub(crate) fn review(model: &Value) -> Result<(String, Vec<String>, String)> {
             .filter(|s| s.len() <= 256 && !s.is_empty() && !s.contains(char::is_control))
             .ok_or(UNSUPPORTED)?;
         let mut line = format!("{name} · {image}");
+        if let Some(own) = service.get("container_name") {
+            let own = own.as_str().filter(|own| safe(own)).ok_or_else(|| {
+                unsupported(
+                    name,
+                    "a container_name with characters Docker does not allow",
+                )
+            })?;
+            line.push_str(&format!(" · named {own}"));
+        }
         if let Some(build) = service.get("build") {
             if build.as_object().is_none_or(|b| {
                 b.keys()
@@ -148,38 +176,44 @@ pub(crate) fn review(model: &Value) -> Result<(String, Vec<String>, String)> {
         }
         if let Some(networks) = service.get("networks") {
             for (key, opts) in networks.as_object().ok_or(UNSUPPORTED)? {
-                if model["networks"].get(key).is_none()
-                    || !(opts.is_null() || opts.as_object().is_some_and(|o| o.is_empty()))
-                {
+                if model["networks"].get(key).is_none() {
                     return Err(UNSUPPORTED.into());
+                }
+                if !(opts.is_null() || opts.as_object().is_some_and(|o| o.is_empty())) {
+                    return Err(unsupported(name, &format!("options on network {key}")));
                 }
                 line.push_str(&format!(" · network {key}"));
             }
         }
         for p in service["ports"].as_array().into_iter().flatten() {
-            if p["host_ip"] != "127.0.0.1" {
-                return Err(UNSUPPORTED.into());
-            }
-            let published = p["published"]
+            let (host, open) = published(p).ok_or(UNSUPPORTED)?;
+            let port = p["published"]
                 .as_str()
                 .and_then(|s| s.parse::<u16>().ok())
                 .filter(|n| *n > 0)
-                .ok_or(UNSUPPORTED)?;
-            line.push_str(&format!(" · 127.0.0.1:{published} → {}", p["target"]));
+                .ok_or_else(|| {
+                    unsupported(
+                        name,
+                        &format!(
+                            "port {} without one fixed port on this computer",
+                            p["target"]
+                        ),
+                    )
+                })?;
+            line.push_str(&format!(
+                " · {}{} → {}",
+                if open { "OPEN TO YOUR NETWORK " } else { "" },
+                std::net::SocketAddr::new(host, port),
+                p["target"]
+            ));
         }
         for mount in service["volumes"].as_array().into_iter().flatten() {
             let source = mount["source"].as_str().ok_or(UNSUPPORTED)?;
             if mount["type"] == "bind" {
-                if mount.as_object().unwrap().keys().any(|k| {
-                    !matches!(
-                        k.as_str(),
-                        "type" | "source" | "target" | "read_only" | "bind"
-                    )
-                }) || mount.get("bind").is_some_and(|b| {
-                    b.as_object()
-                        .is_none_or(|o| o.keys().any(|k| k != "create_host_path"))
-                }) {
-                    return Err(UNSUPPORTED.into());
+                let option = unknown(mount, &["type", "source", "target", "read_only", "bind"])
+                    .or_else(|| unknown(&mount["bind"], &["create_host_path"]));
+                if let Some(option) = option {
+                    return Err(unsupported(name, &format!("{option} on folder {source}")));
                 }
                 line.push_str(if mount["read_only"] == true {
                     " · read-only bind"
@@ -316,6 +350,31 @@ fn matching_ids<'a>(output: &str, expected: impl Iterator<Item = &'a str>) -> bo
 }
 
 impl Docker {
+    /// The folder of another project that already uses this project name. Compose would treat
+    /// its containers as part of this one. A folder that is gone was most likely moved here.
+    fn namesake(&self, project: &str, dir: &Path) -> Result<Option<String>> {
+        let here = dir.canonicalize().ok();
+        let folders = super::run(
+            &self.socket,
+            &[
+                "ps",
+                "--all",
+                "--filter",
+                &format!("label=com.docker.compose.project={project}"),
+                "--format",
+                r#"{{.Label "com.docker.compose.project.working_dir"}}"#,
+            ],
+        )?;
+        Ok(folders.lines().map(str::trim).find_map(|folder| {
+            #[cfg(windows)]
+            let mapped = super::desktop::wsl::host_path(folder);
+            #[cfg(windows)]
+            let folder = mapped.as_deref().unwrap_or(folder);
+            let there = Path::new(folder).canonicalize().ok()?;
+            (!folder.is_empty() && Some(&there) != here.as_ref()).then(|| folder.to_owned())
+        }))
+    }
+
     pub fn project(
         &self,
         file: &Path,
@@ -342,6 +401,11 @@ impl Docker {
         let up = operation == "up";
         let (project, services, summary) = review(&model)?;
         let building = operation == "build";
+        if !building {
+            if let Some(folder) = self.namesake(&project, dir)? {
+                return Err(workspace::shared(&project, &folder));
+            }
+        }
         if building
             && !model["services"]
                 .as_object()
@@ -436,7 +500,9 @@ impl Docker {
         }
         // Submit only the frozen, reviewed project to the same socket.
         if matches!(operation, "up" | "restart") {
-            workspace::check_ports(&model, &self.list()?)?;
+            let rows = self.list()?;
+            workspace::check_names(&model, &rows)?;
+            workspace::check_ports(&model, &rows)?;
         }
         compose_with_builder(&self.socket, dir, action, frozen, building && self.engine.is_podman()).map_err(|error| {
             if error.contains("/dev/net/tun") || error.starts_with("Port "){format!("{error} Refresh to check for partial changes.")}
@@ -499,6 +565,8 @@ fn preview_limits() {
         json!({"build":"."}),
         json!({"volumes":[{"type":"bind"}]}),
         json!({"ports":[{"host_ip":"0.0.0.0"}]}),
+        json!({"ports":[{"host_ip":"somewhere","published":"80","target":80}]}),
+        json!({"container_name":"--name"}),
         json!({"network_mode":"host"}),
     ] {
         let mut service = bad;
@@ -506,6 +574,21 @@ fn preview_limits() {
         model["services"]["api"] = service;
         assert!(review(&model).is_err());
     }
+}
+
+#[test]
+fn usual_options_are_allowed_and_others_are_named() {
+    use serde_json::json;
+    let mut model = json!({"name":"consul","services":{"server":{"image":"consul:1","container_name":"consul-server",
+        "ports":[{"mode":"ingress","target":8500,"published":"8600","protocol":"tcp"},{"host_ip":"127.0.0.1","target":80,"published":"8080"}]}}});
+    let summary = review(&model).unwrap().2;
+    assert!(summary.contains("named consul-server"));
+    assert!(summary.contains("OPEN TO YOUR NETWORK 0.0.0.0:8600 → 8500"));
+    assert!(summary.contains(" · 127.0.0.1:8080 → 80"));
+    model["services"]["server"]["privileged"] = json!(true);
+    assert!(review(&model)
+        .unwrap_err()
+        .starts_with("server uses privileged."));
 }
 
 #[cfg(target_os = "linux")]

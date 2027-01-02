@@ -10,8 +10,8 @@ The working tree contains other changes from earlier work. The approved backend 
 
 ## Implemented
 
-- Containers → More actions now offers Rename, Pause or Resume, Event history, Edit and recreate, and Resource limits and restart.
-- Edit and recreate requests native confirmation before loading environment values and startup settings. It lets you edit environment variables, published ports, labels, shell health checks, startup arguments and limits. It creates a stopped replacement with a different name and preserves the original.
+- Containers → More actions now offers Rename, Pause or Resume, Event history, Edit, and Resource limits and restart.
+- Edit requests native confirmation before loading environment values and startup settings. It lets you edit environment variables, published ports, labels, shell health checks, startup arguments, limits and mounts. A second confirmation lists the changes. StackLab then creates a new container from every setting of the old one, checks that the engine kept them, and swaps the two. The name, volumes, networks and privileges stay. If the new container fails, the old one comes back. The old container is deleted, or kept under a name ending in -old when files were saved inside it but outside its volumes.
 - Creation supports read-only or writable directory mounts with native confirmation, labels and health checks. Limits include CPU affinity, memory plus swap and PID count.
 - Event history shows up to 100 retained lifecycle events from the past 24 hours. It excludes exec commands and arbitrary event attributes.
 

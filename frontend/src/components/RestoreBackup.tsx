@@ -2,8 +2,8 @@ import { useState } from "react";
 import { helperImage, needsHelper, type Page, type ResourceGroup } from "../domain/resources";
 import { bytes } from "../domain/monitoring";
 import { freeName, nameProblem, originalName, userOf, type OpenedBackup } from "../domain/restore";
-import { isRemote, mainRuntime } from "../domain/runtimes";
-import { engine, runtimeClient } from "../inventory";
+import { isRemote } from "../domain/runtimes";
+import { homeRuntime, runtimeClient } from "../inventory";
 import { commandError } from "../ipc/errors";
 import { recordBackup } from "../state/backupHistory";
 import { closeBackup, openBackup, useOpenedBackup } from "../state/restore";
@@ -31,12 +31,12 @@ function Line({ text }: { text: string }) {
 
 /** How to use the restored data, with the exact line to paste. */
 export function NextSteps({ kind, name, original, user }: { kind: OpenedBackup["kind"]; name: string; original: string; user?: { container: string; path: string } }) {
-  if (kind === "container") return <p>It is stopped and has no ports, network or volumes yet. Open its … menu and choose Edit and recreate to add them.</p>;
+  if (kind === "container") return <p>It is stopped and has no ports, network or volumes yet. Open its … menu and choose Edit to add ports and volumes.</p>;
   if (user && name !== original) return <><p>{user.container} still uses the old data. To use the restored data:</p>
     <ol className="restore-steps">
-      <li>In Containers, open the … menu of {user.container} and choose Edit and recreate.</li>
-      <li>Paste this line under Named volumes:<Line text={name + ":" + user.path}/></li>
-      <li>Stop {user.container}, then start the new container.</li>
+      <li>In Containers, open the … menu of {user.container} and choose Edit.</li>
+      <li>Paste this line under Add or swap a named volume:<Line text={name + ":" + user.path}/></li>
+      <li>Choose Save changes. The old volume is kept.</li>
     </ol></>;
   return <><p>{name === original ? "It has the same name as before, so a container that is created again with this volume finds the data." : "No container uses it yet."}</p>
     <p>For a new container, add this line under Named volumes. Change /data to the folder where the app keeps its data.</p>
@@ -48,7 +48,7 @@ const stages = ["Starting…", "Opening the file…", "Checking the file…", "R
 function Restore({ backup, state, groups, navigate }: Props & { backup: OpenedBackup }) {
   const volume = backup.kind === "volume";
   const sources = state.sources.filter(source => source.connection?.generation && (volume || !isRemote(source)));
-  const runtime = mainRuntime(sources, engine);
+  const runtime = homeRuntime(sources);
   const group = groups?.find(entry => entry.data.server === runtime?.server);
   const taken = volume ? group?.data.volumes.map(entry => entry.name) ?? [] :
     state.rows.filter(row => row.runtime?.server === runtime?.server).map(row => row.name);

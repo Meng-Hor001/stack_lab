@@ -40,15 +40,13 @@ export function demoInventory() {
   async function inventory(): Promise<Snapshot> {
     return { rows, images, server: "Local Docker" };
   }
-  async function create(draft: Draft) {
+  async function create(draft: Draft, replaces?: string) {
     const { name, image, host, target } = draft;
-    if (draft.recreate && !rows.some(r => r.id === draft.copy_from?.id))
-      throw Error("Original container no longer exists.");
     if (!images.includes(image)) throw Error("Choose a tagged local image.");
-    if (rows.some((r) => r.name === name))
+    if (rows.some((r) => r.id !== replaces && r.name === name))
       throw Error("That name is already in use.");
     const ports = draft.ports?.map(p=>({...binding(p.host,p.target),target:p.target+"/"+p.protocol})) ?? (host && target ? [binding(host,target)] : []);
-    if (rows.some(r=>!(draft.recreate && r.id===draft.copy_from?.id && ["created","exited"].includes(r.state)) && r.ports.some(p=>ports.some(q=>q.host===p.host && q.target.split("/")[1]===p.target.split("/")[1]))))
+    if (rows.some(r=>r.id !== replaces && r.ports.some(p=>ports.some(q=>q.host===p.host && q.target.split("/")[1]===p.target.split("/")[1]))))
       throw Error("Host port unavailable.");
     const id = crypto.randomUUID().replaceAll("-", "").padEnd(64, "0");
     rows = [
@@ -186,6 +184,21 @@ export function demoInventory() {
     demoImages = structuredClone(firstImages); networks = structuredClone(firstNetworks); volumes = structuredClone(firstVolumes);
   }
 
+  const mappings=(row:Container)=>row.ports.map(p=>({host:Number(p.host),target:Number(p.target.split("/")[0]),protocol:p.target.split("/")[1]}));
+  /** The same outcome as on an engine: new settings, same volumes and networks, and a new ID. */
+  async function edit(target:import("../domain/containers").Edit,draft:Draft){
+    await configure({...target,operation:"settings"});
+    const old=rows.find(r=>r.id===target.source.id)!;
+    const id=await create(draft,old.id);
+    const volumes=[...(configs.get(old.id)?.volumes??[]).filter(v=>!draft.volumes?.some(w=>w.destination===v.destination)),...draft.volumes??[]];
+    const made=rows.find(r=>r.id===id)!;
+    const running=old.state==="running";
+    configs.set(id,{...draft,volumes});configs.delete(old.id);history.delete(old.id);
+    rows=rows.filter(r=>r.id!==id).map(r=>r.id===old.id ? {...old,...made,networks:old.networks,mounts:[...new Set([...old.mounts,...made.mounts])],
+      state:running?"running":"created",started:running?new Date().toISOString():undefined} : r);
+    return {id,kept:null as string|null};
+  }
+
   async function configure(edit:import("../domain/containers").Edit) {
     const id=edit.source.id;
     const row=rows.find(r=>r.id===id);
@@ -198,12 +211,16 @@ export function demoInventory() {
         (op === "resume" && row.state !== "paused"))
       throw Error("Container changed. Refresh and reopen settings.");
     if(op==="events")return history.get(id)??[];
-    if(op==="settings")return configs.get(id)??{};
+    if(op==="settings"){
+      const {environment,labels,probe,entrypoint,command,workdir,volumes}=configs.get(id)??{} as Partial<Draft>;
+      return {environment,labels,probe,entrypoint,command,workdir,ports:mappings(row),
+        kept:{mounts:volumes?.map(v=>v.name+" → "+v.destination)??row.mounts,networks:row.networks,hidden:[],command:false,probe:false}};
+    }
     if(op==="rename" && rows.some(r=>r.name===edit.new_name)) throw Error("That name is already in use.");
     const state=op==="pause"?"paused":op==="resume"?"running":row.state;
     rows=rows.map(r=>r.id===id ? {...r,state,name:edit.new_name??r.name,limits:{restart:"no",...r.limits,...edit.changes}} : r);
     record(id,op??"update");
     return null;
   }
-  return { diskUsage, inventory, resourceInventory, resourceAction, recentLogs, create, change, configure, resetDemo };
+  return { diskUsage, inventory, resourceInventory, resourceAction, recentLogs, create, edit, change, configure, resetDemo };
 }

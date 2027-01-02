@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { buildArguments, hubReference, rankResults, shortCount, suggestTag, withTag, type BuildFolder, type HubResult, type RegistryAccount, type RegistryAction } from "../domain/imageTools";
 import { size, type ResourceRow } from "../domain/resources";
-import { isRemote, mainRuntime, type Runtime } from "../domain/runtimes";
+import { isRemote, type Runtime } from "../domain/runtimes";
 import { Destination } from "./Destination";
-import { engine, imageSearch, pickBuildFolder, runtimeClient } from "../inventory";
+import { homeRuntime, imageSearch, pickBuildFolder, runtimeClient } from "../inventory";
 import { commandError } from "../ipc/errors";
 import { useTransfer } from "../state/useTransfer";
 import { ConfirmDialog, Facts } from "./ConfirmDialog";
@@ -118,7 +118,7 @@ export function BuildImage({ sources, open, close, built }: { sources: Runtime[]
   const [problem, warn] = useState("");
   const job = useTransfer();
   const sheet = useSheet(open);
-  const chosen = mainRuntime(local, engine);
+  const chosen = homeRuntime(local);
   async function browse() {
     warn("");
     try {

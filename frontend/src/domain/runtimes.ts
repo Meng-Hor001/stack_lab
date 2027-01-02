@@ -9,6 +9,8 @@ export type Fleet = {
   sources: Runtime[];
   rows: Container[];
   failures: string[];
+  /** Why each engine that nobody chose could not be read. */
+  hidden?: { engine: Profile; reason: string }[];
 };
 
 /** Published ports, host paths and local archives only work with an engine on this computer. */
@@ -28,15 +30,16 @@ export async function collect(
   read: (engine: Profile) => Promise<Snapshot>,
 ): Promise<Fleet> {
   const results = await Promise.allSettled(profiles.map(read));
-  const fleet: Fleet = { sources: [], rows: [], failures: [] };
+  const hidden: NonNullable<Fleet["hidden"]> = [];
+  const fleet: Fleet = { sources: [], rows: [], failures: [], hidden };
   const problems: string[] = [];
   const sockets = new Set<string>();
   results.forEach((result, i) => {
     const engine = profiles[i];
     if (result.status === "rejected") {
-      if (quiet.includes(engine)) return;
-      fleet.failures.push(labels[engine]);
       const reason = result.reason instanceof Error ? result.reason.message : "Connection failed";
+      if (quiet.includes(engine)) { hidden.push({ engine, reason }); return; }
+      fleet.failures.push(labels[engine]);
       problems.push(labels[engine] + " · " + reason);
       return;
     }

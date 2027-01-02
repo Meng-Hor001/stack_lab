@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { composeFile, localImage, maskRun, readRun, type RunPlan } from "../domain/dockerRun";
-import { isRemote, mainRuntime, type Runtime } from "../domain/runtimes";
+import { isRemote, type Runtime } from "../domain/runtimes";
 import { Destination } from "./Destination";
-import { checkConflicts, desktop, engine, exportCollection, type Container } from "../inventory";
+import { checkConflicts, desktop, exportCollection, homeRuntime, type Container } from "../inventory";
 import { commandError } from "../ipc/errors";
 import { Icon } from "./Icon";
 
@@ -21,7 +21,7 @@ export function PasteRun({ sources, rows, volumes, busy, create, close }: {
   const [start, startNow] = useState(true);
   const dialog = useRef<HTMLDialogElement>(null), cover = useRef<HTMLPreElement>(null);
   useEffect(() => { dialog.current?.showModal(); }, []);
-  const target = mainRuntime(sources, engine);
+  const target = homeRuntime(sources);
   const names = rows.filter(row => !desktop || row.runtime?.engine === target?.engine && row.runtime?.server === target?.server).map(row => row.name).join("\n");
   const { plan, error } = useMemo<{ plan?: RunPlan; error?: string }>(() => {
     if (!text.trim()) return {};

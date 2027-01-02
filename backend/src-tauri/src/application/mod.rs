@@ -138,6 +138,15 @@ pub struct Snapshot {
 }
 impl<C: Provider + InventoryReader> Session<C> {
     pub fn snapshot(&self, engine: Engine) -> Result<Snapshot> {
+        // Docker Desktop can be restarted, or replaced by another Docker, while StackLab is open.
+        // Actions name a container ID or a server, so listing a new Docker cannot misdirect them.
+        #[cfg(not(target_os = "linux"))]
+        if engine == Engine::Local {
+            let mut slot = wait_for(self.slot(engine), READ_WAIT)?;
+            if slot.as_ref().is_some_and(|client| client.verify().is_err()) {
+                *slot = None;
+            }
+        }
         let client = self.reader(engine)?;
         let rows = client.list()?;
         let images = client.images();

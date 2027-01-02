@@ -109,33 +109,32 @@ def exercise(session):
     menu("Resource limits and restart")
     wait("updated PID limit", lambda: js("""document.querySelector('dialog[open] input[name=pids]').value === '48'"""))
     submit("Cancel")
-    menu("Edit and recreate")
+    menu("Edit")
     wait("scrollable editor", lambda: js("""Array.from(document.querySelectorAll('dialog[open] .sheet-body'))
         .some(d => d.scrollHeight > d.clientHeight && d.scrollTop === 0)"""))
     click("dialog[open] button", "Check name and ports")
-    element('dialog[open] [role="alert"]', "Port 18080 is already in use")
+    element('dialog[open] [role="status"]', "Name and ports are free")
     js("document.querySelector('dialog[open] .sheet-body').scrollTo(0, 10000)")
     wait("editor scroll", lambda: js("document.querySelector('dialog[open] .sheet-body').scrollTop > 0"))
+    enter("host", "18099")
     submit("Cancel")
-    element('.inventory-row b[title="dialog-check"]')
-    if find('.inventory-row b[title="dialog-check-copy"]'):
-        raise RuntimeError("Cancelled recreation created a copy")
-    menu("Edit and recreate")
-    for name in ["host", "target"]:
-        request(session + "/element/" + element(f'dialog[open] [name="{name}"]') + "/clear", {})
-    submit("Create")
-    element('.inventory-row b[title="dialog-check-copy"]')
-    expected = """!!document.querySelector('[aria-label="Start dialog-check-copy"]:enabled') &&
-        !!document.querySelector('[aria-label="Stop dialog-check"]:enabled')"""
+    if ":18099" in js("document.querySelector('.inventory-row[data-selected=true]').textContent"):
+        raise RuntimeError("A cancelled edit changed the port")
+    menu("Edit")
+    enter("host", "18081")
+    click("dialog[open] button", "Check name and ports")
+    element('dialog[open] [role="alert"]', "Port 18081 is already in use")
+    enter("host", "18099")
+    submit("Save changes")
+    # The same container, still running and selected, with only the new port changed.
+    expected = """!!document.querySelector('[aria-label="Stop dialog-check"]:enabled') &&
+        document.querySelectorAll('.inventory-row b[title^="dialog-check"]').length === 1 &&
+        document.querySelector('.inventory-row[data-selected=true]')?.textContent.includes('18099')"""
     try:
-        wait("stopped replacement and running original", lambda: js(expected))
+        wait("edited container", lambda: js(expected))
     except RuntimeError as error:
-        details = js("""JSON.stringify({rows:Array.from(document.querySelectorAll('.inventory-row')).map(row => ({
-                name:row.querySelector('b')?.title,
-                buttons:Array.from(row.querySelectorAll('button[aria-label]')).map(button => ({
-                    label:button.getAttribute('aria-label'),disabled:button.disabled
-                }))
-            })), dialogs:Array.from(document.querySelectorAll('dialog[open]')).map(dialog => dialog.textContent)})""")
+        details = js("""JSON.stringify({rows:Array.from(document.querySelectorAll('.inventory-row')).map(row => row.textContent),
+            dialogs:Array.from(document.querySelectorAll('dialog[open]')).map(dialog => dialog.textContent)})""")
         raise RuntimeError(str(error) + "; UI state=" + str(details)) from error
 
 

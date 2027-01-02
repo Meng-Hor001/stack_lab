@@ -62,6 +62,7 @@ fn valid(command: &str, payload: &Value) -> bool {
         "delete_resources" => &["engine", "server", "actions"],
         "resource_action" => &["engine", "server", "action"],
         "configure_container" => &["engine", "edit"],
+        "edit_container" => &["engine", "edit", "draft"],
         "local_https" => &["action", "route"],
         "run_workflow" => &["engine", "id", "generation", "document"],
         "project_archive" | "compose_workspace" => &["engine", "server", "generation", "request"],
@@ -562,6 +563,12 @@ fn valid(command: &str, payload: &Value) -> bool {
             args["edit"].to_string().len() <= 4096
                 && serde_json::from_value::<domain::Edit>(args["edit"].clone()).is_ok()
         }
+        "edit_container" => {
+            args["edit"].to_string().len() <= 4096
+                && serde_json::from_value::<domain::Edit>(args["edit"].clone()).is_ok()
+                && args["draft"].to_string().len() <= 131072
+                && serde_json::from_value::<domain::Draft>(args["draft"].clone()).is_ok()
+        }
         "create_container" => {
             args["draft"].to_string().len() <= 32768
                 && serde_json::from_value::<domain::Draft>(args["draft"].clone()).is_ok()
@@ -632,6 +639,7 @@ fn remote_ready(command: &str) -> bool {
             | "delete_resources"
             | "create_container"
             | "configure_container"
+            | "edit_container"
             | "change_container"
             | "change_containers"
             | "recent_logs"
@@ -749,6 +757,7 @@ fn released(command: &str) -> bool {
             | "export_collection"
             | "workspace"
             | "configure_container"
+            | "edit_container"
             | "local_https"
             | "run_workflow"
             | "compose_project"

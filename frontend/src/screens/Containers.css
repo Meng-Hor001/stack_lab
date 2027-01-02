@@ -201,3 +201,6 @@ dialog.sheet.paste-run { width: 880px; }
   .container-screen .inventory-heading { padding-inline: 12px; }
   .inventory-heading .btn { padding-inline: 10px; }
 }
+.edit-kept h2 { margin: 0 0 6px; font: 500 14px/20px var(--font-sans); color: var(--color-ink); }
+.edit-kept .sheet-facts { margin-top: 8px; }
+.edit-kept dd { overflow-wrap: anywhere; }

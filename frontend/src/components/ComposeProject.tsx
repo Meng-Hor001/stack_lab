@@ -1,9 +1,9 @@
 import { ProjectBackups } from "./ProjectBackups";
 import { useEffect, useRef, useState, type RefObject } from "react";
-import { isRemote, mainRuntime, type Runtime } from "../domain/runtimes";
+import { isRemote, type Runtime } from "../domain/runtimes";
 import { Destination } from "./Destination";
 import { projectActions, type ComposeOperation, type Project, type Preview, type Instance } from "../domain/compose";
-import { engine, runtimeClient } from "../inventory";
+import { homeRuntime, runtimeClient } from "../inventory";
 import { commandError } from "../ipc/errors";
 import type { useInventory } from "../state/useInventory";
 import { Select } from "./Select";
@@ -19,6 +19,7 @@ export function ServicePreview({preview,logs,disabled}:{preview:Preview;logs?:(r
   return <>
     {preview.volumeWarning && <p>{preview.volumeWarning}</p>}
     {preview.blocked && <p role="alert" className="banner banner-amber">Preview only. {preview.blocked}</p>}
+    {preview.notice && <p>{preview.notice}</p>}
     {preview.conflict && <p role="alert" className="banner banner-amber">{preview.conflict}</p>}
     <div className="compose-list">
       {preview.services.map(s=><section key={s.name}>
@@ -40,7 +41,7 @@ export function ServicePreview({preview,logs,disabled}:{preview:Preview;logs?:(r
 
 export function ComposeProject({state,opener}:Props) {
   const choices=state.sources.filter(s=>s.connection?.generation && !isRemote(s));
-  const main=mainRuntime(choices,engine);
+  const main=homeRuntime(choices);
   // Starting a project on another engine would duplicate its containers, so ask only when one already runs elsewhere.
   const owners=choices.filter(s=>s===main || state.rows.some(r=>r.compose_project && r.runtime?.engine===s.engine && r.runtime.server===s.server));
   const dialog=useRef<HTMLDialogElement>(null);
@@ -123,10 +124,10 @@ export function ComposeProject({state,opener}:Props) {
             <p>Edit the source directly. Keep secrets private. Saving checks the YAML and leaves existing containers unchanged.</p>
             <textarea aria-label="Compose YAML" spellCheck={false} value={editor.draft} disabled={!!pending}
               onChange={e=>{edit({...editor,draft:e.target.value});validate(undefined);ask(false);fail("");}}/>
-            {validated && <><p role="status">Valid configuration · {validated.services.length} services</p>
+            {validated && <><p role="status">Valid configuration · {validated.services.length} {validated.services.length===1?"service":"services"}</p>
               <ServicePreview disabled preview={validated}/></>}
           </> : <>
-            <div className="compose-line"><strong>{preview ? preview.services.length+" services":"Configuration"}</strong>
+            <div className="compose-line"><strong>{preview ? preview.services.length+(preview.services.length===1?" service":" services"):"Configuration"}</strong>
               <button className="btn small" disabled={disabled} onClick={()=>void run("refresh")}>Refresh</button>
               <button className="btn small" disabled={disabled} onClick={()=>void run("edit")}>Edit YAML</button>
             </div>

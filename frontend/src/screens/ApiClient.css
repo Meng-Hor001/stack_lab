@@ -59,7 +59,7 @@
 .library-tree .library-create { height: 32px; padding: 0 8px; gap: 8px; justify-content: flex-start; }
 .library-none { display: block; padding: 6px 8px; color: var(--color-muted); font-size: 12px; line-height: 17px; }
 /* Stays in view at the bottom when the collections are longer than the window. */
-.api-library .api-context { position: sticky; z-index: 1; bottom: -12px; flex: none; margin: 0 -12px 4px; padding: 10px 8px 12px 12px; border-block: var(--rule); background: var(--color-surface); }
+.api-library .api-context { position: sticky; z-index: 1; bottom: -12px; flex: none; margin: auto -12px -12px; padding: 10px 8px 12px 12px; border-top: var(--rule); background: var(--color-surface); }
 .library-found { flex: none; margin-bottom: 12px; }
 .library-found > div { display: flex; align-items: center; gap: 10px; height: 46px; padding-left: 10px; }
 .library-found > div > svg { flex: none; color: var(--color-mint); }

@@ -25,11 +25,13 @@ export interface Container {
   ports: Port[];
 }
 export type Probe={command:string; interval:number; timeout:number; retries:number; grace:number};
-export type Settings={environment?:string[];labels?:string[];probe?:Probe;entrypoint?:string;workdir?:string;command?:string[]};
+type Startup={environment?:string[];labels?:string[];probe?:Probe;entrypoint?:string|null;workdir?:string;command?:string[]};
+/** Settings of a container that is being edited. `kept` lists what stays and cannot be shown in a field. */
+export type Settings=Startup&{ports?:Mapping[];kept?:{mounts:string[];networks:string[];hidden:string[];command:boolean;probe:boolean}};
 export type HistoryEntry={time:number;action:string};
-export type Draft = Settings & {
-  recreate?:boolean; binds?:{name:string;destination:string;readonly:boolean}[];
-  ports?: Mapping[]; limits?: Limits; command?: string[]; entrypoint?: string; workdir?: string;
+export type Draft = Startup & {
+  binds?:{name:string;destination:string;readonly:boolean}[];
+  ports?: Mapping[]; limits?: Limits; command?: string[]; entrypoint?: string|null; workdir?: string;
   copy_from?: {id:string;server:string;generation:string};
   name: string;
   image: string;
@@ -106,18 +108,17 @@ export function confirmed(
   return found.state === "running";
 }
 
-export function checkConflicts(snapshot: Container[], name: string, port: string, destination?: Runtime, protocol = "tcp", recreate?: Container) {
+export function checkConflicts(snapshot: Container[], name: string, port: string, destination?: Runtime, protocol = "tcp", edited?: Container) {
   const sameRuntime = (r: Container) => !destination ||
     (r.runtime?.engine === destination.engine && r.runtime.server === destination.server);
-  if (snapshot.some(r => sameRuntime(r) && r.name === name.trim())) return "That name is already in use.";
-  // A stopped source can release a port for its replacement, never its name.
-  const reusable = (r: Container) => recreate && recreate.id === r.id &&
-    recreate.runtime?.engine === r.runtime?.engine && recreate.runtime?.server === r.runtime?.server &&
-    ["created","exited"].includes(r.state);
+  // A container that is being edited gives its own name and ports to the new one.
+  const own = (r: Container) => edited && edited.id === r.id &&
+    edited.runtime?.engine === r.runtime?.engine && edited.runtime?.server === r.runtime?.server;
+  if (snapshot.some(r => sameRuntime(r) && !own(r) && r.name === name.trim())) return "That name is already in use.";
   // A remote host has its own ports. Local runtimes share this computer's.
   const samePorts = (r: Container) => !destination ||
     (r.runtime?.engine === "remote") === (destination.engine === "remote");
-  if (port && snapshot.some(r => samePorts(r) && !reusable(r) && r.ports.some(p =>
+  if (port && snapshot.some(r => samePorts(r) && !own(r) && r.ports.some(p =>
     p.target.endsWith("/" + protocol) && Number(p.host) === Number(port) &&
     ["", "0.0.0.0", "127.0.0.1"].includes(p.ip)
   ))) return "Port " + port + " is already in use.";
@@ -140,11 +141,11 @@ export function removable(row: Container) {
   return ["created", "exited", "dead"].includes(row.state);
 }
 
-export function advancedOptions(env: string, mounts: string) {
+export function advancedOptions(env: string, mounts: string, most = { variables: 64, bytes: 4096 }) {
   const environment = env.split(/\r?\n/).filter(line => line.trim());
   const keys = new Set<string>();
-  if (environment.length > 64 || new TextEncoder().encode(environment.join("\n")+"\n").length > 4096)
-    throw Error("Use up to 64 variables and 4 KiB of environment data.");
+  if (environment.length > most.variables || new TextEncoder().encode(environment.join("\n")+"\n").length > most.bytes)
+    throw Error(`Use up to ${most.variables} variables and ${most.bytes / 1024} KiB of environment data.`);
   for (const line of environment) {
     const key = line.split("=")[0];
     if (!/^[A-Za-z_][A-Za-z0-9_]*=/.test(line) || keys.has(key)) throw Error("Use unique NAME=value entries, one per line.");
@@ -235,6 +236,21 @@ export function readLimits(form:FormData, previous?:Limits) {
   if((changes.memory || changes.swap) && total && total<(changes.memory??previous?.memory??Infinity)) throw Error("Set memory at or below memory + swap.");
   if(previous && !Object.keys(changes).length) throw Error("Choose at least one change.");
   return changes;
+}
+
+/** Reads the edit form. A field nobody touched keeps its exact old value, which a form cannot always show. */
+export function readEdit(form: FormData, before: Settings): Omit<Draft, "name" | "image" | "host" | "target"> {
+  const text = (key: string) => String(form.get(key) ?? "").replace(/\r\n/g, "\n");
+  const same = (key: string, lines?: string[]) => text(key) === (lines ?? []).join("\n");
+  const extras = readExtras(form);
+  const typed = same("environment", before.environment) ? "" : text("environment");
+  const { environment, volumes } = advancedOptions(typed, text("volumes"), { variables: 256, bytes: 65536 });
+  return { ...extras, volumes,
+    environment: typed || !same("environment", before.environment) ? environment : before.environment ?? [],
+    labels: same("labels", before.labels) ? before.labels ?? [] : extras.labels,
+    command: same("command", before.command) ? before.command ?? [] : text("command").replace(/\n+$/, "").split("\n").filter((s, _i, all) => s || all.length > 1),
+    entrypoint: text("entrypoint") || undefined, workdir: text("workdir") || undefined,
+    ports: readPorts(form), limits: readLimits(form) };
 }
 
 export function readExtras(form:FormData){

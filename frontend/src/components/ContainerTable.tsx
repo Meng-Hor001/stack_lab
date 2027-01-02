@@ -26,11 +26,13 @@ type Props = {
   menu?: string;
   /** Names the engine on each row, for when several are connected. */
   engines?: boolean;
+  /** Its containers need no label. */
+  main?: string;
 };
 
 const size = (memory: number | null | undefined) => bytes(memory).join(" ").trim();
 
-export function ContainerTable({ visible, row, busy, changing, select, action, checked, check, usage, more, menu, engines }: Props) {
+export function ContainerTable({ visible, row, busy, changing, select, action, checked, check, usage, more, menu, engines, main }: Props) {
   const selectedRow = useRef<HTMLDivElement>(null);
   const selectedKey = row && rowKey(row);
   useEffect(() => {
@@ -76,7 +78,7 @@ export function ContainerTable({ visible, row, busy, changing, select, action, c
       const verb: RowAction = r.state === "paused" ? "resume" : active ? "stop" : "start";
       const enabled = verb !== "start" || ["created","exited"].includes(r.state);
       const issue = r.startup_issue ? "Port conflict" : r.diagnosis?.short;
-      const source = engines && r.runtime ? r.runtime.label + " · " : "";
+      const source = engines && r.runtime && r.runtime.engine !== main ? r.runtime.label + " · " : "";
       return <div key={id} ref={r === row ? selectedRow : undefined} data-selected={r === row} className="inventory-row container-grid">
         <label className="row-check"><input type="checkbox" className="sl-check"
           aria-label={"Select " + r.name} disabled={locked} checked={!!checked?.has(id)}

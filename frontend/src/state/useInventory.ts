@@ -12,6 +12,7 @@ export function useInventory(page: Page) {
   const snapshotServer = snapshot?.sources[0]?.server ?? "";
   const server = connected ? snapshotServer : "";
   const failures = snapshot?.failures ?? [];
+  const hidden = snapshot?.hidden ?? [];
   const [id, select] = useState(""),
     [q, search] = useState(""),
     [status, filter] = useState("");
@@ -107,7 +108,7 @@ export function useInventory(page: Page) {
     return ()=>{active=false;window.clearInterval(timer);document.removeEventListener("visibilitychange",wake);};
   },[page]);
   return {
-    rows, sources, server, failures, time, stale, busy, lock, error, fail, notice, tell,
+    rows, sources, server, failures, hidden, time, stale, busy, lock, error, fail, notice, tell,
     id, select, q, search, status, filter, refresh,
     monitor, setMonitor, menu, toggle, modal, show,
     snapshotServer,

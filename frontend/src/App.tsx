@@ -16,7 +16,8 @@ import { ResourceView } from "./screens/ResourceView";
 import { useUpdates } from "./state/useUpdates";
 import { UpdateDialogs } from "./components/About";
 import { useState, useEffect } from "react";
-import { demo, desktop, engine, engineState, remote, resetDemo, keepInTray } from "./inventory";
+import { NOT_INSTALLED } from "./state/existingDocker";
+import { demo, desktop, dockerDesktop, engine, engineState, remote, resetDemo, keepInTray } from "./inventory";
 import { rowKey } from "./domain/runtimes";
 import { inSettings, type Page } from "./domain/resources";
 
@@ -62,6 +63,7 @@ export function App() {
     catch { /* Keep this window's preference when storage is unavailable. */ }
   }
   const state = useInventory(page);
+  const [muted, mute] = useState(false);
   const [resourceKey,focusResource]=useState("");
   const [requested,request]=useState<{id:string;port:string}>();
   const summary = useResourceSummary(state.sources);
@@ -153,6 +155,9 @@ export function App() {
     window.addEventListener("keydown", shortcut);
     return () => window.removeEventListener("keydown", shortcut);
   });
+  // A Docker that is installed but not reachable must not look like an empty list.
+  const unseen = dockerDesktop && !muted && !state.stale && ["Containers", "Images", "Volumes", "Networks"].includes(page) ?
+    state.hidden.find(({ engine, reason }) => engine === "local" && reason !== NOT_INSTALLED) : undefined;
   const header = { sources: state.sources, failures: state.failures, server: state.server, busy: state.busy,
     openCenter: () => navigate("Engine Center"), onRefresh: () => void state.refresh() };
   return (
@@ -172,6 +177,9 @@ export function App() {
         {demo && <PageBanner tone="mint" title="Demo data. Changes are isolated from Live" action={<button className="btn small" aria-label="Reset demo" disabled={state.busy} onClick={() => askReset(true)}>Reset demo</button>}/>}
         {state.stale && page !== "Engine Center" && <PageBanner title={"Stale snapshot from " + state.time + ". Container actions are disabled"} action={<button className="btn small" disabled={state.busy} onClick={() => void state.refresh()}>
           {state.busy ? "Reconnecting…" : "Reconnect"}</button>}/>}
+        {unseen && <PageBanner title="Your Docker is not shown" action={<>
+          <button className="btn small" disabled={state.busy} onClick={() => void state.refresh()}>Try again</button>
+          <button className="btn small ghost" onClick={() => mute(true)}>Hide</button></>}>{unseen.reason}</PageBanner>}
         {page === "TestLab" && <Suspense fallback={<p role="status">Opening TestLab…</p>}><ApiClient wanted={wanted} taken={() => want(undefined)} header={header} rows={state.stale ? [] : state.rows}
           selected={requested?.id ?? ""} initialPort={requested?.port} refresh={() => state.refresh()} navigate={navigate} notify={notify}/></Suspense>}
         {(page === "Images" || page === "Networks" || page === "Volumes") &&
