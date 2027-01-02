@@ -50,7 +50,10 @@ def exercise(session):
         request(session + "/element/" + element(selector, text) + "/click", {})
 
     def enter(name, value):
-        path = session + "/element/" + element(f'dialog[open] [name="{name}"]')
+        field = element(f'dialog[open] [name="{name}"]')
+        # WebKit cannot type in a field that is scrolled out of the dialog.
+        js("arguments[0].scrollIntoView({block: 'center'})", {ELEMENT: field})
+        path = session + "/element/" + field
         request(path + "/clear", {})
         request(path + "/value", {"text": value})
 
